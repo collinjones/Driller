@@ -48,6 +48,17 @@ describe('saved progressions', () => {
       .toEqual([p('a', 'X'), p('c', 'X (2)', '')]);
   });
 
+  it('keeps each progression\'s keys, dropping junk', () => {
+    let list = addProgression([], 'a', 'Blue Bossa', '| Cm7 |', { key: 'Cm', play: 'Ebm' });
+    expect(list[0]).toMatchObject({ key: 'Cm', play: 'Ebm' });
+    list = updateProgression(list, 'a', { play: 'all' });
+    expect(list[0]).toMatchObject({ key: 'Cm', play: 'all' });
+    list = updateProgression(list, 'a', { key: 'H', play: 'x' });
+    expect(list[0]).toMatchObject({ key: 'Cm', play: 'all' });
+    expect(duplicateProgression(list, 'a', 'b')[1]).toMatchObject({ key: 'Cm', play: 'all' });
+    expect(parseProgressions([{ id: 'a', name: 'X', text: '', key: 3, play: 'Bb' }])).toEqual([{ id: 'a', name: 'X', text: '', play: 'Bb' }]);
+  });
+
   it('maps picker values', () => {
     expect(savedId(savedValue('k1'))).toBe('k1');
     expect(savedId('blues')).toBeNull();

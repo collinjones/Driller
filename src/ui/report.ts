@@ -1,6 +1,7 @@
 // The comping session report: a chart of hand movement at every chord change, and a voice-leading
 // detail for one change (mini keyboards: what you played vs the smoothest voicing). Pure: builds markup.
-import { spellIn, type Chord } from '../core/chords';
+import { describe, spellIn, type Chord } from '../core/chords';
+import type { Range } from '../core/voicings';
 import type { VoicingEvent, VoiceMove } from '../core/voicingGrader';
 import { noteLbl, pretty } from './format';
 
@@ -138,27 +139,36 @@ export function keyboardSpan(voicings: number[][]): { lo: number; hi: number } {
   return { lo, hi };
 }
 
-/** A small keyboard: `on` keys filled (in `cls` colours), a dot on each key of `from` (where the hand came from). */
-export function miniKeyboard(on: number[], from: number[], span: { lo: number; hi: number }, cls: 'you' | 'best'): string {
+/**
+ * A small keyboard: `on` keys filled (in `cls` colours), a dot on each key of `from` (where the hand came from).
+ * `labels` prints a short label under a key (a chord function); `bad` keys are filled red (wrong notes).
+ */
+export function miniKeyboard(on: number[], from: number[], span: { lo: number; hi: number }, cls: 'you' | 'best', opts: { labels?: Record<number, string>; bad?: number[] } = {}): string {
+  const { labels = {}, bad = [] } = opts;
+  const fill = (m: number) => (bad.includes(m) ? ' bad' : on.includes(m) ? ' on' : '');
   const whites: number[] = [];
   for (let m = span.lo; m <= span.hi; m++) if (!BLACK.has(m % 12)) whites.push(m);
   const w = whites.length * WW + 1;
   const keys: string[] = [];
   const dots: string[] = [];
+  const labs: string[] = [];
   const dot = (cx: number, cy: number) => dots.push(`<circle class="from" cx="${cx}" cy="${cy}" r="3.2"/>`);
   whites.forEach((m, i) => {
     const x = i * WW + 0.5;
-    keys.push(`<rect class="w${on.includes(m) ? ' on' : ''}" x="${x}" y="0.5" width="${WW}" height="${WH}" rx="2"/>`);
+    keys.push(`<rect class="w${fill(m)}" x="${x}" y="0.5" width="${WW}" height="${WH}" rx="2"/>`);
     if (m % 12 === 0) keys.push(`<text class="lab" x="${x + WW / 2}" y="${WH - 3}" text-anchor="middle">C${m / 12 - 1}</text>`);
+    if (labels[m]) labs.push(`<text class="fn" x="${x + WW / 2}" y="${WH + 12}" text-anchor="middle">${labels[m]}</text>`);
     if (from.includes(m)) dot(x + WW / 2, WH - 16);
   });
   for (let m = span.lo; m <= span.hi; m++) {
     if (!BLACK.has(m % 12)) continue;
     const x = (whites.indexOf(m - 1) + 1) * WW + 0.5 - BW / 2;
-    keys.push(`<rect class="b${on.includes(m) ? ' on' : ''}" x="${x}" y="0.5" width="${BW}" height="${BH}" rx="1.5"/>`);
+    keys.push(`<rect class="b${fill(m)}" x="${x}" y="0.5" width="${BW}" height="${BH}" rx="1.5"/>`);
+    if (labels[m]) labs.push(`<text class="fn" x="${x + BW / 2}" y="${WH + 12}" text-anchor="middle">${labels[m]}</text>`);
     if (from.includes(m)) dot(x + BW / 2, BH - 7);
   }
-  return `<svg class="minikbd ${cls}" width="${w}" height="${WH + 1}" viewBox="0 0 ${w} ${WH + 1}">${keys.join('')}${dots.join('')}</svg>`;
+  const h = WH + 1 + (labs.length ? 15 : 0); // a row under the keys for the functions
+  return `<svg class="minikbd ${cls}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${keys.join('')}${dots.join('')}${labs.join('')}</svg>`;
 }
 
 /** One chip per voice, bottom to top: "F3→E3 −1", or "A3 held". */
@@ -209,3 +219,25 @@ export function changeDetail(e: VoicingEvent, message: { main?: string; sub?: st
     `<div class="rd-kbds">${fig('You played', e.notes, 'you', m.moved)}${same ? '' : fig('Smoothest', m.bestVoicing, 'best', m.best)}</div>` +
     `<p class="rd-key"><i class="from-dot"></i> where your hand came from</p>`;
 }
+
+/**
+ * The live picture of one voicing, under the feedback text: the keys you played labelled with their function
+ * (wrong notes red), dots where your hand came from, and one chip per voice adding up to the total move.
+ * The keyboard covers the drill's range (and anything played outside it), so it stays put from chord to chord.
+ */
+export function liveVoicingFigure(e: VoicingEvent, range: Range): string {
+  if (!isPlayed(e)) return '';
+  const c = e.change.chord;
+  const m = e.move;
+  const prev = m ? m.prev : [];
+  const span = keyboardSpan([[range.lo, range.hi], e.notes, prev]);
+  const labels: Record<number, string> = {};
+  for (const n of e.notes) labels[n] = fnLabel(describe(n, c).label);
+  const kbd = miniKeyboard(e.notes, prev, span, 'you', { labels, bad: e.check.wrong });
+  if (!m || prev.length !== e.notes.length) return `<div class="lv-fig">${kbd}</div>`;
+  const total = `<span class="chip total">= ${m.moved} in total${m.sameChord ? '' : m.moved <= m.best ? ' · smoothest' : ` · smoothest ${m.best}`}</span>`;
+  return `<div class="lv-fig">${kbd}<div class="chips">${voiceChips(prev, e.notes, m.prevChord, c)}${total}</div></div>`;
+}
+
+/** A function label short enough for a key: "♭7", "Δ7". */
+const fnLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));

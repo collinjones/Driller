@@ -99,8 +99,35 @@ suite('style vocabularies', () => {
   });
 });
 
+suite('levels', () => {
+  const ALTERED = [1, 3, 6, 8];
+  const fundamentals = Object.values(VOICING_DRILLS).filter((d) => d.level === 'fundamentals');
+  it('fundamentals never alter a plain dominant', () => {
+    for (const d of fundamentals) {
+      for (const v of candidateVoicings(ch('G7'), d, drillRange(d, LH_RANGE))) {
+        expect(rels(v, 7).filter((r) => ALTERED.includes(r)), d.id).toEqual([]);
+      }
+    }
+  });
+  it('but play alterations the chart writes', () => {
+    const four = drill('lh-rootless-4');
+    expect(candidateVoicings(ch('G7b9'), four, LH_RANGE).some((v) => rels(v, 7).includes(1))).toBe(true);
+    expect(candidateVoicings(ch('G7alt'), four, LH_RANGE).length).toBeGreaterThan(0);
+  });
+  it('the altered rootless drill may alter a plain dominant', () => {
+    const alt = drill('lh-rootless-alt');
+    expect(candidateVoicings(ch('G7'), alt, LH_RANGE).some((v) => rels(v, 7).some((r) => r === 1 || r === 8))).toBe(true);
+  });
+  it('each hand has fundamentals and beyond', () => {
+    for (const reach of ['left', 'wide']) {
+      const ds = Object.values(VOICING_DRILLS).filter((d) => d.reach === reach);
+      expect(new Set(ds.map((d) => d.level))).toEqual(new Set(['fundamentals', 'beyond']));
+    }
+  });
+});
+
 suite('taste', () => {
-  const four = drill('lh-rootless-4');
+  const four = drill('lh-rootless-alt');
   it('into a minor chord a plain dominant takes b9 and b13; into major, 9 and 13', () => {
     expect(colourFit([4, 9, 10, 2], ch('G7'), ch('Cm7'))).toBe(2);
     expect(colourFit([4, 8, 10, 1], ch('G7'), ch('Cm7'))).toBe(0);

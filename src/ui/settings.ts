@@ -1,4 +1,5 @@
 // User settings, persisted in localStorage.
+import { FEELS, type Feel } from '../core/backing';
 import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { getVoicingDrill, isVoicingDrill, type Reach } from '../core/voicings';
 
@@ -14,6 +15,8 @@ export interface Settings {
   preset: string; // built-in preset id, 'saved:<id>' (the player's own) or 'custom'
   key: string; // 'all' | 'default' | key name
   customChart: string;
+  customKey: string; // the key Custom is written in ('' = guessed from its chords)
+  customPlay: string; // the key to practise Custom in: 'default' (as written), 'all' or a key
   tempo: number;
   choruses: string; // '1' | '2' | '4' | '8' | 'inf'
   tol: number; // ms
@@ -24,7 +27,9 @@ export interface Settings {
   handSpan: number; // Comping · left hand: the widest voicing the hand plays (semitones)
   hints: boolean;
   suggest: 'smoothest' | 'plan'; // Comping: the best-sounding plan a few chords ahead, or the smoothest move (what's graded)
-  walking: boolean;
+  walking: boolean; // swing only
+  stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
+  feel: Feel; // the band's groove
   openSecs: string[]; // sidebar sections left open
   vBass: number;
   vComp: number;
@@ -33,8 +38,8 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', preset: '251-long', key: 'all', customChart: '', tempo: 100, choruses: '1',
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1',
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, feel: 'swing', openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -56,6 +61,7 @@ export function loadSettings(): Settings {
     if (!isVoicingDrill(s.compDrill) || getVoicingDrill(s.compDrill).reach !== 'left') s.compDrill = DEFAULTS.compDrill;
     if (!isVoicingDrill(s.wideDrill) || getVoicingDrill(s.wideDrill).reach !== 'wide') s.wideDrill = DEFAULTS.wideDrill;
     if (s.compHands !== 'wide') s.compHands = 'left';
+    if (!FEELS.some((f) => f.id === s.feel)) s.feel = DEFAULTS.feel;
     if (!Array.isArray(s.openSecs)) s.openSecs = [...DEFAULTS.openSecs];
     s.exercise = activeDrill(s);
     return s;

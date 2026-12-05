@@ -62,3 +62,85 @@ export class AnchoredTempoMap implements TempoMap {
     return (b.time - a.time) / (b.beat - a.beat);
   }
 }
+
+/**
+ * Stop & go: a constant tempo that can stop on a beat and wait. `hold(beat)` arms a stop: once the clock reaches
+ * that beat, time keeps passing but the beat stays put. `release()` goes on from there: the held beat sounds
+ * `lead` seconds after the release (so the scheduler can still get it out), at the same tempo. Released before the
+ * clock reaches it, a hold never happens at all.
+ *
+ * While a hold is waiting, beats after it are placed as if it were released now: provisional, but never in the past.
+ */
+export class StopGoTempoMap implements TempoMap {
+  readonly spb: number;
+  /** Where the clock started again: each run plays at tempo from its anchor until the next anchor's beat. */
+  private anchors: TempoAnchor[];
+  private holdAt: number | null = null;
+
+  /** `now` is the clock the map's times are on; `lead` is how far ahead of a release the held beat sounds. */
+  constructor(startTime: number, readonly bpm: number, private now: () => number, readonly lead = 0.12) {
+    if (!(bpm > 0)) throw new Error('bpm must be positive');
+    this.spb = 60 / bpm;
+    this.anchors = [{ beat: 0, time: startTime }];
+  }
+
+  /** The beat a hold is armed at (whether or not the clock has reached it yet). */
+  get holdBeat(): number | null { return this.holdAt; }
+
+  /** Stop the clock when it reaches `beat` (no earlier than where it last started again). */
+  hold(beat: number): void {
+    const last = this.anchors[this.anchors.length - 1];
+    if (beat < last.beat) throw new Error('Cannot hold in the past');
+    this.holdAt = beat;
+  }
+
+  /** Time the armed hold starts (its beat, at tempo from the last anchor), or null. */
+  private holdTime(): number | null {
+    if (this.holdAt === null) return null;
+    const last = this.anchors[this.anchors.length - 1];
+    return last.time + (this.holdAt - last.beat) * this.spb;
+  }
+
+  /** Is the clock stopped (at the armed beat) at this time? */
+  stoppedAt(time: number): boolean {
+    const t = this.holdTime();
+    return t !== null && time >= t;
+  }
+
+  /** Go on: from now (plus the lead) if the clock had reached the hold, else as if it never was armed. */
+  release(): void {
+    const t = this.holdTime();
+    if (t === null) return;
+    const go = this.now() + this.lead;
+    if (go > t) this.anchors.push({ beat: this.holdAt!, time: go });
+    this.holdAt = null;
+  }
+
+  private anchorIndex(key: 'beat' | 'time', v: number): number {
+    const A = this.anchors;
+    let i = A.length - 1;
+    while (i > 0 && A[i][key] > v) i--;
+    return i;
+  }
+
+  beatToTime(beat: number): number {
+    const i = this.anchorIndex('beat', beat);
+    const a = this.anchors[i];
+    const last = i === this.anchors.length - 1;
+    if (last && this.holdAt !== null && beat > this.holdAt) {
+      // after a hold still waiting: as if released now
+      const from = Math.max(this.holdTime()!, this.now() + this.lead);
+      return from + (beat - this.holdAt) * this.spb;
+    }
+    return a.time + (beat - a.beat) * this.spb;
+  }
+
+  timeToBeat(time: number): number {
+    const i = this.anchorIndex('time', time);
+    const a = this.anchors[i];
+    const end = i + 1 < this.anchors.length ? this.anchors[i + 1].beat : this.holdAt ?? Infinity;
+    return Math.min(a.beat + (time - a.time) / this.spb, end);
+  }
+
+  secondsPerBeatAt(): number { return this.spb; }
+}

@@ -1,10 +1,21 @@
-// The player's own saved progressions: a name and chart text. Pure list operations; storage lives in ui/.
+// The player's own saved progressions: a name, chart text and its keys. Pure list operations; storage lives in ui/.
+import { isKey } from './keys';
 
 export interface SavedProgression {
   id: string;
   name: string;
-  text: string; // chart text, as typed (its own key: saved charts are not transposed)
+  text: string; // chart text, as typed, in `key`
+  key?: string; // the key it's written in ('Bb', 'Gm'); unset = guessed from the chords
+  play?: string; // the key to practise it in: 'default' (as written), 'all' or a key
 }
+
+/** A progression's keys, as stored. */
+export type ProgressionKeys = Pick<SavedProgression, 'key' | 'play'>;
+
+const keysOf = (k: ProgressionKeys): ProgressionKeys => ({
+  ...(isKey(k.key) && { key: k.key }),
+  ...((k.play === 'all' || k.play === 'default' || isKey(k.play)) && { play: k.play }),
+});
 
 /** Progression-picker values for saved progressions carry this prefix, so they never clash with built-in ids. */
 export const SAVED_PREFIX = 'saved:';
@@ -36,14 +47,21 @@ export function find(list: readonly SavedProgression[], id: string): SavedProgre
 }
 
 /** A new progression, kept in name order. */
-export function addProgression(list: readonly SavedProgression[], id: string, name: string, text: string): SavedProgression[] {
-  return sortByName([...list, { id, name: uniqueName(list, name), text }]);
+export function addProgression(list: readonly SavedProgression[], id: string, name: string, text: string, keys: ProgressionKeys = {}): SavedProgression[] {
+  return sortByName([...list, { id, name: uniqueName(list, name), text, ...keysOf(keys) }]);
 }
 
-/** Change a progression's name and/or text. Unknown ids leave the list as it is. */
-export function updateProgression(list: readonly SavedProgression[], id: string, patch: { name?: string; text?: string }): SavedProgression[] {
+/** Change a progression's name, text and/or keys. Unknown ids leave the list as it is. */
+export function updateProgression(
+  list: readonly SavedProgression[], id: string, patch: { name?: string; text?: string; key?: string; play?: string },
+): SavedProgression[] {
   const out = list.map((p) =>
-    p.id !== id ? p : { ...p, ...(patch.text !== undefined && { text: patch.text }), ...(patch.name !== undefined && { name: uniqueName(list, patch.name, id) }) },
+    p.id !== id ? p : {
+      ...p,
+      ...(patch.text !== undefined && { text: patch.text }),
+      ...(patch.name !== undefined && { name: uniqueName(list, patch.name, id) }),
+      ...keysOf({ key: patch.key, play: patch.play }),
+    },
   );
   return patch.name !== undefined ? sortByName(out) : out;
 }
@@ -51,7 +69,7 @@ export function updateProgression(list: readonly SavedProgression[], id: string,
 /** A copy named "<name> copy" under a new id. */
 export function duplicateProgression(list: readonly SavedProgression[], id: string, newId: string): SavedProgression[] {
   const p = find(list, id);
-  return p ? addProgression(list, newId, `${p.name} copy`, p.text) : [...list];
+  return p ? addProgression(list, newId, `${p.name} copy`, p.text, p) : [...list];
 }
 
 export function removeProgression(list: readonly SavedProgression[], id: string): SavedProgression[] {
@@ -64,9 +82,9 @@ export function parseProgressions(raw: unknown): SavedProgression[] {
   let out: SavedProgression[] = [];
   for (const r of raw as unknown[]) {
     if (!r || typeof r !== 'object') continue;
-    const { id, name, text } = r as Record<string, unknown>;
+    const { id, name, text, key, play } = r as Record<string, unknown>;
     if (typeof id !== 'string' || !id || typeof text !== 'string' || find(out, id)) continue;
-    out = addProgression(out, id, typeof name === 'string' ? name : '', text);
+    out = addProgression(out, id, typeof name === 'string' ? name : '', text, { key: key as string, play: play as string });
   }
   return out;
 }

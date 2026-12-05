@@ -27,19 +27,33 @@ describe('sectionSummaries', () => {
     expect(s.playing).toBe('B♭2–C5 · reach 9th · targets on');
   });
 
+  it('names a feel other than swing, where walking bass doesn\'t apply', () => {
+    const s = sectionSummaries(with_({ feel: 'brazilian', walking: true }));
+    expect(s.time).toBe('100 bpm · Brazilian · 1 chorus · ±100 ms');
+    expect(s.playing).toBe('all notes · targets on');
+  });
+
+  it('names stop & go in Comping only', () => {
+    expect(sectionSummaries(with_({ mode: 'comping', exercise: 'lh-guide-pairs', stopGo: true })).playing).toBe('B♭2–C5 · reach 9th · targets on · stop & go');
+    expect(sectionSummaries(with_({ stopGo: true })).playing).toBe('all notes · targets on');
+  });
+
   it('drops the left-hand range under Two hands', () => {
     const s = sectionSummaries(with_({ mode: 'comping', compHands: 'wide', exercise: 'wide-drop2', suggest: 'smoothest' }));
     expect(s.drill).toMatch(/^Two hands · /);
     expect(s.playing).toBe('smoothest shown');
   });
 
-  it('calls a typed-in chart custom', () => {
-    expect(sectionSummaries(with_({ preset: 'custom' })).changes).toBe('Custom chords');
+  it('calls a typed-in chart custom, with its key', () => {
+    expect(sectionSummaries(with_({ preset: 'custom', customChart: '| Gm7 C7 | Fmaj7 |' })).changes).toBe('Custom chords · in F');
+    expect(sectionSummaries(with_({ preset: 'custom', customChart: '| Fmaj7 |', customKey: 'Dm', customPlay: 'Bb' })).changes).toBe('Custom chords · in B♭m');
+    expect(sectionSummaries(with_({ preset: 'custom', customPlay: 'all' })).changes).toBe('Custom chords · all keys');
   });
 
-  it('names a saved progression, with no key', () => {
-    const saved = [{ id: 'k1', name: 'Bird blues', text: '| F7 |' }];
-    expect(sectionSummaries(with_({ preset: 'saved:k1', key: 'Bb' }), saved).changes).toBe('Bird blues');
-    expect(sectionSummaries(with_({ preset: 'saved:gone' }), saved).changes).toBe('Custom chords');
+  it('names a saved progression in its own key, not the built-ins\' key', () => {
+    const saved = [{ id: 'k1', name: 'Bird blues', text: '| F7 |', key: 'F' }, { id: 'k2', name: 'Moved', text: '| F7 |', key: 'F', play: 'Ab' }];
+    expect(sectionSummaries(with_({ preset: 'saved:k1', key: 'Bb' }), saved).changes).toBe('Bird blues · in F');
+    expect(sectionSummaries(with_({ preset: 'saved:k2' }), saved).changes).toBe('Moved · in A♭');
+    expect(sectionSummaries(with_({ preset: 'saved:gone' }), saved).changes).toBe('Custom chords · in C');
   });
 });

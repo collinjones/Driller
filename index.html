@@ -9,8 +9,8 @@
 <header>
   <h1>Toolshed <span>· tools for shedding</span></h1>
   <nav class="tabs" role="tablist">
-    <button id="tabLines" class="tab" role="tab" data-mode="lines">Lines <small>one note at a time</small></button>
-    <button id="tabComping" class="tab" role="tab" data-mode="comping">Comping <small>voicings</small></button>
+    <button id="tabLines" class="tab" role="tab" data-mode="lines">Lines</button>
+    <button id="tabComping" class="tab" role="tab" data-mode="comping">Comping</button>
   </nav>
   <div class="spacer"></div>
   <button id="midiStatus" class="pill" title="MIDI settings">MIDI: not connected</button>
@@ -25,6 +25,7 @@
       <div class="help">Turn "My notes" up if your keyboard doesn't make its own sound. In Comping the backing has no piano: you're the piano.</div>
     </div>
   </div>
+  <button id="wizardBtn" title="Quick setup: pick a drill, the changes and options in three steps">✦ Quick setup</button>
   <button id="settingsBtn" title="Settings">⚙ Settings</button>
   <span class="help">Space = start/stop</span>
   <button id="startBtn" class="primary">Start</button>
@@ -40,6 +41,7 @@
           <button id="handWide" class="tab" role="tab" data-hands="wide">Two hands</button>
         </nav>
         <select id="exercise" class="full" aria-label="Drill"></select>
+        <div id="exLevel" class="level" hidden></div>
         <div id="exDesc" class="help desc"></div>
       </div>
     </details>
@@ -48,6 +50,7 @@
       <summary><span class="sec-name">Changes</span><span class="sec-sum" id="sumChanges"></span></summary>
       <div class="sec-body">
         <label class="row"><span>Progression</span><select id="preset"></select></label>
+        <label class="row" id="writtenRow" hidden><span>Written in</span><select id="writtenKey"></select></label>
         <label class="row"><span>Key</span><select id="key"></select></label>
         <div id="progActions" class="prog-actions">
           <button id="editChords" class="link" aria-expanded="false">Edit chords</button>
@@ -73,6 +76,8 @@
       <summary><span class="sec-name">Time</span><span class="sec-sum" id="sumTime"></span></summary>
       <div class="sec-body">
         <div class="row tempo-row"><label for="tempo">Tempo</label><input id="tempo" type="range" min="40" max="260" step="2"><span class="val" id="tempoVal"></span><button id="tapBtn" class="tap" type="button" title="Tap at least twice in time to set the tempo">Tap</button></div>
+        <label class="row"><span>Feel</span><select id="feel"></select></label>
+        <div id="feelHelp" class="help"></div>
         <label class="row"><span>Choruses</span><select id="choruses"><option>1</option><option>2</option><option>4</option><option>8</option><option value="inf">∞</option></select></label>
         <label class="row" id="tolRow"><span title="How far off the beat a note can land and still count">Timing ±</span><input id="tol" type="range" min="40" max="200" step="5"><span class="val" id="tolVal"></span></label>
       </div>
@@ -93,7 +98,9 @@
           <option value="plan">Best voicing (plans ahead)</option><option value="smoothest">Smoothest move</option>
         </select></label>
         <div id="suggestHelp" class="help more"></div>
-        <label class="row"><span>Walking bass</span><input id="walking" type="checkbox"></label>
+        <label class="row" id="stopGoRow" title="The band stops on each new chord and waits until you play a voicing of it"><span>Stop &amp; go</span><input id="stopGo" type="checkbox"></label>
+        <div id="stopGoHelp" class="help more">The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.</div>
+        <label class="row" id="walkingRow"><span>Walking bass</span><input id="walking" type="checkbox"></label>
       </div>
     </details>
   </aside>
@@ -110,6 +117,7 @@
       <div class="card feedback">
         <div class="fb-main" id="fbMain">Press Start</div>
         <div class="fb-sub" id="fbSub">You get one bar of count-in, then play along.</div>
+        <div class="fb-fig" id="fbFig"></div>
         <div class="timing" id="timing"><div class="zone" id="tZone"></div><div class="center"></div>
           <span class="lbl" style="left:6px">early</span><span class="lbl" style="right:6px">late</span>
           <div class="tick" id="tTick" style="left:50%"></div></div>
@@ -125,6 +133,85 @@
     </div>
   </main>
 </div>
+
+<dialog id="wizard" aria-label="Quick setup">
+  <ol class="wiz-steps"><li>What</li><li>Changes</li><li>Options</li></ol>
+
+  <section class="wiz-page">
+    <h2>What are you working on?</h2>
+    <div class="wiz-cards" id="wizMode">
+      <button type="button" class="wiz-card" data-v="lines"><span class="art" id="wizArtLines"></span><b>Lines</b><span class="help">One note at a time over the changes: guide tones, chord tones.</span></button>
+      <button type="button" class="wiz-card" data-v="comping"><span class="art" id="wizArtComping"></span><b>Comping</b><span class="help">Voicings, one per chord, graded on the notes and how far your hand moves.</span></button>
+    </div>
+    <div id="wizHandsBox">
+      <h3>Hands</h3>
+      <div class="wiz-cards" id="wizHands">
+        <button type="button" class="wiz-card small" data-v="left"><span class="art" id="wizArtLeft"></span><b>Left hand</b><span class="help">Shells, rootless, 4ths, under a right-hand line.</span></button>
+        <button type="button" class="wiz-card small" data-v="wide"><span class="art" id="wizArtWide"></span><b>Two hands</b><span class="help">Drop 2, So What, upper structures: both hands voice the chord.</span></button>
+      </div>
+    </div>
+    <h3>Drill</h3>
+    <select id="wizExercise" class="full" aria-label="Drill"></select>
+    <div id="wizExDesc" class="help desc"></div>
+  </section>
+
+  <section class="wiz-page" hidden>
+    <h2>The changes</h2>
+    <label class="row"><span>Progression</span><select id="wizPreset"></select></label>
+    <div id="wizChartBox">
+      <textarea id="wizChartText" spellcheck="false" placeholder="Dm7 | G7 | Cmaj7 | %" aria-label="Chords"></textarea>
+      <div class="help">Bars split with <code>|</code>. 1 chord = whole bar, 2 = two beats each, 4 = one per beat. <code>%</code> repeats a bar.</div>
+      <div id="wizChartErr" class="err"></div>
+    </div>
+    <label class="row" data-row="writtenRow"><span>Written in</span><select id="wizWritten"></select></label>
+    <label class="row"><span>Key</span><select id="wizKey"></select></label>
+    <div class="row tempo-row"><label for="wizTempo">Tempo</label><input id="wizTempo" type="range"><span class="val" id="wizTempoVal"></span></div>
+    <div class="row"><span class="lbl">Feel</span>
+      <div class="wiz-seg feel" id="wizFeel">
+        <button type="button" data-v="swing"><span class="art"></span>Swing</button>
+        <button type="button" data-v="brazilian"><span class="art"></span>Brazilian</button>
+      </div>
+    </div>
+    <div class="row"><span class="lbl">Choruses</span>
+      <div class="wiz-seg" id="wizChoruses">
+        <button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="4">4</button><button type="button" data-v="8">8</button><button type="button" data-v="inf" title="Until you stop">∞</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="wiz-page" hidden>
+    <h2>Options</h2>
+    <div class="wiz-opts">
+      <div class="wiz-opt" data-row="tolRow"><span class="art" id="wizArtTol"></span>
+        <div class="txt"><b>Timing</b><span>How far off the beat a note may land and still count.</span></div>
+        <div class="ctl"><input id="wizTol" type="range"><span class="val" id="wizTolVal"></span></div></div>
+      <div class="wiz-opt" data-row="splitRow"><span class="art" id="wizArtSplit"></span>
+        <div class="txt"><b>Grade notes from</b><span>Only lit keys are graded, so your left hand can comp below.</span></div>
+        <div class="ctl"><select id="wizSplit"></select></div></div>
+      <div class="wiz-opt" data-row="compRangeRow"><span class="art" id="wizArtRange"></span>
+        <div class="txt"><b>Range</b><span>Where left-hand voicings sit. Lower is "too low"; above is your right hand.</span></div>
+        <div class="ctl"><select id="wizCompRange"></select>
+          <div class="sub" data-row="compCustomRow"><select id="wizCompLo" aria-label="From"></select> to <select id="wizCompHi" aria-label="To"></select></div></div></div>
+      <div class="wiz-opt" data-row="handSpanRow"><span class="art" id="wizArtSpan"></span>
+        <div class="txt"><b>Hand span</b><span>Your widest stretch. Nothing wider is suggested or accepted.</span></div>
+        <div class="ctl"><select id="wizHandSpan"></select></div></div>
+      <div class="wiz-opt"><span class="art" id="wizArtHints"></span>
+        <div class="txt"><b>Show targets</b><span>Light up the notes to aim for on the keyboard while you play.</span></div>
+        <div class="ctl"><input id="wizHints" type="checkbox" aria-label="Show targets"></div></div>
+      <div class="wiz-opt" data-row="suggestRow"><span class="art" id="wizArtSuggest"></span>
+        <div class="txt"><b>Suggest</b><span>Best voicing plans a few chords ahead; smoothest shows the move you're graded on.</span></div>
+        <div class="ctl"><select id="wizSuggest"></select></div></div>
+      <div class="wiz-opt" data-row="stopGoRow"><span class="art" id="wizArtStopGo"></span>
+        <div class="txt"><b>Stop &amp; go</b><span>The band waits on each new chord until you play a voicing of it.</span></div>
+        <div class="ctl"><input id="wizStopGo" type="checkbox" aria-label="Stop and go"></div></div>
+      <div class="wiz-opt" id="wizWalkingRow"><span class="art" id="wizArtWalking"></span>
+        <div class="txt"><b>Walking bass</b><span>Quarter notes instead of the two-feel. Swing only.</span></div>
+        <div class="ctl"><input id="wizWalking" type="checkbox" aria-label="Walking bass"></div></div>
+    </div>
+  </section>
+
+  <div class="dlg-actions"><button id="wizBack" type="button">Back</button><span class="spacer"></span><button id="wizDone" type="button">Done</button><button id="wizNext" type="button" class="primary">Next</button></div>
+</dialog>
 
 <dialog id="settingsDlg">
   <h2>Settings</h2>

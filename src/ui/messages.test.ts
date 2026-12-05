@@ -61,7 +61,8 @@ describe('voicing messages', () => {
   const msg = (e: Parameters<typeof voicingMessage>[0]) => voicingMessage(e, chart, four, LH_RANGE);
 
   it('spells out the recipe for a chord', () => {
-    expect(voicingRecipe(chart.segments[1].chord, four)).toBe('4 notes. A: 3 · 13 · ♭7 · 9 (<b>B E F A</b>). B: ♭7 · 9 · 3 · 13 (<b>F A B E</b>). ♭9, ♯9, 5 and ♭13 also fit.');
+    expect(voicingRecipe(chart.segments[1].chord, four)).toBe('4 notes. A: 3 · 13 · ♭7 · 9 (<b>B E F A</b>). B: ♭7 · 9 · 3 · 13 (<b>F A B E</b>). 5 also fits.');
+    expect(voicingRecipe(chart.segments[1].chord, getVoicingDrill('lh-rootless-alt'))).toBe('4 notes. A: 3 · 13 · ♭7 · 9 (<b>B E F A</b>). B: ♭7 · 9 · 3 · 13 (<b>F A B E</b>). ♭9, ♯9, 5 and ♭13 also fit.');
     expect(voicingRecipe(chart.segments[1].chord, getVoicingDrill('lh-guide-pairs'))).toBe('Use the 3 and ♭7: <b>B</b> and <b>F</b>.');
     // shells, with a hand that reaches a 9th: the R·7·10 isn't offered
     const shells = getVoicingDrill('lh-shells-3');
@@ -74,10 +75,10 @@ describe('voicing messages', () => {
   });
   it('praises the smoothest move and follows the top note', () => {
     const g = vg();
-    expect(msg(strike(g, [53, 57, 60, 64], 0)).main).toBe('✓ Dm7 (A): ♭3 5 ♭7 9');
+    expect(msg(strike(g, [53, 57, 60, 64], 0)).main).toBe('✓ Dm7 · shape A');
     const m = msg(strike(g, [53, 57, 59, 64], 3.5)); // anticipated
     expect(m.tone).toBe('good');
-    expect(m.sub).toBe('Smoothest move: 1 semitone, 3 common tones held. Top: E4 → E4.');
+    expect(m.sub).toBe('Smoothest move: 1 semitone in total, 3 notes held. Top note stays on E4.');
     expect(m.log).toContain('bar 1, beat 4&');
   });
   it('names a wrong note and a big move', () => {

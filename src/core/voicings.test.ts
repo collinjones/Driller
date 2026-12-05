@@ -280,6 +280,20 @@ suite('voicing grader', () => {
     expect(h.best).toEqual([53, 57, 59, 64]);
   });
 
+  it('looks past the rest of a held chord to the next one, once it is voiced', () => {
+    const long = parseChartText('| Dm7 | % | G7 | % | Cmaj7 |');
+    const g = createVoicingGrader({ chart: long, drillId: 'lh-rootless-4', tempoMap: map, range: LH_RANGE });
+    expect(g.hintFor(1).chord.sym).toBe('Dm7'); // nothing played yet
+    strike(g, [53, 57, 60, 64], 0);
+    expect(g.hintFor(1)).toMatchObject({ chord: { sym: 'G7' }, fromPrev: true }); // bar 1: skips the % bar
+    expect(g.hintFor(1).best).toEqual([53, 57, 59, 64]);
+    g.tick(5);
+    expect(g.hintFor(5).chord.sym).toBe('G7'); // bar 2, still holding Dm7
+    strike(g, [53, 57, 59, 64], 8, [53, 57, 60, 64]);
+    expect(g.hintFor(9).chord.sym).toBe('Cmaj7');
+    expect(g.hintFor(13).chord.sym).toBe('Cmaj7'); // G7 held through its second bar
+  });
+
   it('grades guide-tone pairs strictly', () => {
     const g = make('lh-guide-pairs');
     strike(g, [60, 65], 0);

@@ -3,7 +3,7 @@ import { parseChartText } from '../core/chart';
 import { ConstantTempoMap } from '../core/tempoMap';
 import { createVoicingGrader } from '../core/voicingGrader';
 import { LH_RANGE } from '../core/voicings';
-import { axis, changeDetail, chartLegend, defaultSelection, keyboardSpan, miniKeyboard, movementChart, tooltipText, voiceChips } from './report';
+import { axis, changeDetail, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText, voiceChips } from './report';
 
 const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
 function session(voicings: (number[] | null)[]) {
@@ -63,6 +63,20 @@ describe('session report', () => {
     expect(voiceChips(e.move.prev, e.notes, e.move.prevChord, e.change.chord)).toBe(
       '<span class="chip step">F3→E3 <b>−1</b></span><span class="chip step">A3→G3 <b>−2</b></span>' +
       '<span class="chip held">B3 held</span><span class="chip step">E4→D4 <b>−2</b></span>');
+  });
+  it('draws the live voicing: functions on the keys, where the hand came from, a chip per voice and the total', () => {
+    const first = liveVoicingFigure(tl[0], LH_RANGE);
+    expect([...first.matchAll(/class="fn[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(['♭3', '5', '♭7', '9']); // F A C E over Dm7
+    expect(first).not.toContain('class="from"'); // nothing to come from
+    expect(first).not.toContain('chip');
+    const moved = liveVoicingFigure(tl[2], LH_RANGE);
+    expect(moved.match(/class="from"/g)).toHaveLength(4);
+    expect(moved).toContain('B3 held');
+    expect(moved).toContain('= 5 in total · smoothest 3');
+    expect(liveVoicingFigure(tl[3], LH_RANGE)).toBe(''); // held: nothing new to draw
+    // the keyboard covers the range, so it doesn't jump around from chord to chord
+    const width = (s: string) => s.match(/width="(\d+)"/)![1];
+    expect(width(first)).toBe(width(moved));
   });
   it('sizes mini keyboards from C or F to E or B, two octaves at least', () => {
     expect(keyboardSpan([[53, 57, 60, 64]])).toEqual({ lo: 48, hi: 71 });

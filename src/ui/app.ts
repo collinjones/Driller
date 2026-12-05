@@ -4,8 +4,10 @@ import { EXERCISES, getExercise } from '../core/exercises';
 import { describe, spellIn } from '../core/chords';
 import { midiName, mod } from '../core/notes';
 import { chartChanges, type VoicingEvent, type VoicingSummary } from '../core/voicingGrader';
-import { DEFAULT_HAND_SPAN, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, type Reach, type VoicingDrill, isVoicingDrill, LH_RANGE_PRESETS, VOICING_DRILLS, type Range } from '../core/voicings';
+import { DEFAULT_HAND_SPAN, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, VOICING_DRILLS, type Range } from '../core/voicings';
 import { CYCLE_KEYS, PRESETS, presetChartText } from '../core/presets';
+import { chartKeys, chartTextInKey, guessKey, keyName, keysOfMode, keyWithTonic, MAJOR_KEYS, MINOR_KEYS, parseKey, type PlayKey } from '../core/keys';
+import { FEELS } from '../core/backing';
 import { addTap, TAP_RESET_MS, tapBpm } from '../core/tapTempo';
 import { addProgression, duplicateProgression, find, removeProgression, savedId, savedValue, updateProgression, type SavedProgression } from '../core/progressions';
 import { AudioEngine, type Bus } from '../engine/audio';
@@ -13,9 +15,10 @@ import { Calibration } from '../engine/calibration';
 import { ComputerKeyboard, MidiInput, type MidiStatus } from '../engine/input';
 import { PracticeSession, type SessionEvent } from '../engine/session';
 import { ChartView } from './chartView';
-import { changeDetail, chartLegend, defaultSelection, movementChart, tooltipText } from './report';
+import { changeDetail, chartLegend, defaultSelection, liveVoicingFigure, movementChart, tooltipText } from './report';
 import { noteLbl, pretty } from './format';
 import { KeyboardView } from './keyboardView';
+import { SetupWizard } from './wizard';
 import { SECTIONS, sectionSummaries } from './sections';
 import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
@@ -25,6 +28,9 @@ import { activeDrill, chorusCount, loadProgressions, loadSettings, saveProgressi
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const VOLUME_BUS: Record<string, Bus> = { vBass: 'bass', vComp: 'comp', vDrums: 'drums', vMe: 'me' };
+
+/** A key for a picker: "B♭", "G minor". */
+const keyLbl = (k: string) => noteLbl(keyName(k));
 
 /** A function label short enough to print on a key. */
 const keyLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
@@ -65,7 +71,8 @@ export class App {
     const s = this.settings;
     this.session = new PracticeSession(this.audio, {
       chart, exerciseId: s.exercise, bpm: s.tempo, choruses: chorusCount(s),
-      toleranceMs: s.tol, latencyOffsetMs: s.cal, walking: s.walking, voicingRange: this.compRange(),
+      toleranceMs: s.tol, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
+      stopGo: s.mode === 'comping' && s.stopGo,
     });
     this.session.start();
     this.lastBeat = null;
@@ -88,6 +95,8 @@ export class App {
     $('startBtn').textContent = 'Start';
     $('startBtn').classList.remove('stop');
     $('countin').textContent = '';
+    $('countin').classList.remove('wait');
+    this.waitingFor = null;
     this.setControlsLocked(false);
     this.keyboard.clearHints();
     this.chartView.clearHighlight();
@@ -111,6 +120,7 @@ export class App {
     if (!s || !this.chart) return;
     for (const r of s.tick()) this.handleResult(r);
 
+    this.showWaiting(s);
     const pos = s.heardBeat();
     if (pos < 0) {
       $('countin').textContent = String(Math.floor(pos) + s.countInBeats + 1);
@@ -122,7 +132,7 @@ export class App {
         this.updateHints();
       }
     } else {
-      $('countin').textContent = '';
+      if (this.waitingFor === null) $('countin').textContent = '';
       const b = Math.floor(pos);
       if (b >= s.endBeat) {
         if (s.finished) { this.stop(true); return; }
@@ -140,6 +150,18 @@ export class App {
       }
     }
     requestAnimationFrame(() => this.frame());
+  }
+
+  /** Stop & go: while the band waits for a chord, say so (once per stop). */
+  private waitingFor: number | null = null;
+  private showWaiting(s: PracticeSession): void {
+    const w = s.waiting();
+    $('countin').classList.toggle('wait', !!w);
+    if (w) $('countin').textContent = '⏸';
+    if ((w?.c ?? null) === this.waitingFor) return;
+    this.waitingFor = w?.c ?? null;
+    if (!w) { $('countin').textContent = ''; return; }
+    $('fbSub').innerHTML = `Waiting for <b>${pretty(w.chord.sym)}</b>: play the voicing to go on.`;
   }
 
   // ---------------------------------------------------------------- input
@@ -222,7 +244,10 @@ export class App {
     const s = this.session;
     if (!s || !this.chart || s.grading.mode !== 'voicing') return;
     const msg = voicingMessage(r, this.chart, s.grading.grader.drill, s.cfg.voicingRange);
-    if (msg.main !== undefined) this.setFeedback(msg);
+    if (msg.main !== undefined) {
+      this.setFeedback(msg);
+      $('fbFig').innerHTML = liveVoicingFigure(r, s.cfg.voicingRange);
+    }
     this.log(msg);
     if (r.kind === 'voicing') {
       if (r.first) this.chartView.mark(r.change.chartBeat, msg.tone);
@@ -241,6 +266,7 @@ export class App {
     main.className = 'fb-main ' + m.tone;
     main.innerHTML = m.main ?? '';
     $('fbSub').innerHTML = m.sub ?? '';
+    $('fbFig').innerHTML = ''; // a voicing's picture is drawn after its message
   }
 
   private setTiming(dev: number): void {
@@ -385,7 +411,9 @@ export class App {
   // ---------------------------------------------------------------- controls
   private readChart(): Chart | null {
     try {
-      const c = parseChartText($<HTMLTextAreaElement>('chartText').value);
+      const text = $<HTMLTextAreaElement>('chartText').value;
+      const k = this.customKeys();
+      const c = parseChartText(k ? chartTextInKey(text, k.written, k.play) : text);
       $('chartErr').textContent = '';
       return c;
     } catch (e) {
@@ -401,12 +429,82 @@ export class App {
     const mine = this.savedSelected();
     const text = p ? presetChartText(s.preset, p.fixed ? undefined : s.key === 'default' ? undefined : s.key) : mine ? mine.text : s.customChart;
     $<HTMLTextAreaElement>('chartText').value = text;
-    $<HTMLSelectElement>('key').disabled = !p || !!p.fixed;
+    this.showKeys();
     if (!p && !mine) this.showChartEditor(true);
     this.closeNameBox();
     this.showProgActions();
     this.refreshChart();
     this.showSummaries();
+  }
+
+  /**
+   * Keys of the picked custom or saved chart: the key it's written in (stored, or guessed from its chords)
+   * and the key to play it in. Null for a built-in, which uses the shared Key setting.
+   */
+  private customKeys(): { written: string; play: PlayKey } | null {
+    const s = this.settings;
+    if (PRESETS.some((p) => p.id === s.preset)) return null;
+    const mine = this.savedSelected();
+    return mine ? chartKeys(mine.text, mine.key, mine.play) : chartKeys(s.customChart, s.customKey, s.customPlay);
+  }
+
+  /** Store the custom or saved chart's keys. Picking a key to play in pins the written key, so later edits can't move it. */
+  private setCustomKeys(patch: { key?: string; play?: string }): void {
+    const k = this.customKeys();
+    if (!k) return;
+    const key = patch.key ?? k.written;
+    const mine = this.savedSelected();
+    if (mine) {
+      this.saved = updateProgression(this.saved, mine.id, { key, ...(patch.play !== undefined && { play: patch.play }) });
+      saveProgressions(this.saved);
+    } else {
+      this.settings.customKey = key;
+      if (patch.play !== undefined) this.settings.customPlay = patch.play;
+      saveSettings(this.settings);
+    }
+  }
+
+  /** The key a built-in is showing in, for saving a copy: its tonic, in the mode its chords end in. */
+  private presetWrittenKey(): string {
+    const s = this.settings;
+    const p = PRESETS.find((x) => x.id === s.preset);
+    const text = $<HTMLTextAreaElement>('chartText').value;
+    const guess = guessKey(text);
+    if (!p || p.fixed) return guess;
+    const tonic = s.key === 'all' ? CYCLE_KEYS[0] : s.key === 'default' ? p.defaultKey ?? 'C' : s.key;
+    return keyWithTonic(parseKey(tonic)!.tonic.pc, parseKey(guess)!.minor);
+  }
+
+  /**
+   * The Key picker, and Written in for a custom or saved chart. A built-in offers the cycle's keys and the shared setting;
+   * the player's own chart offers its own: as written, all keys, or any key of its mode.
+   */
+  private showKeys(): void {
+    const s = this.settings;
+    const sel = $<HTMLSelectElement>('key');
+    const written = $<HTMLSelectElement>('writtenKey');
+    const opts = (items: [string, string][]) => items.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    const k = this.customKeys();
+    $('writtenRow').hidden = !k;
+    if (!k) {
+      const p = PRESETS.find((x) => x.id === s.preset);
+      sel.innerHTML = opts([['all', 'All 12 keys (cycle of 4ths)'], ['default', 'Default key'], ...CYCLE_KEYS.map((c): [string, string] => [c, noteLbl(c)])]);
+      sel.value = s.key;
+      sel.disabled = !!this.session || !!p?.fixed;
+      return;
+    }
+    const minor = parseKey(k.written)!.minor;
+    sel.innerHTML = opts([
+      ['default', `As written (${keyLbl(k.written)})`],
+      ['all', 'All 12 keys (cycle of 4ths)'],
+      ...keysOfMode(minor).map((c): [string, string] => [c, keyLbl(c)]),
+    ]);
+    sel.value = k.play;
+    sel.disabled = !!this.session;
+    written.innerHTML = `<optgroup label="Major">${opts(MAJOR_KEYS.map((c) => [c, keyLbl(c)]))}</optgroup>`
+      + `<optgroup label="Minor">${opts(MINOR_KEYS.map((c) => [c, keyLbl(c)]))}</optgroup>`;
+    written.value = k.written;
+    written.disabled = !!this.session;
   }
 
   /** The saved progression picked, if one is. */
@@ -467,7 +565,9 @@ export class App {
       this.storeProgressions(updateProgression(this.saved, mine.id, { name }));
     } else if (this.naming === 'save') {
       const id = newId();
-      this.storeProgressions(addProgression(this.saved, id, name, $<HTMLTextAreaElement>('chartText').value));
+      const k = this.customKeys();
+      const keys = k ? { key: k.written, play: k.play } : { key: this.presetWrittenKey(), play: 'default' };
+      this.storeProgressions(addProgression(this.saved, id, name, $<HTMLTextAreaElement>('chartText').value, keys));
       this.selectProgression(savedValue(id));
     }
     this.closeNameBox();
@@ -487,8 +587,9 @@ export class App {
   private deleteSaved(): void {
     const mine = this.savedSelected();
     if (!mine || !confirm(`Delete “${mine.name}”? Its chords stay in the Custom chart until you change them.`)) return;
+    const k = chartKeys(mine.text, mine.key, mine.play);
     this.storeProgressions(removeProgression(this.saved, mine.id));
-    this.settings.customChart = mine.text;
+    Object.assign(this.settings, { customChart: mine.text, customKey: k.written, customPlay: k.play });
     this.selectProgression('custom');
   }
 
@@ -523,14 +624,11 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tapBtn', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'handLeft', 'handWide', 'compRange', 'compLo', 'compHi', 'handSpan', 'split']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'handLeft', 'handWide', 'compRange', 'compLo', 'compHi', 'handSpan', 'split']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     if (on) this.closeNameBox();
-    if (!on) {
-      const p = PRESETS.find((x) => x.id === this.settings.preset);
-      $<HTMLSelectElement>('key').disabled = !p || !!p.fixed;
-    }
+    if (!on) this.showKeys();
   }
 
   private initControls(): void {
@@ -542,11 +640,11 @@ export class App {
     if (savedId(s.preset) !== null && !this.savedSelected()) s.preset = 'custom'; // deleted in another tab
     else if (savedId(s.preset) === null && s.preset !== 'custom' && !PRESETS.some((p) => p.id === s.preset)) s.preset = 'custom';
     this.fillProgressions();
-    fill('key', [['all', 'All 12 keys (cycle of 4ths)'], ['default', 'Default key'], ...CYCLE_KEYS.map((k): [string, string] => [k, noteLbl(k)])]);
+    fill('feel', FEELS.map((f): [string, string] => [f.id, f.name]));
 
     const numeric = new Set(['tempo', 'tol', 'cal', 'vBass', 'vComp', 'vDrums', 'vMe']);
     const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', tol: (v) => v + ' ms' };
-    for (const id of ['exercise', 'preset', 'key', 'tempo', 'choruses', 'tol', 'cal', 'suggest', 'vBass', 'vComp', 'vDrums', 'vMe'] as const) {
+    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'tol', 'cal', 'suggest', 'vBass', 'vComp', 'vDrums', 'vMe'] as const) {
       const el = $<HTMLInputElement>(id);
       el.value = String(s[id]);
       const label = document.getElementById(id + 'Val');
@@ -559,17 +657,33 @@ export class App {
       });
       if (el.tagName === 'SELECT') el.addEventListener('change', () => el.blur());
     }
-    for (const id of ['hints', 'walking'] as const) {
+    for (const id of ['hints', 'walking', 'stopGo'] as const) {
       const el = $<HTMLInputElement>(id);
       el.checked = s[id];
       el.addEventListener('change', () => { s[id] = el.checked; saveSettings(s); this.onSettingChanged(id); });
     }
+    // Key: the shared setting for a built-in; the chart's own play key for a custom or saved one
+    const key = $<HTMLSelectElement>('key');
+    key.addEventListener('input', () => {
+      if (this.customKeys()) this.setCustomKeys({ play: key.value });
+      else { s.key = key.value; saveSettings(s); }
+      this.onSettingChanged('key');
+    });
+    const written = $<HTMLSelectElement>('writtenKey');
+    written.addEventListener('input', () => {
+      const play = this.customKeys()?.play;
+      // a key to play in keeps its tonic when the mode changes (Bb -> Bbm)
+      this.setCustomKeys({ key: written.value, ...(play && play !== 'default' && play !== 'all' && { play: chartKeys('', written.value, play).play }) });
+      this.onSettingChanged('key');
+    });
+    for (const el of [key, written]) el.addEventListener('change', () => el.blur());
     const split = $<HTMLSelectElement>('split');
     split.value = String(s.split);
     split.addEventListener('input', () => { s.split = +split.value; saveSettings(s); this.onSettingChanged('split'); });
     split.addEventListener('change', () => split.blur());
     this.initRangeControls();
     this.initTapTempo();
+    this.showFeel();
     for (const tab of ['tabLines', 'tabComping']) {
       $(tab).addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.setMode($(tab).dataset.mode as Mode); });
     }
@@ -581,9 +695,12 @@ export class App {
         this.setMode('comping');
       });
     }
+    const click = (id: string, f: () => void) => $(id).addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); f(); });
     this.initMixer();
     this.initSettingsDialog();
     this.initSections();
+    const wizard = new SetupWizard(s, { beforeOpen: () => this.stop(false), finish: () => this.finishSetup() });
+    click('wizardBtn', () => { $('mixPanel').hidden = true; wizard.open(); });
     $<HTMLSelectElement>('midiInput').addEventListener('change', (e) => { this.midi.selected = (e.target as HTMLSelectElement).value; });
     $('chartText').addEventListener('input', () => {
       const text = $<HTMLTextAreaElement>('chartText').value;
@@ -591,18 +708,18 @@ export class App {
       if (mine) { // editing a saved progression saves it as you type
         this.saved = updateProgression(this.saved, mine.id, { text });
         saveProgressions(this.saved);
-      } else { // editing a built-in turns it into the scratch chart
+      } else { // editing a built-in turns it into the scratch chart, written in the key it was showing in
+        if (s.preset !== 'custom') Object.assign(s, { customKey: this.presetWrittenKey(), customPlay: 'default' });
         s.preset = 'custom';
         s.customChart = text;
         $<HTMLSelectElement>('preset').value = 'custom';
-        $<HTMLSelectElement>('key').disabled = true;
         saveSettings(s);
         this.showProgActions();
       }
+      this.showKeys(); // a guessed key follows the chords as they're typed
       this.refreshChart();
       this.showSummaries();
     });
-    const click = (id: string, f: () => void) => $(id).addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); f(); });
     click('progSave', () => this.openNameBox('save'));
     click('progRename', () => this.openNameBox('rename'));
     click('progDup', () => this.duplicateSaved());
@@ -621,7 +738,7 @@ export class App {
 
     // Space toggles start/stop (but not while typing in the chart box)
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open) return;
+      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open || $<HTMLDialogElement>('wizard').open) return;
       e.preventDefault();
       if (e.repeat) return;
       (document.activeElement as HTMLElement | null)?.blur?.();
@@ -632,6 +749,24 @@ export class App {
     this.loadPresetIntoText();
     this.updateTimingZone();
     this.setMode(s.mode);
+  }
+
+  /** After Quick setup: fold the sidebar to its one-line summaries (what was just set) and wait for Start. */
+  private finishSetup(): void {
+    for (const el of document.querySelectorAll<HTMLDetailsElement>('details.sec')) el.open = false;
+    this.settings.openSecs = []; // now, not when the toggle events arrive
+    saveSettings(this.settings);
+    this.setFeedback({ tone: 'miss', main: 'Ready', sub: 'Press Start or Space when you are.', log: '' });
+  }
+
+  /** The feel's description; walking bass only applies to swing. */
+  private showFeel(): void {
+    const s = this.settings;
+    $('feelHelp').textContent = FEELS.find((f) => f.id === s.feel)?.description ?? '';
+    const walking = $<HTMLInputElement>('walking');
+    walking.disabled = s.feel !== 'swing';
+    $('walkingRow').title = s.feel === 'swing' ? '' : 'Walking bass is a swing feel: the Brazilian bass plays its own two-feel pattern.';
+    $('walkingRow').classList.toggle('off', s.feel !== 'swing');
   }
 
   /** Tap tempo: each tap sets the slider from the taps so far; a pause of 2 s starts a new count. */
@@ -675,10 +810,10 @@ export class App {
     const sel = $<HTMLSelectElement>('exercise');
     const opt = (d: { id: string; name: string }) => `<option value="${d.id}">${d.name}</option>`;
     if (comping) {
-      // this sub-tab's drills, grouped by style, in list order
-      const groups = new Map<string, string[]>();
-      for (const d of Object.values(VOICING_DRILLS).filter((x) => x.reach === s.compHands)) groups.set(d.style, [...(groups.get(d.style) ?? []), opt(d)]);
-      sel.innerHTML = [...groups].map(([style, opts]) => `<optgroup label="${style}">${opts.join('')}</optgroup>`).join('');
+      // this sub-tab's drills: fundamentals first, then beyond, each in list order
+      const mine = Object.values(VOICING_DRILLS).filter((x) => x.reach === s.compHands);
+      sel.innerHTML = LEVELS.map((l) => [l, mine.filter((d) => d.level === l.id)] as const).filter(([, ds]) => ds.length)
+        .map(([l, ds]) => `<optgroup label="${l.name}">${ds.map(opt).join('')}</optgroup>`).join('');
     } else {
       sel.innerHTML = Object.values(EXERCISES).map(opt).join('');
     }
@@ -687,6 +822,8 @@ export class App {
     this.showRange();
     $('tolRow').style.display = comping ? 'none' : ''; // comping rhythm is free
     $('suggestRow').style.display = comping ? '' : 'none';
+    $('stopGoRow').style.display = comping ? '' : 'none';
+    $('stopGoHelp').style.display = comping ? '' : 'none';
     this.showSuggestHelp();
     $('vCompRow').title = comping ? 'No backing piano in Comping: you are the piano' : '';
     this.keyboard.markSplit(comping ? 0 : s.split);
@@ -841,11 +978,18 @@ export class App {
   private showDrill(): void {
     const id = this.settings.exercise;
     $('exDesc').textContent = describeDrill(id);
+    const level = isVoicingDrill(id) ? LEVELS.find((l) => l.id === getVoicingDrill(id).level) : undefined;
+    $('exLevel').textContent = level?.blurb ?? '';
+    $('exLevel').dataset.level = level?.id ?? '';
+    $('exLevel').hidden = !level;
     $('timing').style.display = isVoicingDrill(id) ? 'none' : '';
   }
 
   private onSettingChanged(id: string): void {
-    if (id === 'preset' || id === 'key') this.loadPresetIntoText();
+    if (id === 'preset') this.loadPresetIntoText();
+    if (id === 'key') {
+      if (this.customKeys()) { this.showKeys(); this.refreshChart(); } else this.loadPresetIntoText();
+    }
     if (id === 'exercise') {
       const s = this.settings;
       if (s.mode !== 'comping') s.lineDrill = s.exercise;
@@ -858,6 +1002,7 @@ export class App {
       this.renderStats();
     }
     if (id === 'tol') this.updateTimingZone();
+    if (id === 'feel') this.showFeel();
     if (id === 'split') this.keyboard.markSplit(this.settings.split);
     if (id === 'hints' || id === 'suggest') { this.updateHints(); this.showSuggestHelp(); }
     if (!(id in VOLUME_BUS) && id !== 'cal') this.showSummaries();

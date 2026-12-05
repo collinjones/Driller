@@ -11,7 +11,9 @@ export function playBackingEvents(audio: AudioEngine, out: SessionOutput, map: T
       case 'bass': audio.bass(t, e.midi!, dur, out.bass); break;
       case 'comp': audio.ep(t, e.midi!, dur, e.vel, out.comp); break;
       case 'ride': audio.ride(t, e.vel, out.drums); break;
-      case 'hat': audio.hat(t, out.drums); break;
+      case 'hat': audio.hat(t, out.drums, e.vel); break;
+      case 'kick': audio.kick(t, e.vel, out.drums); break;
+      case 'rim': audio.rim(t, e.vel, out.drums); break;
       case 'click': audio.click(t, !!e.accent, out.click); break;
     }
   }

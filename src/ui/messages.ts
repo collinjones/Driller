@@ -93,7 +93,6 @@ export function summaryParagraphs(sum: Summary): { paragraphs: string[]; worst: 
 // ---------------------------------------------------------------- voicing drills
 
 const names = (notes: number[], c: Chord) => notes.map((m) => noteLbl(spellIn(m, c))).join(' ');
-const labels = (notes: number[], c: Chord) => notes.map((m) => pretty(describe(m, c).label)).join(' ');
 /** "root" reads better than "R" in a sentence. */
 const fn = (label: string) => (label === 'R' ? 'root' : pretty(label));
 const tone = (rel: number, c: Chord) => describe(c.root.pc + rel, c);
@@ -155,7 +154,7 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   const loc = `bar ${bar.index + 1}, beat ${beatInBar + 1}${Number.isInteger(eighth) ? '' : '&'}`;
   const again = r.first ? '' : ' (re-voiced)';
   const m = r.move;
-  const top = r.top ? ` Top: ${noteLbl(spellIn(r.top.from, c))} → ${noteLbl(spellIn(r.top.to, c))}.` : '';
+  const top = r.top ? ' ' + topText(r.top.from, r.top.to, c) : '';
   const moveLog = !m ? '' : m.sameChord ? ` · re-voiced, moved ${m.moved}` : ` · moved ${m.moved} (smoothest ${m.best})`;
   const log = `<b>${sym}</b> ${loc}: ${names(r.notes, c)}${moveLog}${again}`;
   const ck = r.check;
@@ -217,11 +216,12 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   let sub: string;
   if (!m) sub = names(r.notes, c) + '.';
   else if (m.sameChord) sub = m.moved === 0 ? 'Same chord, same voicing.' : `Same chord, re-voiced: moved ${plural(m.moved, 'semitone')}. Fine on a held chord.`;
-  else if (m.moved <= m.best) sub = `Smoothest move: ${plural(m.moved, 'semitone')}${m.common ? `, ${plural(m.common, 'common tone')} held` : ''}.`;
+  else if (m.moved <= m.best) sub = `Smoothest move: ${plural(m.moved, 'semitone')} in total${m.common ? `, ${plural(m.common, 'note')} held` : ''}.`;
   else if (m.planned) sub = `A bigger move than the closest (${m.moved} vs ${m.best}), but it sets up the next changes without a jump. Good planning.`;
   else sub = `Moved ${m.moved}; the smoothest was ${m.best} (<b>${names(m.bestVoicing, c)}</b>). Close enough.`;
-  const shape = ck.shape ? ` (${ck.shape})` : '';
-  return { tone: 'good', main: `✓ ${sym}${shape}${again}: ${labels(r.notes, c)}`, sub: sub + top, log };
+  // the notes' functions are on the keyboard picture below the text, so the headline stays short
+  const shape = ck.shape ? ` · ${ck.shape.length <= 2 ? 'shape ' : ''}${ck.shape}` : '';
+  return { tone: 'good', main: `✓ ${sym}${shape}${again}`, sub: sub + top, log };
 }
 
 const avg = (total: number, n: number) => (n ? (total / n).toFixed(1) : '—');
@@ -255,4 +255,11 @@ export function voicingSummaryParagraphs(sum: VoicingSummary): { paragraphs: str
   }
   const worst = sum.worst.map((w) => `<b>${pretty(w.sym)}</b>: ${w.errors} of ${w.attempts} not good or missed`);
   return { paragraphs: p, worst };
+}
+
+/** "Top note B3 → D4 (up 3)." or "Top note stays on E4." */
+function topText(from: number, to: number, c: Chord): string {
+  const d = to - from;
+  if (d === 0) return `Top note stays on ${noteLbl(spellIn(to, c))}.`;
+  return `Top note ${noteLbl(spellIn(from, c))} → ${noteLbl(spellIn(to, c))} (${d > 0 ? 'up' : 'down'} ${Math.abs(d)}).`;
 }

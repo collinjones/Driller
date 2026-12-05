@@ -4,7 +4,7 @@ import { type Chord } from './chords';
 import { mod } from './notes';
 import {
   bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, QUARTAL_3, rootlessShapes, SO_WHAT, stackShapes, upperShapes,
-  closeShapes, type Shape,
+  closeShapes, plainDominant, type Shape,
 } from './voicingShapes';
 
 export { rootlessColors, rootlessShapes, type Shape } from './voicingShapes';
@@ -29,13 +29,28 @@ export interface Taste {
   colour: number;
 }
 
+/**
+ * How far a drill goes. 'fundamentals': chord tones, guide tones and the textbook colours (9 and 13); a dominant
+ * with nothing written stays unaltered. 'beyond': the player's own colours (altered dominants, sus, #11) and
+ * style vocabularies.
+ */
+export type Level = 'fundamentals' | 'beyond';
+
+export const LEVELS: { id: Level; name: string; blurb: string }[] = [
+  { id: 'fundamentals', name: 'Fundamentals', blurb: 'Fundamentals: guide tones, shells and textbook colours (9 and 13). Unaltered dominants.' },
+  { id: 'beyond', name: 'Beyond the basics', blurb: 'Beyond the basics: altered dominants, sus and ♯11, and the shapes of particular players.' },
+];
+
+/** Colours a fundamentals drill leaves off a dominant with nothing written: b9, #9, #11, b13. */
+const ALTERED = [1, 3, 6, 8];
+
 export const DEFAULT_TASTE: Taste = { centre: 57, register: 0.4, top: 0.5, rough: 2, colour: 1.5 };
 
 export interface VoicingDrill {
   id: string;
   name: string;
-  /** The style or player the drill belongs to: groups the drill list. */
-  style: string;
+  /** Fundamentals or beyond: groups the drill list. Fundamentals never alter a plain dominant. */
+  level: Level;
   description: string;
   reach: Reach;
   /** The most notes in a voicing (a drill's chords may use fewer: see voicingSize). */
@@ -119,13 +134,21 @@ export function colorTones(c: Chord): number[] {
 
 /** A drill defined by its shapes: required = the rels every shape has, colours = the rest. */
 function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'taste'> & { leeway?: number; taste?: Partial<Taste> }): VoicingDrill {
-  const shapes = d.shapes!;
+  const own = d.shapes!;
+  // fundamentals: a plain dominant keeps its natural colours (if the style has any shape without alterations)
+  const shapes = d.level === 'beyond' ? own : (c: Chord) => {
+    const all = own(c);
+    if (!plainDominant(c)) return all;
+    const natural = all.filter((sh) => !sh.rels.some((r) => ALTERED.includes(r)));
+    return natural.length ? natural : all;
+  };
   const required = (c: Chord) => {
     const all = shapes(c);
     return all.length ? all[0].rels.filter((r) => all.every((sh) => sh.rels.includes(r))).sort((a, b) => a - b) : [];
   };
   return {
     ...d,
+    shapes,
     leeway: d.leeway ?? 2,
     taste: { ...DEFAULT_TASTE, ...d.taste },
     required,
@@ -157,7 +180,7 @@ const DRILL_LIST: VoicingDrill[] = [
   {
     id: 'lh-guide-pairs',
     name: 'Guide-tone pairs',
-    style: 'Foundations',
+    level: 'fundamentals',
     description: 'Left hand plays the 3rd and 7th of each chord, no root. At each change keep your hand as still as possible: one note usually holds or moves a half step.',
     reach: 'left',
     size: 2,
@@ -171,7 +194,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'lh-shells-2',
     name: 'Shells, 2 notes · Bud Powell',
-    style: 'Bebop',
+    level: 'fundamentals',
     description: 'Two notes: the root on the bottom and one guide tone above it. R·7 (root and 7th), R·3, or R·10 (the 3rd an octave up, if your hand span reaches a 10th). Low, sparse and percussive, Bud Powell\'s left hand under the line.',
     reach: 'left',
     size: 2,
@@ -182,8 +205,8 @@ const DRILL_LIST: VoicingDrill[] = [
   }),
   shapeDrill({
     id: 'lh-shells-3',
-    name: 'Shells, 3 notes',
-    style: 'Bebop',
+    name: 'Shells, 3 notes · bebop',
+    level: 'fundamentals',
     description: 'Three notes, one each of root, 3rd and 7th, root on the bottom: R·3·7, or R·7·10 with the 3rd on top (the bebop 10th, only if your hand span reaches a 10th). Low and sparse, out of the way of the line.',
     reach: 'left',
     size: 3,
@@ -195,8 +218,19 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'lh-rootless-4',
     name: 'Rootless A/B · Wynton Kelly, Bill Evans',
-    style: 'Hard bop',
-    description: 'Four notes, no root, in the two rootless shapes: A = 3 · 5 or 13 · 7 · 9, B = 7 · 9 · 3 · 5 or 13. No root. Move to the closest one at each change; on a ii–V–I that means switching between A and B. Plain dominants may be altered (♭9 ♯9 ♭13): into a minor chord, the plan prefers them.',
+    level: 'fundamentals',
+    description: 'Four notes, no root, in the two rootless shapes: A = 3 · 5 or 13 · 7 · 9, B = 7 · 9 · 3 · 5 or 13. Move to the closest one at each change; on a ii–V–I that means switching between A and B. Dominants take the natural 9 and 13 unless the chart writes an alteration.',
+    reach: 'left',
+    size: 4,
+    shapes: rootlessShapes,
+    maxSpan: 11,
+    shapeWord: 'an A or B shape',
+  }),
+  shapeDrill({
+    id: 'lh-rootless-alt',
+    name: 'Rootless A/B, altered dominants',
+    level: 'beyond',
+    description: 'The same A and B shapes, but a dominant with nothing written is yours to colour: ♭9 or ♯9 for the 9, ♭13 for the 13. Into a minor chord, reach for ♭9 and ♭13 (the plan does); into major, the natural 9 and 13 still sound best, altered is the spicier choice.',
     reach: 'left',
     size: 4,
     shapes: rootlessShapes,
@@ -206,7 +240,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'lh-quartal',
     name: 'Fourths · McCoy Tyner',
-    style: 'Modal',
+    level: 'beyond',
     description: 'Left hand plays three notes stacked in 4ths (a tritone may stand in for one 4th, or a 3rd go on top), from the chord\'s scale, with its 3rd or 7th. On minor chords, pure dorian 4ths with neither are fine: that\'s the modal sound. Keep the shape and slide it.',
     reach: 'left',
     size: 3,
@@ -218,7 +252,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'wide-so-what',
     name: '"So What" voicings · Bill Evans, McCoy Tyner',
-    style: 'Modal',
+    level: 'beyond',
     description: 'Two hands, five notes: three 4ths with a major 3rd on top (D G C F A on Dm7). On dominants, a tritone then 4ths (F B E A D on G7). Split it 2 + 3 between the hands.',
     reach: 'wide',
     size: 5,
@@ -231,7 +265,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'wide-herbie',
     name: 'Fourths & sus · Herbie Hancock',
-    style: 'Herbie Hancock',
+    level: 'beyond',
     description: 'Four notes in 4ths with a 3rd on top, or a tritone then 4ths on dominants. Plain dominants may go sus (the 4th in place of the 3rd), the Maiden Voyage sound. Two hands, or a big left hand.',
     reach: 'wide',
     size: 4,
@@ -243,7 +277,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'lh-corea',
     name: 'Seconds & fourths · Chick Corea',
-    style: 'Chick Corea',
+    level: 'beyond',
     description: 'Left hand plays four notes from the chord\'s scale built from 2nds and 4ths (at least one of each), inside an octave: bright, open clusters. Major chords may take the ♯11 (lydian).',
     reach: 'left',
     size: 4,
@@ -255,7 +289,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'wide-drop2',
     name: 'Drop 2 · sax-section voicings',
-    style: 'Big band',
+    level: 'fundamentals',
     description: 'Four notes in drop 2: take a close voicing (R 3 5 7, or 9 3 5 7) and drop the second note from the top an octave. The lead (top) note carries the line, so keep it moving smoothly. Two hands.',
     reach: 'wide',
     size: 4,
@@ -267,7 +301,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'wide-basie',
     name: 'Stabs · Count Basie',
-    style: 'Big band',
+    level: 'fundamentals',
     description: 'Three-note voicings up high (3, 7 and one colour, close together), played short and sparse like Basie comping behind the band. Right hand, around G4.',
     reach: 'wide',
     size: 3,
@@ -279,7 +313,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'wide-bossa',
     name: 'Guitar voicings · bossa nova',
-    style: 'Latin',
+    level: 'beyond',
     description: 'Four notes of 3 · 7 · 9 · 13 (or 5), spread like a guitar: drop 2 or drop 3. Mid register, smooth inner voices. Two hands, or a big left hand. The rhythm is free here; try a bossa pattern.',
     reach: 'wide',
     size: 4,
@@ -291,7 +325,7 @@ const DRILL_LIST: VoicingDrill[] = [
   shapeDrill({
     id: 'wide-upper',
     name: 'Upper-structure triads',
-    style: 'Altered dominants',
+    level: 'beyond',
     description: 'Five notes on dominants: left hand plays the tritone (3 and 7), right hand a triad above it: II (9 ♯11 13), ♭VI (♭13 R ♯9) or ♯iv minor (♯11 13 ♭9). Into a minor chord, the plan reaches for ♭VI. Other chords: four notes, rootless A/B.',
     reach: 'wide',
     size: 5,

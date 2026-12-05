@@ -1,5 +1,7 @@
 // One-line summaries for the folded sidebar sections: what each section is set to, at a glance. Pure.
+import { FEELS } from '../core/backing';
 import { EXERCISES } from '../core/exercises';
+import { chartKeys } from '../core/keys';
 import { midiName } from '../core/notes';
 import { PRESETS } from '../core/presets';
 import { find, savedId, type SavedProgression } from '../core/progressions';
@@ -20,13 +22,19 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   const drill = comping ? `${wide ? 'Two hands' : 'Left hand'} · ${drillName}` : drillName;
 
   const p = PRESETS.find((x) => x.id === s.preset);
-  const key = !p || p.fixed ? '' : s.key === 'all' ? 'all keys' : s.key === 'default' ? `in ${noteLbl(p.defaultKey ?? 'C')}` : `in ${noteLbl(s.key)}`;
   const id = savedId(s.preset);
   const mine = id !== null ? find(saved, id) : undefined;
+  let key = '';
+  if (p) key = p.fixed ? '' : s.key === 'all' ? 'all keys' : s.key === 'default' ? `in ${noteLbl(p.defaultKey ?? 'C')}` : `in ${noteLbl(s.key)}`;
+  else {
+    const k = mine ? chartKeys(mine.text, mine.key, mine.play) : chartKeys(s.customChart, s.customKey, s.customPlay);
+    key = k.play === 'all' ? 'all keys' : `in ${noteLbl(k.play === 'default' ? k.written : k.play)}`;
+  }
   const changes = [p ? p.name : mine ? mine.name : 'Custom chords', key].filter(Boolean).join(' · ');
 
   const choruses = s.choruses === 'inf' ? '∞ choruses' : s.choruses === '1' ? '1 chorus' : `${s.choruses} choruses`;
-  const time = [`${s.tempo} bpm`, choruses, comping ? '' : `±${s.tol} ms`].filter(Boolean).join(' · ');
+  const feel = s.feel === 'swing' ? '' : FEELS.find((f) => f.id === s.feel)?.name.replace(/ \(.*\)$/, '') ?? '';
+  const time = [`${s.tempo} bpm`, feel, choruses, comping ? '' : `±${s.tol} ms`].filter(Boolean).join(' · ');
 
   const parts: string[] = [];
   if (comping && !wide) {
@@ -35,6 +43,7 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   }
   if (!comping) parts.push(s.split ? `from ${note(s.split)}` : 'all notes');
   parts.push(s.hints ? (comping && s.suggest === 'smoothest' ? 'smoothest shown' : 'targets on') : 'targets off');
-  if (s.walking) parts.push('walking bass');
+  if (comping && s.stopGo) parts.push('stop & go');
+  if (s.walking && s.feel === 'swing') parts.push('walking bass');
   return { drill, changes, time, playing: parts.join(' · ') };
 }
