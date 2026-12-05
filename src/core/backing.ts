@@ -20,6 +20,7 @@ export interface BackingOptions {
   countInBeats: number; // beats of count-in before beat 0
   endBeat: number; // stop generating at this global beat (Infinity = loop)
   swing?: number; // position of the swung eighth within a beat (0.5 straight, 2/3 triplet swing)
+  comp?: boolean; // include the comping piano (default true); off when the player is the one comping
 }
 
 const SWING = 2 / 3;
@@ -42,7 +43,7 @@ export function voicing(chord: Chord): number[] {
 }
 
 /** Bass and comping for one chord segment that starts at global beat `g`. */
-export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: boolean): BackingEvent[] {
+export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: boolean, comp = true): BackingEvent[] {
   const ev: BackingEvent[] = [];
   const c = seg.chord;
   const n = seg.beats;
@@ -66,6 +67,7 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
     bass(0, root, n * 0.95);
   }
 
+  if (!comp) return ev;
   const v = voicing(c);
   const hit = (off: number, dur: number, vel: number) => v.forEach((midi) => ev.push({ beat: g + off, dur, instrument: 'comp', midi, vel }));
   if (n >= 4) { hit(0, 0.8, 1); hit(1 + SWING, 1.2, 0.85); } // Charleston
@@ -101,7 +103,7 @@ export function backingEvents(chart: Chart, from: number, to: number, o: Backing
     const { beatInBar } = chart.barAt(b);
     out.push(...drumEvents(b, beatInBar, o.swing));
     const seg = chart.segAt(b);
-    if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking));
+    if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking, o.comp ?? true));
   }
   return out;
 }

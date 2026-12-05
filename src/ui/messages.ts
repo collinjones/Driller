@@ -1,8 +1,10 @@
 // Turns grading events into the words the player sees. Pure: no DOM.
 import type { Chart } from '../core/chart';
-import { spellIn } from '../core/chords';
+import { describe, spellIn, type Chord } from '../core/chords';
 import type { GradeEvent, Slot, Summary } from '../core/grader';
 import { midiName } from '../core/notes';
+import type { VoicingEvent, VoicingSummary } from '../core/voicingGrader';
+import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, type Range, type Shape, type VoicingDrill } from '../core/voicings';
 import { noteLbl, pretty, signedMs } from './format';
 
 export type Tone = 'good' | 'bad' | 'warn' | 'miss';
@@ -85,5 +87,172 @@ export function summaryParagraphs(sum: Summary): { paragraphs: string[]; worst: 
   }
   if (sum.vlChecked) p.push(`At chord changes you took the closest guide tone <b>${sum.vlOk}/${sum.vlChecked}</b> times.`);
   const worst = sum.worst.map((w) => `<b>${pretty(w.sym)}</b>: ${w.errors} of ${w.attempts} wrong or missed`);
+  return { paragraphs: p, worst };
+}
+
+// ---------------------------------------------------------------- voicing drills
+
+const names = (notes: number[], c: Chord) => notes.map((m) => noteLbl(spellIn(m, c))).join(' ');
+const labels = (notes: number[], c: Chord) => notes.map((m) => pretty(describe(m, c).label)).join(' ');
+/** "root" reads better than "R" in a sentence. */
+const fn = (label: string) => (label === 'R' ? 'root' : pretty(label));
+const tone = (rel: number, c: Chord) => describe(c.root.pc + rel, c);
+const andList = (xs: string[]) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
+export const rangeText = (r: Range) => `${noteLbl(midiName(r.lo, false))}–${noteLbl(midiName(r.hi, false))}`;
+
+/** What a voicing of `chord` should contain, in words: only shapes that fit the hand, when `range` has a reach. */
+export function voicingRecipe(chord: Chord, drill: VoicingDrill, range?: Range): string {
+  if (drill.shapes) {
+    const shapes = shapesInReach(drill, chord, range);
+    return `${shapes[0].rels.length} notes. ` + shapeRecipe(chord, shapes);
+  }
+  const req = drill.required(chord).map((r) => tone(r, chord));
+  const base = `the ${andList(req.map((d) => pretty(d.label)))}`;
+  const reqNames = req.map((d) => `<b>${noteLbl(d.name)}</b>`);
+  const extra = drill.size - req.length;
+  if (extra <= 0) return `Use ${base}: ${andList(reqNames)}.`;
+  const colors = drill.colors(chord).map((r) => tone(r, chord)).map((d) => `${pretty(d.label)} <b>${noteLbl(d.name)}</b>`);
+  return `Use ${base} (${reqNames.join(', ')}) plus ${extra === 1 ? 'one' : extra === 2 ? 'two' : extra} of ${colors.join(' · ')}.`;
+}
+
+/** The shapes in words: a few named ones with their notes, then what else counts. */
+function shapeRecipe(chord: Chord, shapes: Shape[]): string {
+  const show = (sh: Shape) => {
+    let octaves = 0;
+    const labels = sh.rels.map((r, i) => {
+      octaves += i > 0 ? sh.gaps?.[i - 1] ?? 0 : 0;
+      const l = tone(r, chord).label;
+      return octaves ? l.replace(/\d+/, (n) => String(+n + 7 * octaves)) : l; // the 3rd an octave up is the 10th
+    });
+    return `${labels.map(pretty).join(' · ')} (<b>${sh.rels.map((r) => noteLbl(tone(r, chord).name)).join(' ')}</b>)`;
+  };
+  const main = shapes.filter((sh) => sh.primary);
+  const first = main[0] ?? shapes[0];
+  if (shapes.every((sh) => !sh.name)) return `Any close-position inversion, e.g. ${show(first)}.`;
+  // many shapes (stacks, drop voicings): show a few, say how many more count
+  const shown = main.length > 3 ? main.slice(0, 2) : main;
+  const used = new Set(shown.flatMap((sh) => sh.rels));
+  const alts = [...new Set(shapes.flatMap((sh) => sh.rels))].filter((r) => !used.has(r)).sort((a, b) => a - b).map((r) => pretty(tone(r, chord).label));
+  const more = shapes.length - shown.length;
+  const tail = main.length > 3
+    ? ` ${plural(more, 'other shape')} also ${more === 1 ? 'counts' : 'count'}${alts.length ? `, with ${andList(alts)}` : ''}.`
+    : alts.length ? ` ${andList(alts)} also ${alts.length === 1 ? 'fits' : 'fit'}.` : '';
+  return shown.map((sh) => `${sh.name}: ${show(sh)}`).join('. ') + '.' + tail;
+}
+
+export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDrill, range: Range): Message {
+  if (r.kind === 'voicingMissed') {
+    return { tone: 'miss', log: `<b>${pretty(r.change.chord.sym)}</b> bar ${r.change.seg.bar + 1}: no voicing` };
+  }
+  if (r.kind === 'voicingHeld') {
+    return { tone: 'good', log: `<b>${pretty(r.change.chord.sym)}</b> bar ${r.change.seg.bar + 1}: held ${names(r.notes, r.change.chord)}` };
+  }
+  const c = r.change.chord;
+  const sym = pretty(c.sym);
+  // nearest eighth note, e.g. "beat 4&" for an anticipation
+  const eighth = Math.max(0, Math.round(r.beat * 2) / 2);
+  const { bar, beatInBar } = chart.barAt(eighth);
+  const loc = `bar ${bar.index + 1}, beat ${beatInBar + 1}${Number.isInteger(eighth) ? '' : '&'}`;
+  const again = r.first ? '' : ' (re-voiced)';
+  const m = r.move;
+  const top = r.top ? ` Top: ${noteLbl(spellIn(r.top.from, c))} → ${noteLbl(spellIn(r.top.to, c))}.` : '';
+  const moveLog = !m ? '' : m.sameChord ? ` · re-voiced, moved ${m.moved}` : ` · moved ${m.moved} (smoothest ${m.best})`;
+  const log = `<b>${sym}</b> ${loc}: ${names(r.notes, c)}${moveLog}${again}`;
+  const ck = r.check;
+
+  if (r.verdict === 'wrong') {
+    let main: string;
+    if (ck.wrong.length === 1) {
+      const d = describe(ck.wrong[0], c);
+      main = `✗ ${noteLbl(d.name)} is the ${fn(d.label)} of ${sym}`;
+    } else if (ck.wrong.length > 1) {
+      main = `✗ ${andList(ck.wrong.map((n) => { const d = describe(n, c); return `${noteLbl(d.name)} (${fn(d.label)})`; }))} don't belong in ${sym}`;
+    } else if (ck.missing.length) {
+      const ds = ck.missing.map((rel) => tone(rel, c));
+      main = `✗ Missing the ${andList(ds.map((d) => fn(d.label)))} (${ds.map((d) => noteLbl(d.name)).join(', ')})`;
+    } else if (ck.count !== ck.size) {
+      main = `✗ Play ${ck.size} notes (you played ${ck.count})`;
+    } else if (ck.badShape) {
+      main = `✗ Right notes, but not ${drill.shapes!(c).some((sh) => sh.name) ? drill.shapeWord : 'in close position'}`;
+    } else {
+      main = `✗ Use ${ck.size} different notes`;
+    }
+    return { tone: 'bad', main: main + again, sub: voicingRecipe(c, drill, range), log: log + ' · wrong notes' };
+  }
+
+  if (r.verdict === 'range') {
+    if (ck.tooWide && range.reach !== undefined) {
+      const span = r.notes[r.notes.length - 1] - r.notes[0];
+      return {
+        tone: 'warn', main: '~ Right notes, but wider than your hand',
+        sub: `It spans ${plural(span, 'semitone')}; your hand span is set to ${handSpanName(range.reach)} (${range.reach}). Use a shape that fits under your hand.`,
+        log: log + ' · too wide',
+      };
+    }
+    if (ck.muddy && !ck.below.length && !ck.above.length) {
+      const gap = r.notes[1] - r.notes[0];
+      const name = ({ 1: 'half step', 2: 'whole step', 3: 'minor 3rd', 4: 'major 3rd' } as Record<number, string>)[gap];
+      return {
+        tone: 'warn', main: '~ Right notes, but muddy at the bottom',
+        sub: `A ${name} at the bottom blurs below ${noteLbl(midiName(LOW_INTERVAL_LIMITS[gap]))}. Use the other shape or move up an octave.`,
+        log: log + ' · muddy',
+      };
+    }
+    const low = ck.below.length > 0;
+    return {
+      tone: 'warn', main: `~ Right notes, but too ${low ? 'low' : 'high'}`,
+      sub: `Keep ${drill.reach === 'left' ? 'left-hand ' : ''}voicings between ${rangeText(range)}. When the smoothest path runs out of room, jump ${low ? 'up' : 'down'} an octave and start again.`,
+      log: log + ` · too ${low ? 'low' : 'high'}`,
+    };
+  }
+
+  if (r.verdict === 'vl') {
+    return {
+      tone: 'warn', main: `~ Right notes, but not the closest move`,
+      sub: `You moved ${plural(m!.moved, 'semitone')}. Smoothest: <b>${names(m!.bestVoicing, c)}</b> (${plural(m!.best, 'semitone')}).${top}`,
+      log: log + ' · big move',
+    };
+  }
+
+  let sub: string;
+  if (!m) sub = names(r.notes, c) + '.';
+  else if (m.sameChord) sub = m.moved === 0 ? 'Same chord, same voicing.' : `Same chord, re-voiced: moved ${plural(m.moved, 'semitone')}. Fine on a held chord.`;
+  else if (m.moved <= m.best) sub = `Smoothest move: ${plural(m.moved, 'semitone')}${m.common ? `, ${plural(m.common, 'common tone')} held` : ''}.`;
+  else if (m.planned) sub = `A bigger move than the closest (${m.moved} vs ${m.best}), but it sets up the next changes without a jump. Good planning.`;
+  else sub = `Moved ${m.moved}; the smoothest was ${m.best} (<b>${names(m.bestVoicing, c)}</b>). Close enough.`;
+  const shape = ck.shape ? ` (${ck.shape})` : '';
+  return { tone: 'good', main: `✓ ${sym}${shape}${again}: ${labels(r.notes, c)}`, sub: sub + top, log };
+}
+
+const avg = (total: number, n: number) => (n ? (total / n).toFixed(1) : '—');
+
+export function voicingStatBlocks(sum: Pick<VoicingSummary, 'played' | 'missed' | 'correct' | 'vlChecked' | 'vlOk' | 'extraMoved' | 'common' | 'topMoves'>): StatBlock[] {
+  const changes = sum.played + sum.missed;
+  const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '—');
+  return [
+    { value: pct(sum.correct, changes), label: `good voicings (of ${changes} changes)` },
+    { value: pct(sum.vlOk, sum.vlChecked), label: 'smooth moves at changes' },
+    { value: avg(sum.extraMoved, sum.vlChecked), label: 'semitones over the smoothest, avg' },
+    { value: avg(sum.common, sum.vlChecked), label: 'common tones held per change' },
+    { value: avg(sum.topMoves.reduce((a, b) => a + b, 0), sum.topMoves.length), label: 'top-note move, avg semitones' },
+    { value: String(sum.missed), label: 'changes with no voicing' },
+  ];
+}
+
+export function voicingSummaryParagraphs(sum: VoicingSummary): { paragraphs: string[]; worst: string[] } {
+  const p: string[] = [];
+  if (sum.vlChecked) {
+    const close = sum.leeway ? `, and within ${plural(sum.leeway, 'semitone')} of it <b>${sum.vlOk}/${sum.vlChecked}</b>` : '';
+    p.push(`You found the smoothest move <b>${sum.vlBest}/${sum.vlChecked}</b> times${close}.`);
+  }
+  if (sum.outOfRange) p.push(`${plural(sum.outOfRange, 'voicing')} left the ${rangeText(sum.range)} range or got muddy at the bottom.`);
+  if (sum.wrong) p.push(`${plural(sum.wrong, 'voicing')} had wrong or missing notes.`);
+  if (sum.topMoves.length >= 3) {
+    const t = sum.topMoves.reduce((a, b) => a + b, 0) / sum.topMoves.length;
+    p.push(t <= 2.5
+      ? `Your top note moved ${t.toFixed(1)} semitones per change on average: a smooth line on top.`
+      : `Your top note jumped ${t.toFixed(1)} semitones per change on average. Try keeping it close too: the top of a voicing is what people hear as a melody.`);
+  }
+  const worst = sum.worst.map((w) => `<b>${pretty(w.sym)}</b>: ${w.errors} of ${w.attempts} not good or missed`);
   return { paragraphs: p, worst };
 }

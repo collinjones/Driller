@@ -1,0 +1,358 @@
+// Real-time grading of comping voicings. Rhythm is free: each change wants one voicing, struck anywhere in
+// the change (or anticipated by up to an eighth note). Every bar is a change of its own: a chord that lasts two
+// bars may be held through (graded "held") or re-voiced (any valid voicing is fine on the same chord). Notes struck together are captured as
+// one voicing; keys still held from the last voicing count too, so holding a common tone is rewarded.
+// Times are seconds on the TempoMap's clock, as in grader.ts.
+import type { Chart, Segment } from './chart';
+import type { Chord } from './chords';
+import { mod } from './notes';
+import type { TempoMap } from './tempoMap';
+import {
+  checkVoicing, getVoicingDrill, lookahead, LOOKAHEAD, movement, plannedVoicing, smoothest, startingVoicing,
+  type Range, type VoicingCheck, type VoicingDrill,
+} from './voicings';
+
+/** An attack this close before a change (in beats) belongs to the next chord: an anticipation. */
+export const ANTICIPATE = 0.6;
+/** A voicing is complete once no new key goes down for this long (seconds)… */
+export const CHORD_GAP = 0.07;
+/** …or this long after its first key, however slowly it is rolled. */
+export const MAX_ROLL = 0.3;
+/**
+ * Legato: the old voicing's keys often come up just after the new ones go down. When a chord has more notes
+ * than the drill wants because keys from before are still held, wait this long (after its first key) for them.
+ */
+export const LEGATO_WAIT = 0.35;
+
+/** Most changes kept in the session history (a long loop drops its oldest). */
+export const MAX_TIMELINE = 2000;
+
+/** One chord change: a run of segments with the same chord, in one chorus. */
+export interface Change {
+  c: number; // global index
+  chorus: number;
+  startBeat: number; // global beats
+  endBeat: number;
+  chartBeat: number; // chart-local start beat
+  seg: Segment; // first segment of the run
+  chord: Chord;
+  /** Same chord as the change before (the next bar of a held chord): holding it through is fine. */
+  repeat: boolean;
+}
+
+export interface VoiceMove {
+  prev: number[];
+  /** The chord `prev` was played over, for spelling it. */
+  prevChord: Chord;
+  moved: number;
+  /** Movement of the smoothest valid voicing. */
+  best: number;
+  bestVoicing: number[];
+  common: number;
+  ok: boolean;
+  /** Re-voicing a chord that hasn't changed: any move is fine, and it isn't counted in the voice-leading stats. */
+  sameChord: boolean;
+  /**
+   * A bigger move than the closest one, but it sets up the next changes: within the leeway of the least
+   * total movement over the next few changes (the closest move would have forced a jump later).
+   */
+  planned: boolean;
+}
+
+export type VoicingVerdict = 'good' | 'wrong' | 'vl' | 'range';
+
+export type VoicingEvent =
+  | {
+    kind: 'voicing';
+    notes: number[]; // low to high
+    time: number;
+    beat: number; // global beat of the first key
+    change: Change;
+    /** False when this re-voices a change that already had a voicing. */
+    first: boolean;
+    verdict: VoicingVerdict;
+    check: VoicingCheck;
+    move: VoiceMove | null;
+    top: { from: number; to: number } | null;
+  }
+  | { kind: 'voicingMissed'; change: Change }
+  /** A repeated chord with no new voicing: the last one was held (or re-struck) through it. */
+  | { kind: 'voicingHeld'; change: Change; notes: number[] };
+
+export interface VoicingStats {
+  changes: number; played: number; valid: number; correct: number; wrong: number; outOfRange: number;
+  vlChecked: number; vlOk: number; vlBest: number;
+  extraMoved: number; // semitones moved beyond the smoothest, summed
+  common: number; // common tones held, summed over checked moves
+  topMoves: number[];
+  /** The first voicing (or miss) of every change, in order: the session's history for the report. */
+  timeline: VoicingEvent[];
+  missed: number; held: number; revoiced: number; revoicedWrong: number;
+  byChord: Record<string, { attempts: number; errors: number }>;
+}
+
+export interface VoicingSummary extends VoicingStats {
+  worst: { sym: string; attempts: number; errors: number }[];
+  range: Range;
+  leeway: number;
+}
+
+/** What the on-screen suggestion shows. */
+export type Suggest = 'smoothest' | 'plan';
+
+export interface VoicingHint {
+  chord: Chord;
+  /** Pitch classes the voicing may use. */
+  targets: number[];
+  /** The suggested voicing: a smooth move from your last one that also sets up the next changes, or a starting voicing. */
+  best: number[];
+  /** True when `best` leads from your last voicing; false for a starting suggestion. */
+  fromPrev: boolean;
+}
+
+export interface VoicingGraderOptions {
+  chart: Chart;
+  drillId: string;
+  tempoMap: TempoMap;
+  range: Range;
+  choruses?: number;
+}
+
+export interface VoicingGrader {
+  noteOn(midi: number, time: number): VoicingEvent[];
+  noteOff(midi: number): void;
+  /** Close a finished voicing and every change whose time has passed; returns what was graded. */
+  tick(now: number): VoicingEvent[];
+  done(): boolean;
+  /** 'smoothest' suggests exactly the voicing moves are graded against; 'plan' looks a few changes ahead. */
+  hintFor(time: number, suggest?: Suggest): VoicingHint;
+  summary(): VoicingSummary;
+  /** Chart-local beats where a change starts. */
+  readonly changeBeats: number[];
+  readonly drill: VoicingDrill;
+  readonly stats: VoicingStats;
+  readonly endBeat: number;
+}
+
+interface LocalChange { start: number; end: number; seg: Segment; repeat: boolean }
+
+/**
+ * The chart's changes: a new one wherever the chord symbol changes, and at every bar line (so a chord held for
+ * two bars is two changes, the second a repeat).
+ */
+export function chartChanges(chart: Chart): LocalChange[] {
+  const out: LocalChange[] = [];
+  chart.segments.forEach((seg, i) => {
+    const prev = chart.segments[i - 1];
+    if (!prev || seg.sym !== prev.sym || seg.bar !== prev.bar) out.push({ start: seg.startBeat, end: 0, seg, repeat: !!prev && seg.sym === prev.sym });
+  });
+  out.forEach((ch, i) => { ch.end = i + 1 < out.length ? out[i + 1].start : chart.totalBeats; });
+  return out;
+}
+
+export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
+  const { chart, tempoMap: map, range } = opts;
+  const drill = getVoicingDrill(opts.drillId);
+  const choruses = opts.choruses ?? 1;
+  const endBeat = chart.totalBeats * choruses;
+  const local = chartChanges(chart);
+  const perChorus = local.length;
+  const total = perChorus * choruses;
+
+  const stats: VoicingStats = {
+    changes: 0, played: 0, valid: 0, correct: 0, wrong: 0, outOfRange: 0, vlChecked: 0, vlOk: 0, vlBest: 0,
+    extraMoved: 0, common: 0, topMoves: [], timeline: [], missed: 0, held: 0, revoiced: 0, revoicedWrong: 0, byChord: {},
+  };
+  const held = new Set<number>();
+  let group: { start: number; last: number; attacked: Set<number> } | null = null;
+  /** Last voicing played in each change (only recent ones are kept). */
+  const played = new Map<number, number[]>();
+  /** Last valid voicing, and the change it was played in. */
+  let ref: { notes: number[]; c: number } | null = null;
+  let nextToFinalize = 0;
+
+  const inRange = (c: number) => c >= 0 && c < total;
+  function change(c: number): Change {
+    const chorus = Math.floor(c / perChorus);
+    const lc = local[mod(c, perChorus)];
+    const off = chorus * chart.totalBeats;
+    // the first change of a later chorus repeats the last one if the form loops onto the same chord
+    const repeat = lc.repeat || (c > 0 && mod(c, perChorus) === 0 && local[perChorus - 1].seg.sym === lc.seg.sym);
+    return { c, chorus, startBeat: off + lc.start, endBeat: off + lc.end, chartBeat: lc.start, seg: lc.seg, chord: lc.seg.chord, repeat };
+  }
+  /** Global change index sounding at a global beat. */
+  function changeAt(beat: number): number {
+    const chorus = Math.floor(beat / chart.totalBeats);
+    const b = beat - chorus * chart.totalBeats;
+    let i = 0;
+    while (i + 1 < perChorus && local[i + 1].start <= b) i++;
+    return chorus * perChorus + i;
+  }
+  /** Keep the history, bounded for endless loops. */
+  const record = (ev: VoicingEvent) => { stats.timeline.push(ev); if (stats.timeline.length > MAX_TIMELINE) stats.timeline.shift(); };
+  const chordStat = (sym: string) => (stats.byChord[sym] ??= { attempts: 0, errors: 0 });
+  /** The chords of the changes after c that a plan looks at. */
+  const aheadOf = (c: number): Chord[] => {
+    const out: Chord[] = [];
+    for (let k = c + 1; k <= c + LOOKAHEAD && inRange(k); k++) out.push(change(k).chord);
+    return out;
+  };
+  /** The chord after change c, if any: the colours of c depend on where it goes. */
+  const nextOf = (c: number): Chord | undefined => (inRange(c + 1) ? change(c + 1).chord : undefined);
+  /** For a repeat change with nothing new played: the voicing played on this chord earlier (right or wrong). */
+  const heldFrom = (c: number): number[] | null => {
+    for (let k = c - 1; k >= 0 && c - k <= 32; k--) {
+      const v = played.get(k);
+      if (v) return v;
+      if (!change(k).repeat) return null;
+    }
+    return null;
+  };
+  /**
+   * Reference voicing for change c: the last valid voicing, if it came from the change just before, or from
+   * further back with only held repeats of the same chord in between.
+   */
+  const refFor = (c: number): number[] | null => {
+    if (!ref || ref.c >= c || c - ref.c > 32) return null;
+    for (let k = ref.c + 1; k < c; k++) if (!change(k).repeat || played.has(k)) return null;
+    return ref.notes;
+  };
+
+  function closeGroup(now: number): VoicingEvent[] {
+    if (!group || (now <= group.last + CHORD_GAP && now <= group.start + MAX_ROLL)) return [];
+    const union = new Set([...group.attacked, ...held]);
+    const heldOver = [...held].some((n) => !group!.attacked.has(n));
+    if (union.size > drill.size && heldOver && now <= group.start + LEGATO_WAIT) return [];
+    const g = group;
+    group = null;
+    const notes = [...union].sort((a, b) => a - b);
+    const beat = map.timeToBeat(g.start);
+    const c = changeAt(beat + ANTICIPATE);
+    if (!inRange(c) || c < nextToFinalize) return [];
+    const ch = change(c);
+    const before = played.get(c);
+    const first = !before;
+    if (before && before.join() === notes.join()) return []; // same voicing again: that's comping rhythm
+    played.set(c, notes);
+    played.delete(c - 40);
+
+    const check = checkVoicing(notes, ch.chord, drill, range);
+    const prev = first ? refFor(c) : null;
+    let move: VoiceMove | null = null;
+    if (prev && check.ok) {
+      const m = movement(prev, notes);
+      const best = smoothest(prev, ch.chord, drill, range, nextOf(c));
+      if (m && best && ch.repeat) {
+        // same chord as before: keep it or re-voice it, either is fine
+        move = { prev, prevChord: change(c - 1).chord, moved: m.moved, best: best.moved, bestVoicing: best.voicings[0], common: m.common, ok: true, planned: false, sameChord: true };
+      } else if (m && best) {
+        // a voicing outside our candidate set (wider than a hand, say) can beat the "best"
+        const bestMoved = Math.min(best.moved, m.moved);
+        const close = m.moved <= bestMoved + drill.leeway;
+        const plan = m.moved > bestMoved ? lookahead(prev, ch.chord, aheadOf(c), drill, range) : null;
+        // A bigger move than the closest counts as planning ahead when it's the plan-ahead suggestion or no worse
+        // than the best plan; beyond the leeway, anything within the leeway of the best plan does.
+        const onPlan = !!plan && (plan.suggestion?.join() === notes.join() || plan.scoreOf(notes) <= plan.bestScore);
+        const planOk = !!plan && plan.scoreOf(notes) <= plan.bestScore + drill.leeway;
+        const planned = close ? onPlan : planOk;
+        move = { prev, prevChord: change(c - 1).chord, moved: m.moved, best: bestMoved, bestVoicing: best.voicings[0], common: m.common, ok: close || planOk, planned, sameChord: false };
+      }
+    }
+    const top = prev ? { from: prev[prev.length - 1], to: notes[notes.length - 1] } : null;
+    const verdict: VoicingVerdict = !check.ok ? 'wrong' : !check.inRange ? 'range' : move && !move.ok ? 'vl' : 'good';
+    if (check.ok) ref = { notes, c };
+
+    if (first) {
+      stats.played++;
+      if (check.ok) stats.valid++;
+      if (verdict === 'good') stats.correct++;
+      if (verdict === 'wrong') stats.wrong++;
+      if (verdict === 'range') stats.outOfRange++;
+      if (move && !move.sameChord) {
+        stats.vlChecked++;
+        if (move.ok) stats.vlOk++;
+        if (move.moved <= move.best) stats.vlBest++;
+        stats.extraMoved += move.moved - move.best;
+        stats.common += move.common;
+      }
+      if (top && !move?.sameChord) stats.topMoves.push(Math.abs(top.to - top.from));
+      const cs = chordStat(ch.chord.sym);
+      cs.attempts++;
+      if (verdict !== 'good') cs.errors++;
+    } else {
+      stats.revoiced++;
+      if (!check.ok) stats.revoicedWrong++;
+    }
+    const ev: VoicingEvent = { kind: 'voicing', notes, time: g.start, beat, change: ch, first, verdict, check, move, top };
+    if (first) record(ev);
+    return [ev];
+  }
+
+  function noteOn(midi: number, t: number): VoicingEvent[] {
+    const out = closeGroup(t);
+    held.add(midi);
+    if (group) { group.attacked.add(midi); group.last = t; }
+    else group = { start: t, last: t, attacked: new Set([midi]) };
+    return out;
+  }
+
+  function tick(now: number): VoicingEvent[] {
+    const out = closeGroup(now);
+    // a change is over once an attack could no longer belong to it, and nothing is still being captured
+    while (!group && inRange(nextToFinalize) && map.beatToTime(change(nextToFinalize).endBeat - ANTICIPATE) + 0.02 < now) {
+      const c = nextToFinalize++;
+      stats.changes++;
+      if (!played.has(c)) {
+        const ch = change(c);
+        const heldNotes = ch.repeat ? heldFrom(c) : null;
+        if (heldNotes) {
+          stats.held++;
+          const ev: VoicingEvent = { kind: 'voicingHeld', change: ch, notes: heldNotes };
+          record(ev);
+          out.push(ev);
+          continue;
+        }
+        stats.missed++;
+        const cs = chordStat(ch.chord.sym); cs.attempts++; cs.errors++;
+        const ev: VoicingEvent = { kind: 'voicingMissed', change: ch };
+        record(ev);
+        out.push(ev);
+      }
+    }
+    return out;
+  }
+
+  function hintFor(t: number, suggest: Suggest = 'smoothest'): VoicingHint {
+    let c = Math.max(0, changeAt(map.timeToBeat(t) + ANTICIPATE));
+    if (played.has(c) && inRange(c + 1)) c++;
+    const ch = change(c);
+    const targets = [...drill.required(ch.chord), ...drill.colors(ch.chord)].map((r) => mod(ch.chord.root.pc + r, 12));
+    // already voiced, and nothing after it: keep what you played
+    const done = played.get(c);
+    if (done && !inRange(c + 1)) return { chord: ch.chord, targets, best: done, fromPrev: true };
+    const prev = refFor(c);
+    const best = (!prev ? startingVoicing(ch.chord, drill, range, nextOf(c))
+      : suggest === 'plan' ? plannedVoicing(prev, [ch.chord, ...aheadOf(c)], drill, range)
+      : smoothest(prev, ch.chord, drill, range, nextOf(c))?.voicings[0]) ?? [];
+    return { chord: ch.chord, targets, best, fromPrev: !!prev };
+  }
+
+  function summary(): VoicingSummary {
+    const worst = Object.entries(stats.byChord)
+      .filter(([, v]) => v.errors > 0)
+      .sort((a, b) => b[1].errors / b[1].attempts - a[1].errors / a[1].attempts || b[1].errors - a[1].errors)
+      .slice(0, 5)
+      .map(([sym, v]) => ({ sym, ...v }));
+    const timeline = [...stats.timeline].sort((a, b) => a.change.c - b.change.c); // misses are found late
+    return { ...stats, topMoves: [...stats.topMoves], timeline, worst, range, leeway: drill.leeway };
+  }
+
+  return {
+    noteOn,
+    noteOff: (midi) => { held.delete(midi); },
+    tick, hintFor, summary,
+    done: () => nextToFinalize >= total,
+    changeBeats: local.map((l) => l.start),
+    drill, stats, endBeat,
+  };
+}

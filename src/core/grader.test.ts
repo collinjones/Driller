@@ -129,6 +129,11 @@ suite('backing', () => {
     expect(bass[0] % 12).toBe(2); // D
     expect(Math.abs(bass[3] - 43)).toBe(1); // half step into G2
   });
+  it('leaves the comping out when the player comps', () => {
+    const ev = backingEvents(C251, 0, 16, { walking: false, countInBeats: 4, endBeat: 16, comp: false });
+    expect(ev.some((e) => e.instrument === 'comp')).toBe(false);
+    expect(ev.filter((e) => e.instrument === 'bass')).toHaveLength(8);
+  });
   it('only emits events in the requested window', () => {
     const a = backingEvents(C251, 0, 2, { walking: false, countInBeats: 4, endBeat: 16 });
     const b = backingEvents(C251, 2, 4, { walking: false, countInBeats: 4, endBeat: 16 });

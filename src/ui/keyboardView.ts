@@ -6,6 +6,7 @@ export type Flash = 'good' | 'bad' | 'warn';
 
 export class KeyboardView {
   private keys = new Map<number, HTMLDivElement & { _t?: ReturnType<typeof setTimeout> }>();
+  private lastStrong = '';
 
   constructor(el: HTMLElement, readonly lo = 36, readonly hi = 96) {
     el.innerHTML = '';
@@ -45,17 +46,44 @@ export class KeyboardView {
     k._t = setTimeout(() => k.classList.remove(cls), 350);
   }
 
-  /** Soft-highlight every key with a target pitch class; strongly highlight specific notes. */
-  showHints(targetPcs: number[], nearest: number[]): void {
+  /**
+   * Mark every key with a target pitch class (within `range`, if given) with a stripe, and fill the
+   * suggested notes, each labelled (e.g. with its function, "b7"). A new suggestion pulses once.
+   */
+  showHints(targetPcs: number[], suggested: number[], label: (midi: number) => string = () => '', range?: { lo: number; hi: number }): void {
     this.clearHints();
+    const key = suggested.join();
+    const fresh = key !== this.lastStrong;
+    this.lastStrong = key;
     for (const [m, k] of this.keys) {
-      if (targetPcs.includes(m % 12)) k.classList.add('hint');
-      if (nearest.includes(m)) k.classList.add('near');
+      if (targetPcs.includes(m % 12) && (!range || (m >= range.lo && m <= range.hi))) k.classList.add('hint');
+      if (!suggested.includes(m)) continue;
+      k.classList.add('near');
+      const tag = document.createElement('span');
+      tag.className = 'hl';
+      tag.textContent = label(m);
+      k.appendChild(tag);
+      if (fresh) { void k.offsetWidth; k.classList.add('fresh'); } // reflow restarts the pulse
     }
   }
-  clearHints(): void { for (const k of this.keys.values()) k.classList.remove('hint', 'near'); }
+  clearHints(): void {
+    for (const k of this.keys.values()) {
+      k.classList.remove('hint', 'near', 'fresh');
+      k.querySelector('.hl')?.remove();
+    }
+  }
 
+  /** Lines: a marker at the split point (0 = none). */
   markSplit(split: number): void {
     for (const [m, k] of this.keys) k.classList.toggle('split', m === split);
+  }
+
+  /** Comping: dim the keys outside the left-hand range and mark its ends (null = no range). */
+  markRange(range: { lo: number; hi: number } | null): void {
+    for (const [m, k] of this.keys) {
+      k.classList.toggle('out', !!range && (m < range.lo || m > range.hi));
+      k.classList.toggle('edge-lo', !!range && m === range.lo);
+      k.classList.toggle('edge-hi', !!range && m === range.hi);
+    }
   }
 }

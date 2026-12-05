@@ -8,46 +8,94 @@
 <body>
 <header>
   <h1>Toolshed <span>· tools for shedding</span></h1>
-  <span id="midiStatus" class="pill">MIDI: not connected</span>
-  <select id="midiInput" title="MIDI input"><option value="all">All MIDI inputs</option></select>
+  <nav class="tabs" role="tablist">
+    <button id="tabLines" class="tab" role="tab" data-mode="lines">Lines <small>one note at a time</small></button>
+    <button id="tabComping" class="tab" role="tab" data-mode="comping">Comping <small>voicings</small></button>
+  </nav>
   <div class="spacer"></div>
+  <button id="midiStatus" class="pill" title="MIDI settings">MIDI: not connected</button>
+  <div class="popwrap">
+    <button id="mixBtn" title="Mixer">Mix</button>
+    <div id="mixPanel" class="card popover" hidden>
+      <h3>Mix</h3>
+      <label class="row"><span>Bass</span><input id="vBass" type="range" min="0" max="1" step="0.01"></label>
+      <label class="row" id="vCompRow"><span>Comping piano</span><input id="vComp" type="range" min="0" max="1" step="0.01"></label>
+      <label class="row"><span>Drums</span><input id="vDrums" type="range" min="0" max="1" step="0.01"></label>
+      <label class="row"><span>My notes (built-in synth)</span><input id="vMe" type="range" min="0" max="1" step="0.01"></label>
+      <div class="help">Turn "My notes" up if your keyboard doesn't make its own sound. In Comping the backing has no piano: you're the piano.</div>
+    </div>
+  </div>
+  <button id="settingsBtn" title="Settings">⚙ Settings</button>
   <span class="help">Space = start/stop</span>
   <button id="startBtn" class="primary">Start</button>
 </header>
 
 <div class="layout">
   <aside>
-    <h3>Exercise</h3>
-    <label class="row"><span>Drill</span><select id="exercise"></select></label>
-    <div id="exDesc" class="help"></div>
+    <details class="sec" id="secDrill" data-sec="drill">
+      <summary><span class="sec-name" id="drillHeading">Drill</span><span class="sec-sum" id="sumDrill"></span></summary>
+      <div class="sec-body">
+        <nav class="tabs subtabs" id="handTabs" role="tablist" aria-label="Comping hands">
+          <button id="handLeft" class="tab" role="tab" data-hands="left">Left hand</button>
+          <button id="handWide" class="tab" role="tab" data-hands="wide">Two hands</button>
+        </nav>
+        <select id="exercise" class="full" aria-label="Drill"></select>
+        <div id="exDesc" class="help desc"></div>
+      </div>
+    </details>
 
-    <h3>Changes</h3>
-    <label class="row"><span>Progression</span><select id="preset"></select></label>
-    <label class="row"><span>Key</span><select id="key"></select></label>
-    <textarea id="chartText" spellcheck="false"></textarea>
-    <div id="chartErr" class="err"></div>
-    <div class="help">Bars split with <code>|</code>. 1 chord = whole bar, 2 = two beats each, 4 = one per beat. <code>%</code> repeats a bar.</div>
+    <details class="sec" id="secChanges" data-sec="changes">
+      <summary><span class="sec-name">Changes</span><span class="sec-sum" id="sumChanges"></span></summary>
+      <div class="sec-body">
+        <label class="row"><span>Progression</span><select id="preset"></select></label>
+        <label class="row"><span>Key</span><select id="key"></select></label>
+        <div id="progActions" class="prog-actions">
+          <button id="editChords" class="link" aria-expanded="false">Edit chords</button>
+          <button id="progSave" class="link">Save…</button>
+          <button id="progRename" class="link">Rename</button>
+          <button id="progDup" class="link">Duplicate</button>
+          <button id="progDelete" class="link danger">Delete</button>
+        </div>
+        <form id="progNameRow" class="prog-name" hidden>
+          <input id="progName" type="text" maxlength="60" placeholder="Name" aria-label="Progression name" autocomplete="off">
+          <button id="progNameOk" type="submit">Save</button>
+          <button id="progNameCancel" type="button">Cancel</button>
+        </form>
+        <div id="chartEditor" hidden>
+          <textarea id="chartText" spellcheck="false"></textarea>
+          <div class="help">Bars split with <code>|</code>. 1 chord = whole bar, 2 = two beats each, 4 = one per beat. <code>%</code> repeats a bar.</div>
+        </div>
+        <div id="chartErr" class="err"></div>
+      </div>
+    </details>
 
-    <h3>Time</h3>
-    <label class="row"><span>Tempo</span><input id="tempo" type="range" min="40" max="260" step="2"><span class="val" id="tempoVal"></span></label>
-    <label class="row"><span>Choruses</span><select id="choruses"><option>1</option><option>2</option><option>4</option><option>8</option><option value="inf">∞</option></select></label>
-    <label class="row"><span>Timing window ±</span><input id="tol" type="range" min="40" max="200" step="5"><span class="val" id="tolVal"></span></label>
-    <label class="row"><span>Latency offset</span><input id="cal" type="number" step="1" style="width:70px"><button id="calBtn">Calibrate</button></label>
-    <div id="calMsg" class="help"></div>
+    <details class="sec" id="secTime" data-sec="time">
+      <summary><span class="sec-name">Time</span><span class="sec-sum" id="sumTime"></span></summary>
+      <div class="sec-body">
+        <div class="row tempo-row"><label for="tempo">Tempo</label><input id="tempo" type="range" min="40" max="260" step="2"><span class="val" id="tempoVal"></span><button id="tapBtn" class="tap" type="button" title="Tap at least twice in time to set the tempo">Tap</button></div>
+        <label class="row"><span>Choruses</span><select id="choruses"><option>1</option><option>2</option><option>4</option><option>8</option><option value="inf">∞</option></select></label>
+        <label class="row" id="tolRow"><span title="How far off the beat a note can land and still count">Timing ±</span><input id="tol" type="range" min="40" max="200" step="5"><span class="val" id="tolVal"></span></label>
+      </div>
+    </details>
 
-    <h3>Playing</h3>
-    <label class="row"><span>Ignore notes below (LH)</span><select id="split">
-      <option value="0">Off</option><option value="48">C3</option><option value="55">G3</option><option value="60">C4 (middle C)</option>
-    </select></label>
-    <label class="row"><span>Show targets</span><input id="hints" type="checkbox"></label>
-    <label class="row"><span>Walking bass</span><input id="walking" type="checkbox"></label>
-
-    <h3>Mix</h3>
-    <label class="row"><span>Bass</span><input id="vBass" type="range" min="0" max="1" step="0.01"></label>
-    <label class="row"><span>Comping</span><input id="vComp" type="range" min="0" max="1" step="0.01"></label>
-    <label class="row"><span>Drums</span><input id="vDrums" type="range" min="0" max="1" step="0.01"></label>
-    <label class="row"><span>My notes (built-in synth)</span><input id="vMe" type="range" min="0" max="1" step="0.01"></label>
-    <div class="help">Turn "My notes" up if your keyboard doesn't make its own sound. No MIDI device? Play with the computer keys A W S E D F T G Y H U J K (Z / X change octave).</div>
+    <details class="sec" id="secPlaying" data-sec="playing">
+      <summary><span class="sec-name">Playing</span><span class="sec-sum" id="sumPlaying"></span><button class="sec-help" id="playingHelpBtn" title="Explain these settings" aria-pressed="false">?</button></summary>
+      <div class="sec-body">
+        <label class="row" id="compRangeRow"><span>Range</span><select id="compRange"></select></label>
+        <div class="row" id="compCustomRow"><span>From</span><select id="compLo"></select><span>to</span><select id="compHi"></select></div>
+        <label class="row" id="handSpanRow"><span>Hand span</span><select id="handSpan"></select></label>
+        <label class="row" id="splitRow"><span>Grade notes from</span><select id="split">
+          <option value="0">Off</option><option value="48">C3</option><option value="55">G3</option><option value="60">C4 (middle C)</option><option value="67">G4</option>
+        </select></label>
+        <div id="splitHelp" class="help more"></div>
+        <label class="row"><span>Show targets</span><input id="hints" type="checkbox"></label>
+        <label class="row" id="suggestRow"><span>Suggest</span><select id="suggest">
+          <option value="plan">Best voicing (plans ahead)</option><option value="smoothest">Smoothest move</option>
+        </select></label>
+        <div id="suggestHelp" class="help more"></div>
+        <label class="row"><span>Walking bass</span><input id="walking" type="checkbox"></label>
+      </div>
+    </details>
   </aside>
 
   <main>
@@ -78,11 +126,23 @@
   </main>
 </div>
 
+<dialog id="settingsDlg">
+  <h2>Settings</h2>
+  <h3>MIDI</h3>
+  <label class="row"><span>Input</span><select id="midiInput"><option value="all">All MIDI inputs</option></select></label>
+  <div class="help">No MIDI device? Play with the computer keys A W S E D F T G Y H U J K (Z / X change octave).</div>
+  <h3>Latency</h3>
+  <label class="row"><span>Latency offset (ms)</span><input id="cal" type="number" step="1" style="width:70px"><button id="calBtn">Calibrate</button></label>
+  <div id="calMsg" class="help">Calibrate plays 12 clicks: play any key exactly on each. It measures the delay in your keyboard, computer and audio so you aren't marked late for it. Redo it when your setup changes.</div>
+  <div class="dlg-actions"><button id="settingsClose" class="primary">Done</button></div>
+</dialog>
+
 <dialog id="summary">
   <h2>Session summary</h2>
   <div class="stats" id="sumStats"></div>
+  <div id="sumReport" class="report"></div>
   <div id="sumText"></div>
-  <div class="dlg-actions"><button id="sumClose">Close</button><button id="sumAgain" class="primary">Go again</button></div>
+  <div class="dlg-actions"><button id="sumClose" autofocus>Close</button><button id="sumAgain" class="primary">Go again</button></div>
 </dialog>
 
 <script type="module" src="/src/main.ts"></script>

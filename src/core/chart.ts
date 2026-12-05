@@ -17,6 +17,7 @@ export interface Bar {
   startBeat: number;
   beats: number; // time-signature numerator (quarter-note beats)
   segments: Segment[];
+  repeat: boolean; // written as "%": the previous bar again
 }
 
 export interface BarPosition {
@@ -38,6 +39,7 @@ export interface BarSpec {
   beats: number;
   chords: string[];
   durations?: number[]; // beats per chord; defaults to an even split
+  repeat?: boolean; // a repeat of the previous bar ("%")
 }
 
 /** Split `beats` over `n` chords: even when possible, otherwise extra beats go to the earlier chords. */
@@ -55,7 +57,7 @@ export function buildChart(specs: BarSpec[]): Chart {
   specs.forEach((spec, bi) => {
     if (spec.chords.length > spec.beats) throw new Error(`Bar ${bi + 1} has more chords than beats`);
     const durs = spec.durations ?? splitBeats(spec.beats, spec.chords.length);
-    const bar: Bar = { index: bi, startBeat: beat, beats: spec.beats, segments: [] };
+    const bar: Bar = { index: bi, startBeat: beat, beats: spec.beats, segments: [], repeat: !!spec.repeat && bi > 0 };
     spec.chords.forEach((sym, ci) => {
       const seg: Segment = { index: segments.length, sym, chord: parseChord(sym), startBeat: beat, beats: durs[ci], bar: bi };
       segments.push(seg);
@@ -104,7 +106,7 @@ export function parseChartText(text: string): Chart {
     if (chords.length === 1 && chords[0] === '%') {
       const prev = specs[specs.length - 1];
       if (!prev) throw new Error('"%" with no previous bar');
-      specs.push({ beats: beatsPerBar, chords: prev.chords.slice() });
+      specs.push({ beats: beatsPerBar, chords: prev.chords.slice(), repeat: true });
       continue;
     }
     if (chords.length > beatsPerBar) {
@@ -113,4 +115,32 @@ export function parseChartText(text: string): Chart {
     specs.push({ beats: beatsPerBar, chords });
   }
   return buildChart(specs);
+}
+
+/** Bars drawn as one tile: a bar and the "%" repeats after it. */
+export interface BarGroup {
+  bars: Bar[];
+  /** Chord labels across the tile: a chord held over the bar line is one label. */
+  labels: { sym: string; beats: number }[];
+}
+
+/**
+ * Group bars for display: a "%" bar joins the bar before it, so a held chord reads as one long bar.
+ * Groups never cross a row of `perRow` bars, so every bar keeps its place in the grid.
+ */
+export function barGroups(chart: Chart, perRow = 4): BarGroup[] {
+  const groups: BarGroup[] = [];
+  for (const bar of chart.bars) {
+    const last = groups[groups.length - 1];
+    if (last && bar.repeat && bar.index % perRow !== 0) last.bars.push(bar);
+    else groups.push({ bars: [bar], labels: [] });
+  }
+  for (const g of groups) {
+    for (const seg of g.bars.flatMap((b) => b.segments)) {
+      const prev = g.labels[g.labels.length - 1];
+      if (prev && prev.sym === seg.sym) prev.beats += seg.beats;
+      else g.labels.push({ sym: seg.sym, beats: seg.beats });
+    }
+  }
+  return groups;
 }
