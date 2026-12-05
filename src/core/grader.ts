@@ -1,0 +1,233 @@
+// Real-time grading. Targets ("slots") live in beats; a TempoMap turns them into clock times.
+// All times passed in are seconds on the same clock as the TempoMap (the audio clock, as heard).
+import type { Chart, Segment } from './chart';
+import { describe, type Chord, type ChordMember, type PitchDescription } from './chords';
+import { getExercise, nearestTargets } from './exercises';
+import { mod } from './notes';
+import type { TempoMap } from './tempoMap';
+
+export interface Slot {
+  s: number; // global slot index
+  beat: number; // global beat
+  chartBeat: number; // beat within the chart
+  chorus: number;
+  seg: Segment;
+  chord: Chord;
+  note: number | null;
+  dev: number; // seconds early (-) / late (+)
+  result: GradeEvent | null;
+  finalized: boolean;
+}
+
+export interface VoiceLeading {
+  ok: boolean;
+  prev: number;
+  nearest: number[];
+  distance: number;
+  moved: number;
+}
+
+export type Verdict = 'good' | 'wrong' | 'vl';
+
+export type GradeEvent =
+  | { kind: 'note'; midi: number; dev: number; slot: Slot; verdict: Verdict; okPitch: boolean; vl: VoiceLeading | null; desc: PitchDescription; expected: ChordMember[] }
+  | { kind: 'missed'; slot: Slot }
+  | { kind: 'offbeat'; midi: number; dev: number; slot: Slot }
+  | { kind: 'extra'; midi: number; dev: number; slot: Slot };
+
+export interface GraderStats {
+  slots: number; played: number; correct: number; wrongPitch: number;
+  vlChecked: number; vlOk: number; missed: number; extras: number; offbeat: number;
+  timing: number[];
+  byChord: Record<string, { attempts: number; errors: number }>;
+}
+
+export interface Summary extends GraderStats {
+  meanMs: number;
+  sdMs: number;
+  worst: { sym: string; attempts: number; errors: number }[];
+  tolMs: number;
+}
+
+export interface GraderOptions {
+  chart: Chart;
+  exerciseId: string;
+  tempoMap: TempoMap;
+  /** Timing window, seconds either side of the target. */
+  tolerance: number;
+  /** Number of passes through the chart; Infinity loops forever. */
+  choruses?: number;
+}
+
+export interface Hint { chord: Chord; targets: number[]; nearest: number[] }
+
+export interface Grader {
+  noteOn(midi: number, time: number): GradeEvent | null;
+  /** Close every slot whose timing window has passed; returns the misses. */
+  tick(now: number): GradeEvent[];
+  done(): boolean;
+  hintFor(time: number): Hint;
+  summary(): Summary;
+  readonly stats: GraderStats;
+  readonly step: number;
+  readonly endBeat: number;
+}
+
+export function createGrader(opts: GraderOptions): Grader {
+  const { chart, tempoMap: map } = opts;
+  const ex = getExercise(opts.exerciseId);
+  const choruses = opts.choruses ?? 1;
+  const endBeat = chart.totalBeats * choruses;
+
+  // Chart-local beats that carry a target: every `step` beats from each bar line.
+  const slotBeats: number[] = [];
+  for (const bar of chart.bars) for (let k = 0; k < bar.beats; k += ex.step) slotBeats.push(bar.startBeat + k);
+  const perChorus = slotBeats.length;
+  const totalSlots = perChorus * choruses;
+
+  const slots = new Map<number, Slot>();
+  let nextToFinalize = 0;
+  const stats: GraderStats = {
+    slots: 0, played: 0, correct: 0, wrongPitch: 0, vlChecked: 0, vlOk: 0,
+    missed: 0, extras: 0, offbeat: 0, timing: [], byChord: {},
+  };
+
+  const slotBeat = (s: number) => Math.floor(s / perChorus) * chart.totalBeats + slotBeats[mod(s, perChorus)];
+  const slotTime = (s: number) => map.beatToTime(slotBeat(s));
+  const inRange = (s: number) => s >= 0 && s < totalSlots;
+  // A slot's timing window, capped so neighbouring windows never overlap.
+  const tolAt = (s: number) => {
+    const gap = Math.min(slotTime(s + 1) - slotTime(s), s > 0 ? slotTime(s) - slotTime(s - 1) : Infinity);
+    return Math.min(opts.tolerance, 0.45 * gap);
+  };
+
+  function getSlot(s: number): Slot {
+    let sl = slots.get(s);
+    if (!sl) {
+      const beat = slotBeat(s);
+      const seg = chart.segAt(beat);
+      sl = {
+        s, beat, chartBeat: mod(beat, chart.totalBeats), chorus: Math.floor(beat / chart.totalBeats),
+        seg, chord: seg.chord, note: null, dev: 0, result: null, finalized: false,
+      };
+      slots.set(s, sl);
+    }
+    return sl;
+  }
+
+  /** Index of the slot nearest in time to `time`. */
+  function nearestSlot(time: number): number {
+    const beat = map.timeToBeat(time);
+    const chorus = Math.floor(beat / chart.totalBeats);
+    const local = beat - chorus * chart.totalBeats;
+    let i = -1;
+    while (i + 1 < perChorus && slotBeats[i + 1] <= local) i++;
+    const before = chorus * perChorus + i;
+    return Math.abs(time - slotTime(before)) <= Math.abs(slotTime(before + 1) - time) ? before : before + 1;
+  }
+
+  const chordStat = (sym: string) => (stats.byChord[sym] ??= { attempts: 0, errors: 0 });
+
+  function noteOn(midi: number, t: number): GradeEvent | null {
+    const s = nearestSlot(t);
+    if (!inRange(s)) return null;
+    const dev = t - slotTime(s);
+    const sl = getSlot(s);
+    if (Math.abs(dev) > tolAt(s)) {
+      stats.offbeat++;
+      return { kind: 'offbeat', midi, dev, slot: sl };
+    }
+    if (sl.finalized && sl.note === null && sl.result) {
+      // the note arrived just after we had already marked this slot missed: undo the miss
+      stats.missed--;
+      const cs = chordStat(sl.chord.sym); cs.attempts--; cs.errors--;
+      sl.result = null;
+    }
+    if (sl.note !== null) {
+      stats.extras++;
+      return { kind: 'extra', midi, dev, slot: sl };
+    }
+    sl.note = midi;
+    sl.dev = dev;
+    const chord = sl.chord;
+    const targets = ex.targetPcs(chord);
+    const okPitch = targets.includes(mod(midi, 12));
+
+    const prevSl = slots.get(s - 1);
+    const prev = prevSl && prevSl.note !== null ? prevSl.note : null;
+    const change = !!prevSl && prevSl.seg.sym !== sl.seg.sym;
+    let vl: VoiceLeading | null = null;
+    if (ex.voiceLead && okPitch && prev !== null && change) {
+      const near = nearestTargets(prev, targets);
+      const moved = Math.abs(midi - prev);
+      vl = { ok: moved === near.distance, prev, nearest: near.notes, distance: near.distance, moved };
+    }
+    const verdict: Verdict = !okPitch ? 'wrong' : vl && !vl.ok ? 'vl' : 'good';
+
+    stats.played++;
+    stats.timing.push(dev);
+    if (verdict === 'good') stats.correct++;
+    if (!okPitch) stats.wrongPitch++;
+    if (vl) { stats.vlChecked++; if (vl.ok) stats.vlOk++; }
+    const cs = chordStat(chord.sym);
+    cs.attempts++;
+    if (verdict !== 'good') cs.errors++;
+
+    const res: GradeEvent = {
+      kind: 'note', midi, dev, slot: sl, verdict, okPitch, vl, desc: describe(midi, chord),
+      expected: chord.members.filter((mb) => targets.includes(mod(chord.root.pc + mb.semis, 12))),
+    };
+    sl.result = res;
+    return res;
+  }
+
+  function tick(now: number): GradeEvent[] {
+    const out: GradeEvent[] = [];
+    while (inRange(nextToFinalize) && slotTime(nextToFinalize) + tolAt(nextToFinalize) + 0.03 < now) {
+      const sl = getSlot(nextToFinalize);
+      sl.finalized = true;
+      stats.slots++;
+      if (sl.note === null) {
+        stats.missed++;
+        const cs = chordStat(sl.chord.sym); cs.attempts++; cs.errors++;
+        sl.result = { kind: 'missed', slot: sl };
+        out.push(sl.result);
+      }
+      slots.delete(nextToFinalize - 4); // keep memory bounded; recent slots are still needed for voice leading
+      nextToFinalize++;
+    }
+    return out;
+  }
+
+  function hintFor(t: number): Hint {
+    let s = Math.max(0, nearestSlot(t));
+    if (getSlot(s).note !== null) s++;
+    const sl = getSlot(s);
+    const targets = ex.targetPcs(sl.chord);
+    let prev: number | null = null;
+    for (let k = s - 1; k >= s - 2; k--) {
+      const p = slots.get(k);
+      if (p && p.note !== null) { prev = p.note; break; }
+    }
+    const nearest = ex.voiceLead && prev !== null ? nearestTargets(prev, targets).notes : [];
+    return { chord: sl.chord, targets, nearest };
+  }
+
+  function summary(): Summary {
+    const t = stats.timing;
+    const mean = t.length ? t.reduce((a, b) => a + b, 0) / t.length : 0;
+    const sd = t.length ? Math.sqrt(t.reduce((a, b) => a + (b - mean) ** 2, 0) / t.length) : 0;
+    const worst = Object.entries(stats.byChord)
+      .filter(([, v]) => v.errors > 0)
+      .sort((a, b) => b[1].errors / b[1].attempts - a[1].errors / a[1].attempts || b[1].errors - a[1].errors)
+      .slice(0, 5)
+      .map(([sym, v]) => ({ sym, ...v }));
+    return { ...stats, timing: [...t], meanMs: mean * 1000, sdMs: sd * 1000, worst, tolMs: opts.tolerance * 1000 };
+  }
+
+  return {
+    noteOn, tick, hintFor, summary,
+    done: () => nextToFinalize >= totalSlots,
+    stats, step: ex.step, endBeat,
+  };
+}

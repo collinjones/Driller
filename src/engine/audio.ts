@@ -1,0 +1,183 @@
+// Web Audio: context, mixer buses, clock mapping and the built-in synth voices.
+
+export type Bus = 'bass' | 'comp' | 'drums' | 'me';
+
+/** Per-session outputs, so Stop can silence everything already scheduled. */
+export interface SessionOutput {
+  bass: GainNode;
+  comp: GainNode;
+  drums: GainNode;
+  click: GainNode;
+  kill(): void;
+}
+
+const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+
+export class AudioEngine {
+  private _ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private buses = {} as Record<Bus, GainNode>;
+  private noiseBuf!: AudioBuffer;
+  private volumes: Record<Bus, number>;
+  private held = new Map<number, { o1: OscillatorNode; o2: OscillatorNode; g: GainNode }>();
+
+  constructor(volumes: Record<Bus, number>) {
+    this.volumes = { ...volumes };
+  }
+
+  get ready(): boolean { return this._ctx !== null; }
+  get ctx(): AudioContext {
+    if (!this._ctx) throw new Error('Audio not started');
+    return this._ctx;
+  }
+
+  /** Create or resume the AudioContext. Call from a user gesture. */
+  ensure(): AudioContext {
+    if (this._ctx) {
+      if (this._ctx.state === 'suspended') void this._ctx.resume();
+      return this._ctx;
+    }
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    this._ctx = ctx;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 3;
+    this.master = ctx.createGain();
+    this.master.gain.value = 0.9;
+    this.master.connect(comp).connect(ctx.destination);
+    for (const b of ['bass', 'comp', 'drums', 'me'] as Bus[]) {
+      const g = ctx.createGain();
+      g.gain.value = this.volumes[b];
+      g.connect(this.master);
+      this.buses[b] = g;
+    }
+    this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return ctx;
+  }
+
+  setVolume(bus: Bus, v: number): void {
+    this.volumes[bus] = v;
+    if (this._ctx) this.buses[bus].gain.setTargetAtTime(v, this._ctx.currentTime, 0.02);
+  }
+
+  /** Audio-clock time (as heard at the speakers) of a performance.now() timestamp. */
+  perfToHeard(perfMs: number): number {
+    const ctx = this.ctx;
+    const ts = ctx.getOutputTimestamp?.();
+    if (ts && ts.performanceTime && ts.performanceTime > 0 && ts.contextTime !== undefined) {
+      return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+    }
+    return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) + (perfMs - performance.now()) / 1000;
+  }
+  heardNow(): number { return this.perfToHeard(performance.now()); }
+
+  createSessionOutput(): SessionOutput {
+    const ctx = this.ctx;
+    const mk = (dest: AudioNode) => { const g = ctx.createGain(); g.connect(dest); return g; };
+    const out = { bass: mk(this.buses.bass), comp: mk(this.buses.comp), drums: mk(this.buses.drums), click: mk(this.master) };
+    let dead = false;
+    return {
+      ...out,
+      kill: () => {
+        if (dead) return;
+        dead = true;
+        for (const g of Object.values(out)) {
+          g.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+          setTimeout(() => g.disconnect(), 300);
+        }
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- voices
+  private env(g: GainNode, t: number, peak: number, attack: number, decayTo: number, decayTime: number, end: number) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(decayTo, 0.0001), Math.min(t + attack + decayTime, Math.max(end, t + attack + 0.01)));
+    g.gain.setTargetAtTime(0.0001, end, 0.04);
+  }
+
+  bass(t: number, midi: number, dur: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o1.type = 'triangle'; o1.frequency.value = hz(midi);
+    o2.type = 'sine'; o2.frequency.value = hz(midi);
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(1400, t);
+    f.frequency.exponentialRampToValueAtTime(400, t + 0.25);
+    this.env(g, t, 0.55, 0.006, 0.12, Math.max(dur, 0.2), t + dur * 0.92);
+    o1.connect(f); o2.connect(f); f.connect(g).connect(dest);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.3); o2.stop(t + dur + 0.3);
+  }
+
+  /** Soft electric-piano-ish voice: sine fundamental plus a fast-decaying bell partial. */
+  ep(t: number, midi: number, dur: number, vel: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const f0 = hz(midi);
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g1 = ctx.createGain(), g2 = ctx.createGain();
+    o1.type = 'sine'; o1.frequency.value = f0;
+    o2.type = 'sine'; o2.frequency.value = f0 * 4;
+    this.env(g1, t, 0.16 * vel, 0.004, 0.06 * vel, 0.8, t + dur);
+    g2.gain.setValueAtTime(0.05 * vel, t);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o1.connect(g1).connect(dest); o2.connect(g2).connect(dest);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.3); o2.stop(t + 0.2);
+  }
+
+  private noise(t: number, o: { hp: number; bp?: number; peak: number; decay: number; dest: AudioNode }) {
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = o.hp;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(o.peak, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + o.decay);
+    let node: AudioNode = s.connect(f);
+    if (o.bp) { const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = o.bp; b.Q.value = 1.2; node = node.connect(b); }
+    node.connect(g).connect(o.dest);
+    s.start(t, Math.random() * 0.5);
+    s.stop(t + o.decay + 0.05);
+  }
+  ride(t: number, vel: number, dest: AudioNode): void { this.noise(t, { hp: 5000, peak: 0.13 * vel, decay: 0.35, dest }); }
+  hat(t: number, dest: AudioNode): void { this.noise(t, { hp: 7000, bp: 9000, peak: 0.18, decay: 0.05, dest }); }
+
+  click(t: number, accent: boolean, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = accent ? 1760 : 1180;
+    g.gain.setValueAtTime(0.35, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    o.connect(g).connect(dest);
+    o.start(t); o.stop(t + 0.06);
+  }
+
+  // ---------------------------------------------------------------- monitor (the player's own notes)
+  monitorOn(midi: number, vel: number): void {
+    if (!this._ctx || this.volumes.me <= 0) return;
+    this.monitorOff(midi);
+    const ctx = this._ctx, t = ctx.currentTime;
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o1.type = 'triangle'; o1.frequency.value = hz(midi);
+    o2.type = 'sine'; o2.frequency.value = hz(midi) * 2;
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(5000, t);
+    f.frequency.exponentialRampToValueAtTime(1200, t + 0.6);
+    const v = 0.12 + 0.25 * (vel / 127);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(v, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(v * 0.05, t + 2.5);
+    o1.connect(f); o2.connect(f); f.connect(g).connect(this.buses.me);
+    o1.start(t); o2.start(t);
+    this.held.set(midi, { o1, o2, g });
+  }
+  monitorOff(midi: number): void {
+    const h = this.held.get(midi);
+    if (!h || !this._ctx) return;
+    this.held.delete(midi);
+    const t = this._ctx.currentTime;
+    h.g.gain.cancelScheduledValues(t);
+    h.g.gain.setTargetAtTime(0.0001, t, 0.05);
+    h.o1.stop(t + 0.3); h.o2.stop(t + 0.3);
+  }
+}

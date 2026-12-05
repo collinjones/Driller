@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toolshed — tools for shedding</title>
+</head>
+<body>
+<header>
+  <h1>Toolshed <span>· tools for shedding</span></h1>
+  <span id="midiStatus" class="pill">MIDI: not connected</span>
+  <select id="midiInput" title="MIDI input"><option value="all">All MIDI inputs</option></select>
+  <div class="spacer"></div>
+  <span class="help">Space = start/stop</span>
+  <button id="startBtn" class="primary">Start</button>
+</header>
+
+<div class="layout">
+  <aside>
+    <h3>Exercise</h3>
+    <label class="row"><span>Drill</span><select id="exercise"></select></label>
+    <div id="exDesc" class="help"></div>
+
+    <h3>Changes</h3>
+    <label class="row"><span>Progression</span><select id="preset"></select></label>
+    <label class="row"><span>Key</span><select id="key"></select></label>
+    <textarea id="chartText" spellcheck="false"></textarea>
+    <div id="chartErr" class="err"></div>
+    <div class="help">Bars split with <code>|</code>. 1 chord = whole bar, 2 = two beats each, 4 = one per beat. <code>%</code> repeats a bar.</div>
+
+    <h3>Time</h3>
+    <label class="row"><span>Tempo</span><input id="tempo" type="range" min="40" max="260" step="2"><span class="val" id="tempoVal"></span></label>
+    <label class="row"><span>Choruses</span><select id="choruses"><option>1</option><option>2</option><option>4</option><option>8</option><option value="inf">∞</option></select></label>
+    <label class="row"><span>Timing window ±</span><input id="tol" type="range" min="40" max="200" step="5"><span class="val" id="tolVal"></span></label>
+    <label class="row"><span>Latency offset</span><input id="cal" type="number" step="1" style="width:70px"><button id="calBtn">Calibrate</button></label>
+    <div id="calMsg" class="help"></div>
+
+    <h3>Playing</h3>
+    <label class="row"><span>Ignore notes below (LH)</span><select id="split">
+      <option value="0">Off</option><option value="48">C3</option><option value="55">G3</option><option value="60">C4 (middle C)</option>
+    </select></label>
+    <label class="row"><span>Show targets</span><input id="hints" type="checkbox"></label>
+    <label class="row"><span>Walking bass</span><input id="walking" type="checkbox"></label>
+
+    <h3>Mix</h3>
+    <label class="row"><span>Bass</span><input id="vBass" type="range" min="0" max="1" step="0.01"></label>
+    <label class="row"><span>Comping</span><input id="vComp" type="range" min="0" max="1" step="0.01"></label>
+    <label class="row"><span>Drums</span><input id="vDrums" type="range" min="0" max="1" step="0.01"></label>
+    <label class="row"><span>My notes (built-in synth)</span><input id="vMe" type="range" min="0" max="1" step="0.01"></label>
+    <div class="help">Turn "My notes" up if your keyboard doesn't make its own sound. No MIDI device? Play with the computer keys A W S E D F T G Y H U J K (Z / X change octave).</div>
+  </aside>
+
+  <main>
+    <div class="now">
+      <div class="card chordbox">
+        <div class="beats" id="beats"></div>
+        <div class="bigchord" id="nowChord">—</div>
+        <div class="nextchord" id="nextChord">&nbsp;</div>
+        <div class="targets" id="targets"></div>
+        <div class="countin" id="countin"></div>
+      </div>
+      <div class="card feedback">
+        <div class="fb-main" id="fbMain">Press Start</div>
+        <div class="fb-sub" id="fbSub">You get one bar of count-in, then play along.</div>
+        <div class="timing" id="timing"><div class="zone" id="tZone"></div><div class="center"></div>
+          <span class="lbl" style="left:6px">early</span><span class="lbl" style="right:6px">late</span>
+          <div class="tick" id="tTick" style="left:50%"></div></div>
+      </div>
+    </div>
+
+    <div class="chart" id="chart"></div>
+    <div class="card"><div class="kbd" id="kbd"></div></div>
+
+    <div class="bottom">
+      <div class="card stats" id="liveStats"></div>
+      <div class="card log" id="log"></div>
+    </div>
+  </main>
+</div>
+
+<dialog id="summary">
+  <h2>Session summary</h2>
+  <div class="stats" id="sumStats"></div>
+  <div id="sumText"></div>
+  <div class="dlg-actions"><button id="sumClose">Close</button><button id="sumAgain" class="primary">Go again</button></div>
+</dialog>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
