@@ -1,7 +1,7 @@
-// Lessons dialog: the week's routine as a calendar (what to practise, when, for how long; editable) and the course
+// Lessons dialog: the week's routine as a calendar (what to Practice, when, for how long; editable) and the course
 // (lessons from simple to harder, with progress). Picking a lesson sets the sidebar up for it (via the app's hook)
 // and starts a countdown in the header for the block's time. Practice time and graded results come back from the app.
-import { getLesson, LESSON_LEVELS, LESSONS, lessonsAt, nextLesson, passedCount, recordResult, setPassed, type Lesson, type LessonProgress, type LessonSetup } from '../core/lessons';
+import { getLesson, LESSON_LEVELS, LESSONS, lessonsAt, nextLesson, passedCount, recordResult, reviewLesson, setPassed, type Lesson, type LessonProgress, type LessonSetup } from '../core/lessons';
 import { PRESETS } from '../core/presets';
 import {
   addBlock, addMinutes, blockLesson, blockTitle, copyDay, DAY_NAMES, dayMinutes, defaultRoutine, isDone, isoDate, markDone,
@@ -55,7 +55,7 @@ export class LessonsPanel {
   }
 
   // ---------------------------------------------------------------- from the app
-  /** The lesson being practised (set from the course or a routine block), if any. */
+  /** The lesson being Practiced (set from the course or a routine block), if any. */
   get activeLesson(): Lesson | null {
     return this.active?.lessonId ? getLesson(this.active.lessonId) ?? null : null;
   }
@@ -127,6 +127,12 @@ export class LessonsPanel {
   private wire(): void {
     $('lessonsBtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.open(); });
     $('lessonsClose').addEventListener('click', () => this.dlg.close());
+    // A press on the backdrop (outside the dialog's box) closes it.
+    this.dlg.addEventListener('pointerdown', (e) => {
+      if (e.target !== this.dlg) return;
+      const r = this.dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.dlg.close();
+    });
     $('lessonBarTitle').addEventListener('click', () => this.open());
     $('lessonBarDone').addEventListener('click', () => this.endActive(true));
     $('lessonBarEnd').addEventListener('click', () => this.endActive(false));
@@ -154,6 +160,7 @@ export class LessonsPanel {
       case 'prev': this.week--; break;
       case 'next': this.week++; break;
       case 'thisweek': this.week = 0; break;
+      case 'level': $(`course-lv-${t.dataset.level}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
       case 'edit': this.editing = !this.editing; break;
       case 'reset': if (confirm('Put the routine back to the default week? Your own blocks and times are replaced.')) { this.saveRoutine(defaultRoutine()); return; } break;
       case 'add': this.saveRoutine(addBlock(this.routine, day)); return;
@@ -220,7 +227,7 @@ export class LessonsPanel {
       <b class="cal-range">${this.week === 0 ? 'This week' : range}</b>
       <button type="button" class="icon-btn" data-act="next" aria-label="Next week">›</button>
       ${this.week !== 0 ? '<button type="button" class="link" data-act="thisweek">Today</button>' : ''}
-      <span class="cal-stats">Planned <b>${fmtMinutes(planned)}</b> · practised <b>${fmtMinutes(done)}</b>${run ? ` · <b>${run}</b>-day streak` : ''}</span>
+      <span class="cal-stats">Planned <b>${fmtMinutes(planned)}</b> · Practiced <b>${fmtMinutes(done)}</b>${run ? ` · <b>${run}</b>-day streak` : ''}</span>
       <span class="spacer"></span>
       ${this.editing ? '<button type="button" data-act="reset">Default week</button>' : ''}
       <button type="button" data-act="edit" class="${this.editing ? 'primary' : ''}">${this.editing ? 'Done editing' : 'Edit routine'}</button>
@@ -241,7 +248,7 @@ export class LessonsPanel {
     for (const { block: b, from, to } of schedule(d)) {
       const l = blockLesson(b, this.progress);
       const ticked = isDone(this.log, date, b.id);
-      const tip = l ? `${l.goal}\n${setupLine(l.setup)}` : b.note || 'Practise anything you like';
+      const tip = l ? `${l.goal}\n${setupLine(l.setup)}` : b.note || 'Practice anything you like';
       h += `<div class="cal-block${ticked ? ' done' : ''} k-${b.what === 'next' || b.what === 'review' || b.what === 'free' ? b.what : 'set'}" title="${esc(tip)}">
         <div class="cb-top"><span class="cb-time">${from ? `${from}–${to}` : ''}</span><span class="cb-min">${b.minutes}m</span></div>
         <div class="cb-title">${esc(blockTitle(b, this.progress))}</div>
@@ -283,31 +290,86 @@ export class LessonsPanel {
     return h;
   }
 
+  /** The course: a rail of levels to jump between, the lesson to play now, then every level's lessons as rows. */
   private courseHtml(): string {
     const p = this.progress;
     const n = passedCount(p);
     const next = nextLesson(p);
-    let h = `<div class="course-head"><div class="course-bar"><span style="width:${(100 * n) / LESSONS.length}%"></span></div>
-      <span><b>${n}</b> of ${LESSONS.length} passed${next ? ` · next up: <b>${esc(next.title)}</b>` : ' · course complete'}</span></div>`;
+    const review = reviewLesson(p);
+    const num = (l: Lesson) => `${l.level}.${lessonsAt(l.level).indexOf(l) + 1}`;
+    const levelName = (l: Lesson) => LESSON_LEVELS.find((lv) => lv.level === l.level)?.name ?? '';
+
+    // the rail: overall progress, then each level with its own
+    let rail = `<div class="cr-total"><div class="cr-total-n"><b>${n}</b> / ${LESSONS.length}</div><div class="help">lessons passed</div>
+      <div class="course-bar"><span style="width:${(100 * n) / LESSONS.length}%"></span></div></div><nav class="cr-levels" aria-label="Levels">`;
     for (const lv of LESSON_LEVELS) {
       const ls = lessonsAt(lv.level);
       const done = ls.filter((l) => p[l.id]?.passed).length;
-      h += `<section class="course-level"><h3><span class="lv-num">${lv.level}</span>${esc(lv.name)} <span class="help">${done}/${ls.length}</span></h3><p class="help">${esc(lv.blurb)}</p><ol class="course-list">`;
+      const state = done === ls.length ? 'done' : next?.level === lv.level ? 'current' : '';
+      rail += `<button type="button" class="cr-level ${state}" data-act="level" data-level="${lv.level}">
+        <span class="lv-num">${done === ls.length ? '✓' : lv.level}</span>
+        <span class="cr-name">${esc(lv.name)}<span class="cr-sub">${done}/${ls.length} passed</span></span></button>`;
+    }
+    rail += '</nav>';
+
+    // what to play now
+    const card = (kind: 'next' | 'review', l: Lesson, label: string) => `<div class="cr-pick ${kind}">
+      <div class="cr-pick-label">${label} <span>· ${num(l)} ${esc(levelName(l))}</span></div>
+      <div class="cr-pick-title">${esc(l.title)}</div>
+      <div class="cr-pick-goal">${esc(l.goal)}</div>
+      <div class="cr-pick-foot">${setupChips(l)}<span class="spacer"></span>
+        <button type="button" class="${kind === 'next' ? 'primary' : ''}" data-act="golesson" data-id="${l.id}">▶ Practice</button></div>
+    </div>`;
+    let main = '<div class="cr-picks">';
+    main += next ? card('next', next, 'Up next') : '<div class="cr-pick next"><div class="cr-pick-label">Course complete</div><div class="cr-pick-title">Every lesson passed</div><div class="cr-pick-goal">Keep them fresh with the review pick, or set your own blocks in the Routine.</div></div>';
+    if (review && review !== next) main += card('review', review, 'Review');
+    main += '</div>';
+
+    // every level, in order
+    for (const lv of LESSON_LEVELS) {
+      const ls = lessonsAt(lv.level);
+      const done = ls.filter((l) => p[l.id]?.passed).length;
+      main += `<section class="course-level" id="course-lv-${lv.level}">
+        <header><span class="lv-num">${lv.level}</span><div><h3>${esc(lv.name)}</h3><p class="help">${esc(lv.blurb)}</p></div>
+          <span class="cl-count${done === ls.length ? ' done' : ''}">${done}/${ls.length}</span></header><ol class="course-list">`;
       for (const l of ls) {
         const r = p[l.id];
-        const state = r?.passed ? 'passed' : l === next ? 'next' : '';
-        h += `<li class="lesson ${state}">
-          <span class="ls-mark" aria-label="${r?.passed ? 'Passed' : 'Not passed'}">${r?.passed ? '✓' : ''}</span>
-          <div class="ls-main"><b>${esc(l.title)}</b> <span class="help">${l.minutes} min · pass at ${l.pass}%${r ? ` · best ${r.best}% in ${r.tries} ${r.tries === 1 ? 'try' : 'tries'}` : ''}</span>
-            <div class="ls-goal">${esc(l.goal)}</div><div class="help">${esc(setupLine(l.setup))}</div></div>
-          <div class="ls-acts"><button type="button" class="${state === 'next' ? 'primary' : ''}" data-act="golesson" data-id="${l.id}">Practise</button>
-            <button type="button" class="link" data-act="pass" data-id="${l.id}">${r?.passed ? 'Unmark' : 'Mark passed'}</button></div>
+        const state = r?.passed ? 'passed' : l === next ? 'next' : r ? 'tried' : '';
+        const status = r?.passed ? 'Passed' : l === next ? 'Up next' : r ? 'Not yet passed' : 'Not tried';
+        main += `<li class="lesson ${state}">
+          <span class="ls-mark" title="${status}" aria-label="${status}">${r?.passed ? '✓' : num(l)}</span>
+          <div class="ls-main"><b>${esc(l.title)}</b><div class="ls-goal">${esc(l.goal)}</div>${setupChips(l)}</div>
+          ${scoreHtml(l, r)}
+          <div class="ls-acts"><button type="button" class="${state === 'next' ? 'primary' : ''}" data-act="golesson" data-id="${l.id}">▶ Practice</button>
+            <button type="button" class="link" data-act="pass" data-id="${l.id}" title="${r?.passed ? 'Count it as not passed yet' : 'Already know this one? Count it as passed'}">${r?.passed ? 'Unmark' : 'Mark passed'}</button></div>
         </li>`;
       }
-      h += '</ol></section>';
+      main += '</ol></section>';
     }
-    return h;
+    return `<div class="course"><aside class="cr-rail">${rail}</aside><div class="cr-main">${main}</div></div>`;
   }
+}
+
+/** A lesson's setup as labelled chips: tab, changes, key, tempo, time, and targets off when they are. */
+function setupChips(l: Lesson): string {
+  const s = l.setup;
+  const prog = PRESETS.find((x) => x.id === s.preset)?.name ?? s.preset;
+  const chip = (cls: string, label: string, v: string) => `<span class="ls-chip ${cls}" title="${label}">${esc(v)}</span>`;
+  return `<div class="ls-chips">${chip(`m-${s.mode}`, 'Tab', MODE_NAME[s.mode])}${chip('', 'Changes', prog)}`
+    + (s.key === 'default' ? '' : chip('', 'Key', s.key === 'all' ? 'All 12 keys' : `Key of ${pretty(s.key)}`))
+    + chip('', 'Tempo', `${s.tempo} bpm`) + chip('', 'Time to spend', `${l.minutes} min`)
+    + (s.hints ? '' : chip('off', 'Show targets', 'Targets off')) + '</div>';
+}
+
+/** Best score against the pass mark: a bar with the mark on it. */
+function scoreHtml(l: Lesson, r: LessonProgress[string] | undefined): string {
+  const best = r && r.tries ? r.best : null;
+  const fig = best === null ? '<span class="sc-none">–</span>' : `<b>${best}%</b>`;
+  const tries = r?.tries ? `${r.tries} ${r.tries === 1 ? 'try' : 'tries'}` : r?.passed ? 'marked passed' : 'not tried';
+  return `<div class="ls-score${r?.passed ? ' pass' : ''}" title="Best score ${best ?? 0}%, pass mark ${l.pass}%">
+    <div class="sc-row">${fig}<span class="help">pass ${l.pass}%</span></div>
+    <div class="sc-bar"><span style="width:${best ?? 0}%"></span><i style="left:${l.pass}%"></i></div>
+    <div class="help">${tries}</div></div>`;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

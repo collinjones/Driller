@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseChartText, type Chart } from './chart';
 import { ConstantTempoMap } from './tempoMap';
 import { chartChanges, createVoicingGrader } from './voicingGrader';
-import { approachChord, reharm, splitPoint, tensionCue, tensionMatters, tensionReport, tensionSplit, type ReharmOptions } from './reharm';
+import { approachChord, autoAltColour, reharm, splitPoint, tensionCue, tensionMatters, tensionReport, tensionSplit, type ReharmOptions } from './reharm';
 import { parseChord } from './chords';
 import { getVoicingDrill, LH_RANGE, startingVoicing, VOICING_DRILLS, drillRange } from './voicings';
 import { mod } from './notes';
@@ -31,6 +31,9 @@ describe('tension on the V', () => {
     expect(tensionSplit('G7alt', parseChartText('| C |').segments[0].chord)).toEqual(['G13', 'G7alt']);
     // #5 and b5 are alterations however they're spelled
     for (const sym of ['G7#5', 'G+7', 'G7+', 'Gaug7', 'G7b5', 'G7#5#9', 'G9#5']) expect(tensionSplit(sym, parseChord('C')), sym).toEqual(['G13', sym]);
+    // altered with a #11 or a natural 13 beside an altered 9 too
+    for (const sym of ['G7#9#11', 'G7b9#11', 'G13b9', 'G13#9', 'G7alt#11']) expect(tensionSplit(sym, parseChord('C')), sym).toEqual(['G13', sym]);
+    expect(layout(reharm(parseChartText('| Em7 | B7#9#11 | Em7 |'), { ...OFF, tension: true }))[1]).toBe('B13:2* B7#9#11:2*');
     // looping: the last bar's dominant resolves to the top
     expect(layout(reharm(parseChartText('| Em7 | B7#9 |'), { ...OFF, tension: true, loop: true }))).toEqual(['Em7:4', 'B13:2* B7#9:2*']);
   });
@@ -42,6 +45,7 @@ describe('tension on the V', () => {
   it('leaves written, unresolved and one-beat dominants alone', () => {
     expect(tensionSplit('G7#11', parseChartText('| C |').segments[0].chord)).toBeNull();
     expect(tensionSplit('G13', parseChartText('| C |').segments[0].chord)).toBeNull();
+    for (const sym of ['G13#11', 'G9#11', 'G13b13']) expect(tensionSplit(sym, parseChord('C')), sym).toBeNull();
     expect(layout(reharm(parseChartText('| G7 | Am7 |'), { ...OFF, tension: true }))).toEqual(['G7:4', 'Am7:4']);
     expect(layout(reharm(parseChartText('| Dm7 Em7 F7 G7 | C |'), { ...OFF, tension: true }))).toEqual(['Dm7:1 Em7:1 F7:1 G7:1', 'C:4']);
   });
@@ -82,6 +86,22 @@ describe('13 → alt options', () => {
     // a dominant written altered keeps its own colours
     expect(layout(reharm(parseChartText('| Em7 | B7#9 | Em7 |'), { ...T, alt: 'b9' }))[1]).toBe('B13:2* B7#9:2*');
   });
+  it('Auto picks the colour from where the dominant goes', () => {
+    const at = (chart: string, which?: 'all') => layout(reharm(parseChartText(chart), { ...T, alt: 'auto', ...(which && { which }) }))[1];
+    expect(at('| Dm7 | G7 | Cm7 |')).toBe('G13:2* G7b9b13:2*'); // into minor
+    expect(at('| Dm7 | G7 | Cmaj7 |')).toBe('G13:2* G7#9b13:2*'); // into major
+    expect(at('| Am7 | D7 | G7 |')).toBe('D13:2* D13b9:2*'); // into another dominant
+    expect(autoAltColour()).toBe('alt'); // nowhere to go
+    expect(at('| Dm7 | G7 | Am7 |', 'all')).toBe('G13:2* G7b9b13:2*');
+  });
+  it('Override lets the picked colour replace what a dominant is written with', () => {
+    const at = (chart: string, alt: ReharmOptions['alt'], override?: boolean) => layout(reharm(parseChartText(chart), { ...T, alt, override }))[1];
+    expect(at('| Em7 | B7#9 | Em7 |', 's5')).toBe('B13:2* B7#9:2*'); // off: kept as written
+    expect(at('| Em7 | B7#9 | Em7 |', 's5', true)).toBe('B13:2* B9#5:2*');
+    expect(at('| Dm7 | G13 | Cm7 |', 'auto', true)).toBe('G13:2* G7b9b13:2*'); // natural colours, replaced
+    expect(at('| Dm7 | G7alt | Cmaj7 |', 'b9', true)).toBe('G13:2* G13b9:2*');
+    expect(at('| Dm7 | G7sus | Cmaj7 |', 'b9', true)).toBe('G7sus:4'); // sus and slash chords still left alone
+  });
   it('puts the split halfway, or on the last two beats or the last beat', () => {
     expect([2, 3, 4, 8].map((b) => splitPoint(b, 'half'))).toEqual([1, 2, 2, 4]);
     expect([2, 3, 4, 8].map((b) => splitPoint(b, 'last2'))).toEqual([1, 1, 2, 6]);
@@ -107,12 +127,13 @@ describe('13 → alt options', () => {
     expect(tensionCue('E7#9', 'tension')).toContain('the 9 up to #9');
     expect(tensionCue('G9#5', 'tension')).toContain('the 13 down to b13, the 9 stays');
     expect(tensionCue('G7#9b13', 'tension')).toContain('the 9 up to #9, the 13 down to b13');
+    expect(tensionCue('G7#9#11', 'tension')).toContain('the 9 up to #9, add the #11');
   });
 });
 
 describe('written colours are played', () => {
   it('every drill with colours puts the #9 in a 7#9, the b9 and 13 in a 13b9 (as many as it has room for)', () => {
-    for (const [sym, next, want] of [['B7#9', 'Em7', [3]], ['Bb7#9', 'Ebmaj7', [3]], ['G13b9', 'Cmaj7', [1, 9]], ['G7#9b13', 'Cm7', [3, 8]]] as const) {
+    for (const [sym, next, want] of [['B7#9', 'Em7', [3]], ['Bb7#9', 'Ebmaj7', [3]], ['G13b9', 'Cmaj7', [1, 9]], ['G7#9b13', 'Cm7', [3, 8]], ['G7#9#11', 'Cmaj7', [3, 6]]] as const) {
       const c = parseChord(sym), n = parseChord(next);
       for (const d of Object.values(VOICING_DRILLS)) {
         if (!tensionMatters(d)) continue;

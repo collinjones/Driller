@@ -39,6 +39,12 @@ const ICONS = {
   info: '<circle cx="8" cy="8" r="6.3"/>' + P('M8 7.2v4.2') + '<circle class="fill" cx="8" cy="4.9" r=".9"/>',
   /** Another one: a new invented solo. */
   dice: '<rect x="2" y="2" width="12" height="12" rx="2.4"/><circle class="fill" cx="5.4" cy="5.4" r="1.05"/><circle class="fill" cx="8" cy="8" r="1.05"/><circle class="fill" cx="10.6" cy="10.6" r="1.05"/>',
+  /** Lessons: a calendar. */
+  calendar: '<rect x="2" y="3" width="12" height="11" rx="1.6"/>' + P('M2 6.6h12M5.2 1.6v2.8M10.8 1.6v2.8') + '<circle class="fill" cx="5.4" cy="9.6" r=".85"/><circle class="fill" cx="8" cy="9.6" r=".85"/><circle class="fill" cx="10.6" cy="9.6" r=".85"/>',
+  /** Quick setup: a wand with a spark. */
+  wand: P('M2.4 13.6 9.6 6.4M8.6 5.4l2 2') + P('M12 1.6v3M10.5 3.1h3M13.6 6.6v2M12.6 7.6h2M6 1.8v2M5 2.8h2'),
+  /** Settings: a cog. */
+  gear: '<circle cx="8" cy="8" r="2.2"/>' + P('M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4') + '<circle cx="8" cy="8" r="4.6"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

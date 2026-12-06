@@ -57,7 +57,7 @@ describe('lesson progress', () => {
     expect(recordResult(p, 'nope', 100, 'x')).toBe(p);
   });
 
-  it('next is the first lesson not passed; review the passed one practised longest ago', () => {
+  it('next is the first lesson not passed; review the passed one Practiced longest ago', () => {
     expect(nextLesson({})).toBe(first);
     expect(reviewLesson({})).toBeNull();
     let p = setPassed({}, LESSONS[0]!.id, true, '2026-12-01');

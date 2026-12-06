@@ -6,7 +6,7 @@ export interface SavedProgression {
   name: string;
   text: string; // chart text, as typed, in `key`
   key?: string; // the key it's written in ('Bb', 'Gm'); unset = guessed from the chords
-  play?: string; // the key to practise it in: 'default' (as written), 'all' or a key
+  play?: string; // the key to Practice it in: 'default' (as written), 'all' or a key
 }
 
 /** A progression's keys, as stored. */

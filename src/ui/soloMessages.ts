@@ -47,7 +47,7 @@ export function soloRole(n: SoloNote, chart: Chart, target?: SoloNote): string {
     const tc = chordAt(chart, target);
     return `${FIGURE_NAMES[n.fig]} into ${soloNoteName(target, chart)} (${fn(describe(target.midi, tc).label)} of ${pretty(tc.sym)})`;
   }
-  return `${FIGURE_NAMES[n.fig]} on ${pretty(c.sym)}`;
+  return `${FIGURE_NAMES[n.fig]} on ${pretty(c.sym)}${n.leap ? `, leaping an octave ${n.leap > 0 ? 'up' : 'down'}` : ''}`;
 }
 
 /** "bar 2, beat 3&"; triplets: "beat 3 trip", "beat 3 let" (as triplets are counted: 1-trip-let). */

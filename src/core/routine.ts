@@ -2,7 +2,7 @@
 // and a log of what was done on each date. Pure; storage lives in ui/settings.
 import { getLesson, nextLesson, reviewLesson, type Lesson, type LessonProgress } from './lessons';
 
-/** What a block practises: the next lesson in the course, a review of a passed one, free practice, or a set lesson's id. */
+/** What a block Practices: the next lesson in the course, a review of a passed one, free practice, or a set lesson's id. */
 export type BlockWhat = 'next' | 'review' | 'free' | string;
 
 export interface Block {
@@ -173,7 +173,7 @@ export function weekDates(iso: string, offset = 0): string[] {
   });
 }
 
-export interface LogDay { minutes: number; done: string[] } // minutes practised; ids of blocks ticked off
+export interface LogDay { minutes: number; done: string[] } // minutes Practiced; ids of blocks ticked off
 export type PracticeLog = Record<string, LogDay>;
 
 const LOG_DAYS = 400; // kept in storage

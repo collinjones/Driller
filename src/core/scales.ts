@@ -1,6 +1,6 @@
 // Chord scales (modes): what each scale is, which ones fit a chord, and the one to suggest for a chord where it
 // sits in the changes (as iReal Pro suggests one). The player may override the suggestion chord by chord.
-import type { Chart, Segment } from './chart';
+import { pageBeat, type Chart, type Segment } from './chart';
 import type { Chord } from './chords';
 import { resolvesTo } from './voicingShapes';
 import { mod, spell } from './notes';
@@ -180,7 +180,8 @@ function nextChord(chart: Chart, i: number): Chord | undefined {
 export function chartScales(chart: Chart, picks: ScalePicks = {}): ScaleChoice[] {
   return chart.segments.map((seg: Segment, i) => {
     const suggested = recommendScale(seg.chord, { next: nextChord(chart, i), key: localKey(chart, i) });
-    const pick = picks[i];
+    // with repeats, a pick is the written chord's: every time through plays it
+    const pick = picks[chart.form ? chart.segAt(pageBeat(chart, seg.startBeat)).index : i];
     const own = pick && pick.q === quality(seg.sym) && isScale(pick.scale) && pick.scale !== suggested ? pick.scale : null;
     const scale = getScale(own ?? suggested);
     return { scale, suggested, overridden: !!own, pcs: scalePcs(scale, seg.chord) };

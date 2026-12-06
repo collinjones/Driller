@@ -91,7 +91,7 @@ and press **Start** (or Space). Each tab remembers its own drill and split point
 The **📅 Lessons** button in the top bar opens two views:
 
 - **Lessons:** a course from simple to harder in five levels: first steps (guide tones), chord tones and all 12
-  keys, left-hand shells, rootless voicings, then hands together and whole tunes. **Practise** sets everything up
+  keys, left-hand shells, rootless voicings, then hands together and whole tunes. **Practice** sets everything up
   for the lesson (tab, drill, changes, key, tempo); press Start. Play to the end and your score counts: reach the
   pass mark and the lesson is passed. You can also mark a lesson passed by hand.
 - **Routine:** your week as a calendar: what to study each day, when, and for how long. Each day has a start time
@@ -117,7 +117,17 @@ Pick **Custom** or just edit the chart box:
 - `/` (or `.`) holds the chord before it for a beat, so you can place chords on any beat: `| C / F G |` is
   2 + 1 + 1, `| C F G / |` is 1 + 1 + 2, `| Dm7 / / G7 |` is 3 + 1. A bar that starts with `/` carries on the
   chord from the bar before.
+- `,` holds the chord before it for half a beat, which puts a chord on an "and": `3/4 | Cmaj7 , G7 |` plays
+  Cmaj7 on 1 and G7 on the 2& (1.5 beats each), `| C / , D |` puts D on the 3&. A chord that starts on a half
+  beat fills out its beat; the last chord takes whatever is left. In the chart builder, <kbd>,</kbd> (or
+  ½ split beat) splits a beat so its "and" gets a cell of its own; the beat itself must be a hold.
 - `%` repeats the previous bar.
+- `|: … :|` repeats a section: it plays twice, or `:| x3` three times, then the chart moves on. A `:|` with no
+  `|:` goes back to the start (or to the bar after the last `:|`). Numbered endings: `[1` starts the first
+  ending, played the first time through; `[2` after the `:|` is played the last time, and runs to `]` or `||`
+  (else as long as the first ending): `|: C | A7 | [1 Dm7 | G7 :| [2 Dm7 G7 | C ] | F |`. The chart draws each
+  bar once, with its repeat signs and endings, and counts the time through (`2/3`) while you play; the chart
+  builder has a ‖: and :‖ toggle, a ×n count and an ending number on every bar.
 - A time signature such as `3/4` or `5/4` applies to its bar and the bars after it, so a tune can change meter
   as often as it likes (`| C | 3/4 F | % | 4/4 G |`). Meters are counted in quarter notes, from 1/4 to 12/4.
 
@@ -131,7 +141,7 @@ the chart text, so you can still edit it by hand.
 
 ### Looping a section
 
-**Time › Loop** picks a run of bars to practise over and over. You can also shift-click a bar on the chart, then
+**Time › Loop** picks a run of bars to Practice over and over. You can also shift-click a bar on the chart, then
 shift-click another. Choruses counts the times round the loop (a new loop is set to ∞). **Whole chart** in the
 chart's header goes back to the full chart. Each progression remembers its own loop.
 - Chord symbols: `maj7` `m7` `7` `m7b5` / `ø` `dim7` / `o7` `6` `m6` `mMaj7` `7sus4` `7b9` `7#9` `7alt` `13`, and more.

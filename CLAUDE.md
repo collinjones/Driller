@@ -12,7 +12,7 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm run typecheck`: `tsc --noEmit`, strict
 - `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
   one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, ui, sections, repeats, layout, feel, tap,
-  progressions, keys, comping, report, stopgo, pause, hover, autoplay, rhythms, midiout, tips, practice, tension, together, autolines, solo, startat, stepper, charts, levels, wizard, lessons); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots.
+  progressions, keys, comping, report, stopgo, pause, hover, autoplay, rhythms, midiout, tips, practice, tension, together, autolines, solo, startat, stepper, charts, halfbeat, form, levels, wizard, lessons); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots.
 - `npm run build`: typecheck + production build to `dist/`
 
 ## Testing: targeted while working, full once at the end
@@ -29,26 +29,27 @@ src/ui/      DOM, settings, views, wording.   imports engine + core
 src/engine/  Web Audio, Web MIDI, transport.  imports core
 src/core/    pure TypeScript, no browser APIs, fully unit-tested
 ```
-- **core/**: `notes` (spelling) · `chords` (parse symbols, describe pitches) · `chart` (Chart model + text importer: `/` beat holds,
-  x/4 meters 1–12, `%`; `sliceChart` cuts out a section to loop) · `chartGrid` (the chart builder's model: a cell per beat, "" holds; round-trips chart text)
+- **core/**: `notes` (spelling) · `chords` (parse symbols, describe pitches) · `chart` (Chart model + text importer: `/` beat holds, `,` half-beat holds (chords on an "and"; `segAt` is exact, not per whole beat),
+  x/4 meters 1–12, `%`; repeats `|: :| x3` and endings `[1 [2 ]` expand into the bars as played, `chart.form` maps them back to the page (`pageBars`, `pageBeat`) for the chart view, builder and scale picks; `sliceChart` cuts out a section to loop) · `chartGrid` (the chart builder's model: a cell per beat, "" holds, a split beat's `ands` for chords on an "and" (after a held beat only); round-trips chart text)
   · `presets` · `keys` (a chart's written key, guessed from its last chord; transposing by scale degree; play key) · `tapTempo` · `stepper` (the chord stepper: one stop per new chord, wrapping; a line drill's target note per stop) · `progressions` (the player's saved charts: pure list ops; stored by `ui/settings`) · `tempoMap` · `exercises` · `grader` (line drills) · `voicingShapes` (each style's vocabulary: rootless,
-  shells, 4ths, So What, drop 2/3, upper structures, 5- and 6-note spreads; colours by resolution) · `voicings` (drills, taste costs, movement,
+  shells, 4ths, So What, drop 2/3, upper structures, 5- and 6-note spreads, shell + 4ths (3·7 below, a 4ths triad close above); colours by resolution) · `voicings` (drills, taste costs, movement,
   look-ahead plans) · `voicingGrader` (comping: chord capture, one voicing per change; every bar
   is a change, a repeated chord may be held or re-voiced freely) · `autoComp` (Auto-play: the suggested voicings chained
   change by change, as the hints would show them, struck in a `compRhythms` rhythm: Charleston, reverse, push…, or one of the player's `customRhythms`: an eighth-note grid, stored by `ui/settings`) · `autoLine` (Auto-play for single-note lines: Lines' guide-tone/chord-tone line, as the targets point; Hands
-  together's run, exactly as `runGrader` expects it from the suggested start; an invented solo as written, swung, with bebop articulation: accents, ghost notes, phrase dynamics, laid back) · `reharm` (Comping's practice chords, a chart transform: 13 → alt splits each resolving plain dominant (options: the altered half's colours, where it starts, resolving or every dominant; `tensionReport` says what happened to each dominant and why, listed in the 13 → alt card), approach chords take the last beat before each change; added segments carry `added` and the chart draws them apart) · `backing` (backing track as note events; feels: swing, Brazilian)
+  together's run, exactly as `runGrader` expects it from the suggested start; an invented solo as written, swung, with bebop articulation: accents, ghost notes, phrase dynamics, laid back) · `reharm` (Comping's practice chords, a chart transform: 13 → alt splits each resolving plain dominant (options: the altered half's colours (or Auto, by where it resolves), whether it overrides written colours, where it starts, resolving or every dominant; `tensionReport` says what happened to each dominant and why, listed in the 13 → alt card), approach chords take the last beat before each change; added segments carry `added` and the chart draws them apart) · `backing` (backing track as note events; feels: swing, Brazilian)
   · `scales` (chord scales/modes: which fit a chord, the one suggested from its quality, where it resolves and the
   local key; the player's picks per chart position, kept with the chord's quality) · `runs` (right-hand run patterns:
   scale, 3rds, triads, 7ths, as groups on scale steps; the line generator) · `runGrader` (Hands together's right hand:
   one expected note per eighth/quarter slot, anchored on the first scale tone played) · `licks` (the invented solo's vocabulary, all
   relative to the chord, its scale and the target: approach cells into a target (enclosures, chromatic) and flow figures between
-  targets (scale, bebop scale, arpeggio, 1-2-3-5, dominant ♭9, blues, pentatonic), and rhythm devices (triplets, grace notes,
+  targets (scale, bebop scale, arpeggio, 1-2-3-5, dominant ♭9, blues, pentatonic, stacked 4ths), octave leaps (displacement), and rhythm devices (triplets, grace notes,
   space, syncopation); the player's `Mix` gives each a strength 0-1, 0 = off) · `solo` (Lines' invented solo: target first, a chord tone on the beat at every
   chord change and bar line, then an approach cell and a flow figure before each, chosen by cost; phrases with pickups, held
   ends and rests; then each phrase reshaped by the rhythm devices (triplet turns, grace notes, quarter notes, anticipated
-  ends, breaths, syncopated bar cells), never breaking an approach cell; strength weights figure choice and how often each
+  ends, breaths, syncopated bar cells) and octave displacement (a chord tone or 9th in a stepwise flow leaps an octave, the line
+  steps on; its own dice, so switching it on leaves the rest of the solo as it was), never breaking an approach cell; strength weights figure choice and how often each
   rhythm device fires; seeded, made chorus by chorus) · `soloStyles` (players' manners: Parker, Powell, Kelly, Coltrane,
-  Barry Harris: a full mix, phrase lengths, "bop" endings; idioms, not transcriptions)
+  McCoy Tyner, Barry Harris: a full mix, phrase lengths, "bop" endings; idioms, not transcriptions)
   · `lessons` (the course: lessons simple → harder in 5 levels, each a ready setup with a goal and a pass mark; progress, next and review picks) · `routine` (the weekly practice routine: days Monday first, a start time, blocks back to back (next lesson, review, free, or a set lesson); the practice log of minutes and ticked blocks per date)
   · `soloGrader` (the solo played back note for note: right, other octave, wrong; misses; notes in its rests; grace notes
   welcome, not graded; `swingFor(bpm)`: lines swing straighter as the tempo rises)

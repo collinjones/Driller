@@ -132,7 +132,7 @@ export function nextLesson(p: LessonProgress): Lesson | null {
   return LESSONS.find((l) => !p[l.id]?.passed) ?? null;
 }
 
-/** A lesson to review: the passed one practised longest ago (ties: the later in the course). Null if none passed. */
+/** A lesson to review: the passed one Practiced longest ago (ties: the later in the course). Null if none passed. */
 export function reviewLesson(p: LessonProgress): Lesson | null {
   let best: Lesson | null = null;
   for (const l of LESSONS) {

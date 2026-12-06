@@ -356,6 +356,85 @@ export function spreadShapes(c: Chord): Shape[] {
   return shapes.length ? shapes : fallbackShapes(c, 5);
 }
 
+/** The textbook right hands for shell + 4ths, by chord kind. */
+const SHELL_RH: Record<'minor' | 'half' | 'dominant' | 'altered' | 'major', number[][]> = {
+  minor: [[7, 0, 5]], // 5 R 11
+  half: [[6, 0, 5]], // ♭5 R 11: the minor's 5 R 11 with its ♭5
+  dominant: [[2, 7, 0], [9, 2, 7]], // 9 5 R · 13 9 5
+  altered: [[3, 8, 1], [8, 1, 6]], // ♯9 ♭13 ♭9 · ♭13 ♭9 ♭5
+  major: [[2, 7, 11]], // over 3·6: 9 5 7
+};
+
+/**
+ * The other right hands, as steps up from the bottom note: always a 4th or a tritone, the rest 4ths (cost 1) or a 2nd
+ * or 3rd beside it (cost 3): enough that the textbook ones hold a ii–V–I together. These let an altered colour land a half step from where it was: G13's E A D becomes
+ * E♭ A♭ B♭ over the same F B.
+ */
+const SHELL_STEPS: { steps: number[]; odd: number }[] = [
+  { steps: [5, 5], odd: 2 },
+  ...[[6, 5], [5, 6], [5, 4], [4, 5], [5, 3], [3, 5], [5, 2], [2, 5], [6, 4], [4, 6], [6, 2], [2, 6]].map((steps) => ({ steps, odd: 3 })),
+];
+
+/** The widest step from the left hand's top note up to the right hand's bottom one: a minor 7th (F B | A D G). */
+const SHELL_GAP = 10;
+
+/** A dominant with both colour slots altered (♭9 or ♯9, and ♭13): its right hand draws on the whole altered scale. */
+const fullyAltered = (c: Chord): boolean =>
+  c.type === '7' && c.third === 4 && (c.flags.alt || ((c.flags.b9 || c.flags.s9) && (c.flags.b13 || c.fifths.includes(8)) && !c.flags.n13));
+
+/**
+ * Shell + 4ths, five notes, no root, stacked close: the left hand plays the guide tones (3·7 or 7·3), the right hand
+ * three notes just above, built on 4ths. Minor: 5 R 11 (Dm11: F C | A D G); dominant: 9 5 R (G9: B F | A D G);
+ * altered ♯9 ♭13 ♭9; half-diminished ♭5 R 11. Major chords: 3·6 in the left hand and 9 5 7 on top (Cmaj7:
+ * E A | D G B; C6: E A | D G C). Other right hands from the chord's scale count too, at a cost (SHELL_STEPS), so a
+ * written colour always has a voicing near the last one. The right hand starts at most a minor 7th above the left.
+ * Diminished and augmented chords take the root under a rootless voicing.
+ */
+export function shellFourthsShapes(c: Chord): Shape[] {
+  const kind = c.type === 'm7' || c.type === 'm6' || c.type === 'mMaj7' ? 'minor'
+    : c.type === 'm7b5' ? 'half'
+    : c.type === 'maj7' || c.type === '6' ? 'major'
+    : c.type === '7' || c.type === '7#5' ? (fullyAltered(c) ? 'altered' : 'dominant') : null;
+  if (!kind) return fallbackShapes(c, 5);
+  const { tones, odd } = chordScale(kind === 'altered' ? { ...c, flags: { ...c.flags, alt: true } } : c);
+  const scale = [...new Set([...tones, ...odd])];
+  const [g1, g2] = [c.third, kind === 'major' ? 9 : c.seventh];
+  const label = (r: number) => (r === 9 ? '6' : r === 5 ? '4' : r === c.third ? '3' : '7');
+  const textbook = SHELL_RH[kind].map((t) => t.join());
+  const rhs = new Map<string, number>(); // right hand -> its cost (0 = textbook)
+  for (const t of SHELL_RH[kind]) rhs.set(t.join(), 0);
+  // the others: any on a dominant (where a colour moves a half step at 13 → alt); elsewhere pure 4ths, for a written
+  // colour the textbook one lacks (Am9, Am13), or 9 ♯11 7 on a major chord that writes the ♯11
+  const f = c.flags;
+  const want = [f.n9 && 2, f.n11 && 5, f.s11 && 6, f.n13 && 9].filter((r): r is number => typeof r === 'number');
+  const lacking = want.some((r) => !SHELL_RH[kind].some((t) => t.includes(r)));
+  const others = kind === 'dominant' || kind === 'altered' ? SHELL_STEPS : lacking ? SHELL_STEPS.filter((x) => x.steps.join() === '5,5') : [];
+  if (kind === 'major' && f.s11) rhs.set('2,6,11', 2);
+  for (const { steps, odd: cost } of others) {
+    for (const start of scale) {
+      const t = [start, mod(start + steps[0], 12), mod(start + steps[0] + steps[1], 12)];
+      const k = t.join();
+      if (t.every((r) => scale.includes(r)) && (rhs.get(k) ?? Infinity) > cost) rhs.set(k, cost);
+    }
+  }
+  const out: Shape[] = [];
+  for (const [k, cost] of rhs) {
+    const t = k.split(',').map(Number);
+    if (!t.every((r) => scale.includes(r)) || t.some((r) => r === g1 || r === g2) || new Set(t).size < 3) continue;
+    const plain = t.every((r) => tones.includes(r)); // an odd colour (an altered note on a plain dominant) is never textbook
+    const primary = textbook.includes(k) && plain;
+    const top = kind !== 'major' || !t.includes(11) ? '4ths' : t.includes(6) ? '9 ♯11 7' : '9 5 7';
+    // major: 3·6 only (6·3 would leave a 7th between the hands, A E | D G B)
+    for (const lh of kind === 'major' ? [[g1, g2]] : [[g1, g2], [g2, g1]]) {
+      if (1 + mod(t[0] - lh[1] - 1, 12) > SHELL_GAP) continue; // the hands close together
+      out.push({ name: `${label(lh[0])}·${label(lh[1])} + ${top}`, rels: [...lh, ...t], primary, gaps: [0, 0, 0, 0], ...(primary ? {} : { odd: plain ? Math.max(1, cost) : 4 }) });
+    }
+  }
+  const shapes = dedupe(whole(out, 5));
+  if (!shapes.length) return fallbackShapes(c, 5);
+  return shapes.some((sh) => sh.primary) ? shapes : shapes.map((sh) => ({ ...sh, primary: true, odd: undefined }));
+}
+
 /**
  * Six notes, root on the bottom. Minor chords: Kenny Barron's two stacks of 5ths a half step apart, R 5 9 | ♭3 7 11
  * (Dm11: D A E | F C G), or the root and 5th under a close right hand. Major: the root and 5th under 3 7 9 13

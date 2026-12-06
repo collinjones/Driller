@@ -117,13 +117,15 @@ suite('invented solo', () => {
         const d = FIGURE_DEVICE[n.fig];
         expect(d === null || only.includes(d)).toBe(true);
         expect(n.grace).toBeUndefined();
+        expect(n.leap).toBeUndefined();
         expect(n.at).toBeUndefined();
         expect(n.len === 0.5 || n.end).toBe(true); // no space: every note an eighth but the phrase's last
       }
     }
     const all = Array.from({ length: 10 }, (_, s) => createSolo(opts({ seed: s + 1 })).chorus(0)).flat();
-    for (const d of ALL_DEVICES.filter((x) => x !== 'grace' && x !== 'space' && x !== 'syncopation')) expect(all.some((n) => FIGURE_DEVICE[n.fig] === d), d).toBe(true);
+    for (const d of ALL_DEVICES.filter((x) => x !== 'grace' && x !== 'space' && x !== 'syncopation' && x !== 'displace')) expect(all.some((n) => FIGURE_DEVICE[n.fig] === d), d).toBe(true);
     expect(all.some((n) => n.grace !== undefined)).toBe(true);
+    expect(all.some((n) => n.leap !== undefined)).toBe(true); // an octave leap
     expect(all.some((n) => n.at !== undefined)).toBe(true); // an anticipated phrase end
     expect(all.some((n) => n.len === 1 && !n.end)).toBe(true); // a quarter note
   });
@@ -166,6 +168,39 @@ suite('invented solo', () => {
       });
     }
     expect(trips).toBeGreaterThan(5);
+  });
+
+  it('4ths: stacks of three in the scale, perfect where it can, each stack back the other way', () => {
+    const dorian = [2, 4, 5, 7, 9, 11, 0];
+    // from C: D G C up, a step back to B, then down B F (the scale's tritone: no F#) C
+    expect(flowNotes('fourths', 60, 6, 1, 6, { chord: parseChord('Dm7'), pcs: dorian })).toEqual([62, 67, 72, 71, 65, 60]);
+    const notes = Array.from({ length: 15 }, (_, s) => createSolo(opts({ seed: s + 1, mix: mixOf({ fourths: 1 }) })).chorus(0)).flat();
+    const fourths = notes.filter((n) => n.fig === 'fourths');
+    expect(fourths.length).toBeGreaterThan(30);
+    expect(createSolo(opts({ mix: mixOf({ fourths: 0, bebop: 0.5 }) })).chorus(0).some((n) => n.fig === 'fourths')).toBe(false);
+  });
+
+  it('octave leaps: a chord tone or 9th of a flow figure, out an octave and on by step; targets and cells never move', () => {
+    const base = mixOf({ enclosure: 0.5, bebop: 0.5, arpeggio: 0.5 });
+    let leaps = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const plain = createSolo(opts({ seed, mix: base })).chorus(0);
+      const notes = createSolo(opts({ seed, mix: { ...base, displace: 1 } })).chorus(0);
+      expect(notes.map((n) => [n.beat, n.fig])).toEqual(plain.map((n) => [n.beat, n.fig])); // same line, same rhythm
+      notes.forEach((n, i) => {
+        if (n.leap === undefined) { expect(n.midi).toBe(plain[i].midi); return; }
+        leaps++;
+        expect(n.midi - plain[i].midi).toBe(12 * n.leap);
+        expect(n.fig === 'target' || /^(enc|chr|dbl)-/.test(n.fig) || !!n.end).toBe(false);
+        expect(n.midi).toBeGreaterThanOrEqual(58);
+        expect(n.midi).toBeLessThanOrEqual(84);
+        if (notes[i - 1].leap !== undefined) return; // the second of a pair: it steps on from the first
+        const seg = CHART.segAt(n.beat);
+        expect([...seg.chord.tonePcs, chartScales(CHART)[seg.index].pcs[1]], `seed ${seed}`).toContain(mod(n.midi, 12)); // the leap lands on the harmony
+        expect(Math.abs(n.midi - notes[i - 1].midi)).toBeGreaterThanOrEqual(8); // a real leap
+      });
+    }
+    expect(leaps).toBeGreaterThan(15);
   });
 
   it('a style leans its way: Coltrane all 1-2-3-5s and pentatonics, Kelly the blues and space', () => {

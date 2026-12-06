@@ -17,7 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'toolshed-smoke-'));
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'levels', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -78,6 +78,7 @@ try {
     window.__toolshed.app.setLoop(null);
     if ($('stopGo').checked) $('stopGo').click();
     if ($('autoPlay').checked) $('autoPlay').click();
+    if ($('tensionOver').checked) { $('tensionOver').checked = false; $('tensionOver').dispatchEvent(new Event('change')); }
     if ($('tension').checked) { $('tension').checked = false; $('tension').dispatchEvent(new Event('change')); }
     set('approach', 'off'); set('tensionAlt', 'alt'); set('tensionAt', 'half'); set('tensionWhich', 'resolving');
     window.__toolshed.app.midiOut.port = null;
@@ -161,7 +162,7 @@ try {
     })()`);
     check(ui.comping.body && ui.comping.drills === 'lh-guide-pairs,lh-shells-2,lh-shells-3,lh-rootless-4,lh-rootless-alt,lh-quartal,lh-corea' && ui.comping.tol === 'none', `Comping tab: ${JSON.stringify(ui.comping)}`);
     check(!ui.lines.body && ui.lines.drills === 'guide-half,guide-quarter,chord-quarter,solo-bebop', `Lines tab: ${JSON.stringify(ui.lines)}`);
-    check(ui.wide.rangeHidden && ui.wide.selected === 'true' && ui.wide.drills === 'wide-drop2,wide-basie,wide-spread,wide-so-what,wide-herbie,wide-bossa,wide-six,wide-upper'
+    check(ui.wide.rangeHidden && ui.wide.selected === 'true' && ui.wide.drills === 'wide-drop2,wide-basie,wide-spread,wide-shell-4ths,wide-so-what,wide-herbie,wide-bossa,wide-six,wide-upper'
       && ui.wide.help.includes('A2') && ui.backToLeft && ui.remembered === 'wide-upper',
       `Two hands sub-tab: ${JSON.stringify(ui.wide)} back=${ui.backToLeft} remembered=${ui.remembered}`);
     check(ui.mixOpen && ui.mixClosed, 'mixer opens and closes on an outside click');
@@ -329,7 +330,7 @@ try {
       const at = async (beat) => { const t = S.tempoMap.beatToTime(beat); while (T.heardNow() < t) await sleep(2); };
       const down = (ns) => ns.forEach((n, i) => T.app.noteOn(n, 90, performance.now() + i * 8));
       const up = (ns) => ns.forEach((n) => T.app.noteOff(n));
-      await at(-1); window.__smokeHint = document.getElementById('targets').innerText;
+      await at(-1); window.__smokeHint = document.getElementById('targets').innerText; window.__smokeFig = document.querySelector('#targets .tg-fig')?.dataset.best;
       await at(0.1); down([53, 57, 60, 64]);
       await at(3.8); up([60]); down([59]);
       await at(4.6);
@@ -344,7 +345,7 @@ try {
       await at(9); up([52, 55, 59, 60]);
       while (window.__toolshed.session) await sleep(50);
       return {
-        hint: window.__smokeHint,
+        hint: window.__smokeHint, figBest: window.__smokeFig,
         fig: { kbd: !!document.querySelector('#fbFig svg.minikbd'), bad: document.querySelectorAll('#fbFig .bad').length, fns: document.querySelectorAll('#fbFig .fn').length },
         dialogOpen: document.getElementById('summary').open,
         stats: document.getElementById('sumStats').innerText.replace(/\\n/g, ' | '),
@@ -353,7 +354,7 @@ try {
     })()`);
     await shot('voicing-summary');
     const vtones = vres.log.map((l) => l.split(':')[0]);
-    check(vres.hint.startsWith('Targets for Dm7: 4 notes. A:') && vres.hint.includes('start with: F3 A3 C4 E4'), `voicing hint: ${vres.hint}`);
+    check(vres.hint.startsWith('Play Dm7') && vres.hint.includes('start with') && vres.figBest === 'F3 A3 C4 E4' && !vres.hint.includes('A:'), `voicing hint: ${vres.hint}`);
     check(JSON.stringify(vtones) === JSON.stringify(['good', 'good', 'bad', 'good']), `voicing verdicts ${vtones.join(',')}`);
     check(vres.log[1]?.includes('moved 1 (smoothest 1)'), `held common tones counted: ${vres.log[1]}`);
     check(vres.dialogOpen && vres.stats.startsWith('67%'), `voicing summary: ${vres.stats}`);
@@ -438,7 +439,7 @@ try {
       while (window.__toolshed.session) {
         out.lit = Math.max(out.lit, document.querySelectorAll('#kbd .lh').length);
         if (S.waiting()) out.waited = true;
-        const h = $('targets').innerText.match(/best: (.*)$/); if (h && !out.hints.includes(h[1])) out.hints.push(h[1]);
+        const h = $('targets').querySelector('.tg-fig')?.dataset.best; if (h && !out.hints.includes(h)) out.hints.push(h);
         await sleep(20);
       }
       await sleep(100);
@@ -602,7 +603,7 @@ try {
     })()`);
     await shot('layout-idle');
     check(r.again.length > 0 && r.again.every((x) => x === 'Cmaj7'), `a chord written again is greyed: ${JSON.stringify(r)}`);
-    check(r.idle[0] === 'idle' && !r.idle[1] && r.idle[2] > 300 && r.idle[3] !== 'auto', `idle: setup, no stats or log, the whole chart: ${JSON.stringify(r)}`);
+    check(r.idle[0] === 'idle' && !r.idle[1] && r.idle[2] > 300, `idle: setup, no stats or log, chart capped and scrolls: ${JSON.stringify(r)}`);
     check(r.playing[0] === 'playing' && !r.playing[1] && r.playing[2] < 70 && r.playing[3] === 'auto' && r.playing[4] > 70 && r.icons,
       `playing: sidebar folded to icons, bigger chord, chart in its own frame: ${JSON.stringify(r)}`);
     check(r.done[0] === 'done' && r.done[1] && r.done[2] > 300 && r.done[3], `done: the run's stats and log stay up: ${JSON.stringify(r)}`);
@@ -697,7 +698,7 @@ try {
       const key = (k) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
       const view = () => ({ chord: $('nowChord').textContent, pos: $('stepPos').textContent,
         cur: document.querySelector('#chart .bar.cur')?.id ?? null, sug: document.querySelectorAll('#kbd .k.sug').length,
-        targets: $('targets').textContent });
+        targets: $('targets').textContent, fig: !!$('targets').querySelector('.tg-fig svg') });
       const out = {};
       $('stepNext').click(); out.first = view();
       key('ArrowRight'); out.second = view();
@@ -718,7 +719,7 @@ try {
       `stepper: › shows the first chord, its bar and the line's target: ${JSON.stringify(r.first)}`);
     check(r.second.chord === 'G7' && r.second.pos === '2 / 3' && r.second.cur === 'bar-1', `stepper: → steps on: ${JSON.stringify(r.second)}`);
     check(r.last.pos === '3 / 3' && /^Cmaj7$|^CΔ7$|^Cmaj7/.test(r.last.chord), `stepper: ← wraps round to the last chord: ${JSON.stringify(r.last)}`);
-    check(r.comp.pos === '3 / 3' && r.comp.sug >= 3 && /best|smoothest/.test(r.comp.targets), `stepper: Comping shows the suggested voicing: ${JSON.stringify(r.comp)}`);
+    check(r.comp.pos === '3 / 3' && r.comp.sug >= 3 && /best|smoothest/.test(r.comp.targets) && r.comp.fig, `stepper: Comping shows the suggested voicing: ${JSON.stringify(r.comp)}`);
     check(r.hiddenWhilePlaying && r.stepAfterStart === '' && r.arrowWhilePlaying === '' && r.shownAfterStop,
       `stepper: hidden while playing, back after Stop: ${JSON.stringify(r)}`);
     check(r.escaped.pos === '' && r.escaped.cur === null && r.escaped.sug === 0, `stepper: Escape leaves it: ${JSON.stringify(r.escaped)}`);
@@ -793,6 +794,115 @@ try {
       await sleep(200);
       await shot('loop');
       await evaluate(`document.getElementById('loopOff').click()`);
+    }
+  });
+
+  // Chords on an "and": "," in the text, a split beat in the builder, the band changing on the 2&
+  await section('halfbeat', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__toolshed, out = {};
+      $('chartText').value = '3/4 | Cmaj7 , G7 | Dm7 |'; $('chartText').dispatchEvent(new Event('input'));
+      out.labels = [...document.querySelectorAll('#chart .chords span')].map((x) => x.textContent + ':' + x.style.flexGrow).join(' ');
+      // the builder shows beat 2 split, G7 on its "and"
+      $('buildChords').click();
+      const cell = (bar, beat, half) => document.querySelector('#bldGrid .bld-cell[data-bar="' + bar + '"][data-beat="' + beat + '"]' + (half ? '[data-half]' : ':not([data-half])'));
+      out.note = $('bldNote').hidden; out.and = cell(0, 1, true)?.value; out.splits = document.querySelectorAll('#bldGrid .bld-split').length;
+      // split bar 2's beat 3 with the "," key and type A7 on its "and"
+      cell(1, 2).focus();
+      cell(1, 2).dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }));
+      const a = cell(1, 2, true); out.focused = document.activeElement === a;
+      a.value = 'A7'; a.dispatchEvent(new Event('input', { bubbles: true }));
+      out.preview = $('bldText').textContent;
+      // two chords in one beat can't be written
+      const b = cell(1, 2); b.value = 'E7'; b.dispatchEvent(new Event('input', { bubbles: true }));
+      out.clash = cell(1, 2, true).classList.contains('bad') && $('bldOk').disabled && /beat 3&/.test($('bldErr').textContent);
+      b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true }));
+      // the palette's split button shows the beat is split; clicking joins it again, and it says so
+      const sb = $('bldQuals').querySelector('[data-split]');
+      cell(1, 2, true).focus(); out.pressed = sb.getAttribute('aria-pressed') + '/' + sb.textContent;
+      sb.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      out.joined = !cell(1, 2, true) && $('bldText').textContent; out.unpressed = sb.getAttribute('aria-pressed') + '/' + sb.textContent;
+      // "," splits, and "," on the "and" joins again
+      cell(1, 2).dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }));
+      cell(1, 2, true).dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }));
+      out.keyJoined = !cell(1, 2, true);
+      cell(1, 2).dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }));
+      const a2 = cell(1, 2, true); a2.value = 'A7'; a2.dispatchEvent(new Event('input', { bubbles: true }));
+      $('bldOk').click();
+      out.text = $('chartText').value;
+      // the session: G7 from 1.5, A7 from 5.5, and the band plays them there
+      $('startBtn').click(); await sleep(30);
+      const ch = T.session.cfg.chart;
+      out.segs = ch.segments.map((x) => x.sym + '@' + x.startBeat).join(' ');
+      out.at = [1.4, 1.5, 5.4, 5.5].map((g) => ch.segAt(g).sym).join();
+      $('startBtn').click(); if ($('summary').open) $('summary').close();
+      return out;
+    })()`);
+    check(r.labels === 'Cmaj7:1.5 G7:1.5 Dm7:3', `the chart draws chords on the "and" to scale: ${r.labels}`);
+    check(r.note && r.and === 'G7' && r.splits === 1, `builder opens a half-beat chart with the beat split: ${JSON.stringify(r)}`);
+    check(r.focused && /\| 3\/4 Cmaj7 , G7 \| Dm7 \/ , A7 \|/.test(r.preview), `"," splits a beat; its "and" writes a "," hold: ${r.preview}`);
+    check(r.pressed === 'true/½ join beat' && r.unpressed === 'false/½ split beat' && r.keyJoined,
+      `the split button shows a split beat and joins it; "," on the "and" joins too: ${JSON.stringify({ pressed: r.pressed, unpressed: r.unpressed, keyJoined: r.keyJoined })}`);
+    check(r.clash && /Dm7 \|$/.test(r.joined || ''), `two chords in a beat flagged; split button joins it again: ${JSON.stringify({ clash: r.clash, joined: r.joined })}`);
+    check(r.text.includes('Dm7 / , A7') && r.segs === 'Cmaj7@0 G7@1.5 Dm7@3 A7@5.5' && r.at === 'Cmaj7,G7,Dm7,A7',
+      `the session plays chords on the "and": ${JSON.stringify({ text: r.text, segs: r.segs, at: r.at })}`);
+    if (SHOTS) {
+      await evaluate(`document.getElementById('buildChords').click(); document.querySelector('#bldGrid .bld-cell[data-half]').focus()`);
+      await sleep(200);
+      await shot('halfbeat-builder');
+      await evaluate(`document.getElementById('builder').close()`);
+    }
+  });
+
+  // Repeats and endings: played through, drawn once with their signs, edited in the builder
+  await section('form', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__toolshed, out = {};
+      $('chartText').value = '|: Cmaj7 | Am7 | [1 Dm7 | G7 :| [2 Dm7 G7 | Cmaj7 ] | Fmaj7 |'; $('chartText').dispatchEvent(new Event('input'));
+      const tiles = [...document.querySelectorAll('#chart .bar')];
+      out.err = $('chartErr').textContent; out.tiles = tiles.length;
+      out.signs = tiles.map((t) => (t.classList.contains('rep-start') ? '|:' : '') + (t.querySelector('.ending-label')?.textContent ?? '') + (t.querySelector('.rep-times')?.textContent ?? '')).join(',');
+      // the session plays it through: 9 bars
+      $('startBtn').click(); await sleep(30);
+      const ch = T.session.cfg.chart;
+      out.played = ch.bars.map((b) => b.segments.map((x) => x.sym).join(' ')).join(' | ');
+      $('startBtn').click(); if ($('summary').open) $('summary').close();
+      // the second time through lights bar 1 and counts 2/2; its marks land on bar 1
+      const cv = T.app.chartView, tiles2 = [...document.querySelectorAll('#chart .bar')];
+      cv.highlight(16);
+      out.cur = document.querySelector('#chart .bar.cur') === tiles2[0]; out.pass = tiles2[3].querySelector('.rep-times').textContent;
+      cv.mark(16, 'good'); out.mark = document.getElementById('mk-0').classList.contains('good');
+      cv.clearHighlight(); cv.clearMarks(); out.reset = tiles2[3].querySelector('.rep-times').textContent;
+      // the builder: the signs as toggles; taking the :| away leaves the endings stranded
+      $('buildChords').click();
+      const form = (i) => document.querySelector('#bldGrid .bld-bar[data-bar="' + i + '"] .bld-form');
+      out.bStart = form(0).querySelector('[data-act="start"]').getAttribute('aria-pressed');
+      out.bEnd = form(3).querySelector('[data-act="end"]').getAttribute('aria-pressed') + '/' + form(3).querySelector('.bld-times')?.value;
+      out.bEnding = [2, 3, 4, 5, 6].map((i) => form(i).querySelector('.bld-ending').value).join();
+      form(3).querySelector('[data-act="end"]').click();
+      out.stranded = $('bldOk').disabled && /Repeats:/.test($('bldErr').textContent);
+      form(3).querySelector('[data-act="end"]').click();
+      const t = form(3).querySelector('.bld-times'); t.value = '3'; t.dispatchEvent(new Event('change', { bubbles: true }));
+      out.ok = !$('bldOk').disabled; out.preview = $('bldText').textContent;
+      $('bldOk').click();
+      out.text = $('chartText').value;
+      out.played3 = T.app.chart.bars.length;
+      return out;
+    })()`);
+    check(!r.err && r.tiles === 7 && r.signs === '|:,,1.,×2,2.,,', `the chart draws each bar once, with its signs and endings: ${JSON.stringify(r)}`);
+    check(r.played === 'Cmaj7 | Am7 | Dm7 | G7 | Cmaj7 | Am7 | Dm7 G7 | Cmaj7 | Fmaj7', `played through the repeat and the endings: ${r.played}`);
+    check(r.cur && r.pass === '2/2' && r.mark && r.reset === '×2', `the second time lights bar 1, counts 2/2, marks land there: ${JSON.stringify(r)}`);
+    check(r.bStart === 'true' && r.bEnd === 'true/2' && r.bEnding === '1,1,2,2,', `builder shows the repeat and its endings: ${JSON.stringify(r)}`);
+    check(r.stranded && r.ok && /G7 :\| x3/.test(r.preview) && r.text.includes(':| x3') && r.played3 === 13,
+      `builder: a stranded ending is refused; x3 is written and played: ${JSON.stringify({ stranded: r.stranded, ok: r.ok, text: r.text, played3: r.played3 })}`);
+    if (SHOTS) {
+      await shot('form-chart');
+      await evaluate(`document.getElementById('buildChords').click()`);
+      await sleep(200);
+      await shot('form-builder');
+      await evaluate(`document.getElementById('builder').close()`);
     }
   });
 
@@ -942,6 +1052,13 @@ try {
       out.sum = $('sumTension').textContent;
       document.querySelector('#tensionWhichSeg button[data-v="all"]').click();
       out.all = labels();
+      document.querySelector('#tensionWhichSeg button[data-v="resolving"]').click();
+      document.querySelector('#tensionAltSeg button[data-v="s5"]').click();
+      document.querySelector('#tensionAtSeg button[data-v="half"]').click();
+      out.keep = labels();
+      $('tensionOver').click();
+      out.over = labels();
+      $('tensionOver').click();
       $('secTension').open = true;
       return out;
     })()`);
@@ -951,6 +1068,8 @@ try {
       'tension list: one row per dominant, and why one was left alone: ' + JSON.stringify(r.rows));
     check(r.picked.join() === 'Em7,B13,B7♯9,Em7,F7,Dm7,G13,G7♭9♭13,Cmaj7' && r.sum === 'on · ♭9♭13 · last beat', 'altered colour and split point: ' + r.picked + ' / ' + r.sum);
     check(r.all.includes('F13') && r.all.includes('F7♭9♭13'), 'Every V splits dominants that don\'t resolve: ' + r.all);
+    check(r.keep.includes('B7♯9') && r.over.join() === 'Em7,B13,B9♯5,Em7,F7,Dm7,G13,G9♯5,Cmaj7',
+      'Override written: a written ♯9 becomes the picked colour: ' + r.keep + ' -> ' + r.over);
     await shot('tension-card');
   });
 
@@ -1136,7 +1255,7 @@ try {
       // the mix panel: a slider per device; moving one sets its strength and fills its chip
       $('soloMixBtn').click();
       const sliders = [...document.querySelectorAll('#soloMixRows input')];
-      out.panel = !$('soloMixPanel').hidden && sliders.length === 12;
+      out.panel = !$('soloMixPanel').hidden && sliders.length === 14;
       sliders[0].value = '90'; sliders[0].dispatchEvent(new Event('input', { bubbles: true }));
       out.slider = S.soloMix.enclosure === 0.9 && chips()[0].style.getPropertyValue('--s') === '90%' && sliders[0].nextElementSibling.textContent === '90';
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -1151,14 +1270,14 @@ try {
       // a style sets the vocabulary to its own
       set('soloStyle', 'coltrane');
       out.style = S.soloStyle === 'coltrane' && S.soloMix.digital === 0.95 && S.soloMix.enclosure === 0
-        && chips().filter((b) => b.getAttribute('aria-pressed') === 'true').length === 6 && $('soloStyleHelp').textContent.includes('Coltrane');
+        && chips().filter((b) => b.getAttribute('aria-pressed') === 'true').length === 7 && $('soloStyleHelp').textContent.includes('Coltrane');
       set('soloStyle', 'mix');
       out.mixBack = Object.values(S.soloMix).every((v) => v > 0);
       out.drillSum = $('sumDrill')?.textContent ?? '';
       return out;
     })()`);
     check(ui.hiddenOff && ui.shown && ui.listed, `solo drill listed under Lines, its box shown only for it: ${JSON.stringify(ui)}`);
-    check(ui.chips === 12 && ui.allOn && ui.offOne && ui.backOn && ui.newSolo && ui.fits, `vocabulary toggles and the dice: ${JSON.stringify(ui)}`);
+    check(ui.chips === 14 && ui.allOn && ui.offOne && ui.backOn && ui.newSolo && ui.fits, `vocabulary toggles and the dice: ${JSON.stringify(ui)}`);
     check(ui.panel && ui.slider && ui.closes, `vocabulary mix sliders: ${JSON.stringify(ui)}`);
     check(ui.style && ui.mixBack, `a style sets its vocabulary: ${JSON.stringify(ui)}`);
     await evaluate(`document.getElementById('soloMixBtn').click()`);
@@ -1300,7 +1419,7 @@ try {
       out.stored = JSON.parse(localStorage.getItem('toolshed-routine')).days[6].blocks.length === before + 1;
       document.querySelector('#lessonsBody [data-act=del][data-id="' + b.id + '"]').click();
       document.querySelector('#lessonsBody [data-act=edit]').click();
-      // course: practise a comping lesson
+      // course: Practice a comping lesson
       $('lessons').querySelector('[data-view=course]').click();
       out.lessons = document.querySelectorAll('#lessonsBody .lesson').length;
       document.querySelector('#lessonsBody [data-act=golesson][data-id=l4-rhythm]').click();
@@ -1343,6 +1462,26 @@ try {
     check(r.lines === 'lines,guide-half,251-long,C,60,true', `lines lesson sets up: ${r.lines}`);
     check(r.summary && /Lesson: Guide tones, slowly · 0%/.test(r.result) && r.tries === 1, `a graded run counts for the lesson: ${r.result} (${r.tries})`);
     check(r.next === 'Guide tones at 80' && r.barGone, `marking passed moves Next on; ✕ ends the timer: ${JSON.stringify(r)}`);
+
+    // the course view: levels in the rail, Up next and Review picks, a level jump
+    const c = await evaluate(`(async () => {
+      const P = window.__toolshed.app.lessons, out = {};
+      P.progress = { 'l1-guide-slow': { best: 86, tries: 3, passed: true, last: '2026-01-01' }, 'l1-guide-80': { best: 71, tries: 2, passed: false, last: '2026-01-02' } };
+      P.open('course');
+      const q = (s) => document.querySelectorAll('#lessonsBody ' + s);
+      out.levels = q('.cr-level').length;
+      out.current = q('.cr-level.current .cr-name')[0]?.firstChild.textContent.trim();
+      out.next = q('.cr-pick.next .cr-pick-title')[0]?.textContent;
+      out.review = q('.cr-pick.review .cr-pick-title')[0]?.textContent;
+      out.chips = q('.lesson.next .ls-chip').length;
+      q('[data-act=level][data-level="4"]')[0].click();
+      return out;
+    })()`);
+    await new Promise((res) => setTimeout(res, 400));
+    await shot('lessons-course');
+    await evaluate(`document.getElementById('lessons').close(); window.__toolshed.app.lessons.progress = {}; localStorage.removeItem('toolshed-lessons')`);
+    check(c.levels === 5 && c.current === 'First steps' && c.next === 'Guide tones at 80' && c.review === 'Guide tones, slowly' && c.chips >= 4,
+      `course view: level rail, Up next and Review: ${JSON.stringify(c)}`);
   });
 
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join('; ') : ''}`);

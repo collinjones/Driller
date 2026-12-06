@@ -3,7 +3,7 @@
 import { type Chord } from './chords';
 import { mod } from './notes';
 import {
-  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, QUARTAL_3, rootlessShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
+  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, QUARTAL_3, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
   closeShapes, plainDominant, resolvesTo, type Shape,
 } from './voicingShapes';
 
@@ -160,8 +160,11 @@ function withWritten(all: Shape[], c: Chord): Shape[] {
   const best = Math.max(0, ...all.map(score));
   if (!best) return all;
   const kept = all.filter((sh) => score(sh) === best);
-  // the textbook choice among what's left is primary, even if the style's first choice was dropped
-  return kept.some((sh) => sh.primary) ? kept : kept.map((sh) => ({ ...sh, primary: true, odd: undefined }));
+  // the textbook choice among what's left is primary, even if the style's first choice was dropped: the cheapest of
+  // what's left, the others keeping their cost
+  if (kept.some((sh) => sh.primary)) return kept;
+  const least = Math.min(...kept.map((sh) => sh.odd ?? 1));
+  return kept.map((sh) => ((sh.odd ?? 1) === least ? { ...sh, primary: true, odd: undefined } : sh));
 }
 
 /** A drill defined by its shapes: required = the rels every shape has, colours = the rest. */
@@ -373,6 +376,19 @@ const DRILL_LIST: VoicingDrill[] = [
     shapeWord: 'a spread (R·7 or R·3 below, three notes above)',
     leeway: 3,
     taste: { centre: 60, top: 0.7 },
+  }),
+  shapeDrill({
+    id: 'wide-shell-4ths',
+    name: 'Shell + 4ths · two hands',
+    level: 'fundamentals',
+    description: 'Two hands, five notes, no root, close together. Left hand: the 3rd and 7th (or 7th and 3rd). Right hand: three notes just above. Minor: 5 R 11 (Dm11: F C | A D G). Dominant: 9 5 R (G9: B F | A D G). Major: 3 and 6 below, 9 5 7 on top (Cmaj7: E A | D G B). Altered dominants: ♯9 ♭13 ♭9 (G7alt: B F | B♭ E♭ A♭). Half-diminished: ♭5 R 11.',
+    reach: 'wide',
+    size: 5,
+    shapes: shellFourthsShapes,
+    maxSpan: 30,
+    shapeWord: 'a shell + 4ths (3·7 or 7·3 below, three notes close above)',
+    leeway: 3,
+    taste: { centre: 62, top: 0.7 },
   }),
   shapeDrill({
     id: 'wide-six',

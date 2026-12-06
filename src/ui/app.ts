@@ -9,7 +9,7 @@ import { getSoloDrill, isSoloDrill, SOLO_DRILLS } from '../core/solo';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
 import { chartScales, pickScale, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
-import { describe, spellIn } from '../core/chords';
+import { describe, spellIn, type Chord } from '../core/chords';
 import { midiName, mod } from '../core/notes';
 import { suggestedVoicings } from '../core/autoComp';
 import { chartChanges, type VoicingEvent, type VoicingSummary } from '../core/voicingGrader';
@@ -31,7 +31,7 @@ import { MidiOut, midiPiano } from '../engine/midiOut';
 import { PracticeSession, type SessionEvent } from '../engine/session';
 import { ChartBuilder } from './chartBuilder';
 import { ChartView } from './chartView';
-import { changeDetail, changeTip, chartLegend, defaultSelection, liveVoicingFigure, movementChart, tooltipText } from './report';
+import { changeDetail, changeTip, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText } from './report';
 import { noteLbl, pretty } from './format';
 import { handHandles, handZones } from './handsZones';
 import { KeyboardView } from './keyboardView';
@@ -96,6 +96,7 @@ export class App {
   /** Where the player's notes and Auto-play's voicings go when an output is picked. */
   readonly midiOut = new MidiOut();
   private lastBeat: number | null = null;
+  private lastSeg = -1;
   private chorus = 0;
   /** The chord stepper (band stopped): which stop is shown (null = not stepping), and the notes sounding for it. */
   private step: number | null = null;
@@ -189,7 +190,7 @@ export class App {
     if (!showSummary || s.cfg.autoPlay) return; // auto-play is a demo: nothing of yours to sum up
     const g = s.grading;
     $('sumReport').innerHTML = '';
-    // the lesson being practised: right drill, played to the end, scored as the summary's headline figure
+    // the lesson being Practiced: right drill, played to the end, scored as the summary's headline figure
     const lesson = this.lessons.activeLesson;
     if (lesson && this.isLessonSetup(lesson)) {
       const [right, of] = g.mode === 'together' ? [g.run.stats.correct + g.voicing.stats.correct, g.run.stats.played + g.run.stats.missed + g.voicing.stats.played + g.voicing.stats.missed]
@@ -272,12 +273,13 @@ export class App {
       const b = Math.floor(pos);
       if (b >= s.endBeat) {
         if (s.finished) { this.stop(true); return; }
-      } else if (b !== this.lastBeat) {
+      } else if (b !== this.lastBeat || this.chart.segAt(pos).index !== this.lastSeg) {
         this.lastBeat = b;
         const chorus = Math.floor(b / this.chart.totalBeats);
         if (chorus !== this.chorus) { this.chorus = chorus; this.chartView.clearMarks(); }
-        const seg = this.chart.segAt(b);
-        const nextBeat = b - mod(b, this.chart.totalBeats) + seg.startBeat + seg.beats;
+        const seg = this.chart.segAt(pos);
+        this.lastSeg = seg.index;
+        const nextBeat = pos - mod(pos, this.chart.totalBeats) + seg.startBeat + seg.beats;
         this.showChord(seg, nextBeat < s.endBeat ? this.chart.segAt(nextBeat) : null);
         const { bar, beatInBar } = this.chart.barAt(b);
         this.showBeatDots(bar.beats, beatInBar);
@@ -365,8 +367,16 @@ export class App {
       unsupported: 'Web MIDI not supported here, use Chrome or Edge',
       blocked: 'MIDI blocked: allow it in site settings',
     }[s.state];
-    pill.textContent = text;
-    pill.className = 'pill ' + (s.state === 'ok' ? 'ok' : s.state === 'none' ? '' : 'err');
+    const short = {
+      ok: s.devices.length === 1 ? s.devices[0].name : `${s.devices.length} MIDI inputs`,
+      none: 'No MIDI',
+      unsupported: 'No Web MIDI',
+      blocked: 'MIDI blocked',
+    }[s.state];
+    pill.innerHTML = '<span class="dot"></span><span class="midi-name"></span>';
+    pill.querySelector('.midi-name')!.textContent = short;
+    pill.title = text + ' — click for MIDI settings';
+    pill.className = 'pill midi-pill ' + (s.state === 'ok' ? 'ok' : s.state === 'none' ? '' : 'err');
     const sel = $<HTMLSelectElement>('midiInput');
     const prev = sel.value;
     sel.innerHTML = '<option value="all">All MIDI inputs</option>' + s.devices.map((d) => `<option value="${d.id}">${d.name}</option>`).join('');
@@ -673,17 +683,17 @@ export class App {
       const drill = getVoicingDrill(voicingId), range = this.compRange();
       const v = this.suggestions(chart, drill, range)[st.change] ?? [];
       const next = stops[(i + 1) % stops.length].seg.chord;
-      let html = `${pretty(chord.sym)}: ${voicingRecipe(chord, drill, range, next).replace(/<\/?b>/g, '')}`
-        + (v.length ? ` · ${together ? 'LH' : s.suggest === 'plan' ? 'best' : 'smoothest'}: <b>${spelled(v)}</b>` : '');
+      const how = together ? 'LH' : s.suggest === 'plan' ? 'best' : 'smoothest';
+      let rh = '';
       if (show) this.keyboard.showHints({ targets: [], notes: v, label, range: hintWindow(v, range), hand: together ? 'L:' : '' });
       if (together) {
         const sc = this.scaleChoices(chart)[st.seg.index];
         if (sc) {
           if (show) this.keyboard.addHints({ targets: sc.pcs, notes: [], label, range: { lo: s.runSplit, hi: s.runTop }, hand: 'R:' });
-          html += ` · RH: <b>${scaleTitle(chord, sc)}</b> (${scaleSpelling(chord, sc)})`;
+          rh = ` · RH: <b>${scaleTitle(chord, sc)}</b> (${scaleSpelling(chord, sc)})`;
         }
       }
-      if (show) $('targets').innerHTML = html;
+      if (show) $('targets').innerHTML = this.voicingCard(`${pretty(chord.sym)}${rh}`, chord, drill, range, next, v, how);
       return v;
     }
     // Lines (and the invented solo, which lands on guide tones): the drill's line, nearest target to nearest target
@@ -736,7 +746,10 @@ export class App {
     $('nextChord').innerHTML = next && next !== seg ? `next: <b>${pretty(next.sym)}</b>` : '&nbsp;';
     // 13 → alt: what this half of the split dominant asks for
     const cue = tensionCue(seg.sym, seg.added, next?.sym);
-    $('splitCue').textContent = cue ? pretty(cue).replace('->', '→') : '';
+    // the first sentence shows; the rest ("Keep the shape; then …") is a hover
+    const full = cue ? pretty(cue).replace('->', '→') : '';
+    $('splitCue').textContent = full.split(/(?<=\.)\s/)[0];
+    if (full.includes('. ')) $('splitCue').dataset.tip = full; else delete $('splitCue').dataset.tip;
     $('splitCue').hidden = !cue;
   }
 
@@ -750,6 +763,20 @@ export class App {
       d.classList.toggle('on', i === current);
       d.classList.toggle('slot', step > 0 && i % step === 0);
     });
+  }
+
+  /**
+   * The Chord card's line for a suggested voicing: the lead (chord, how it was chosen), a picture of the keys with
+   * their note names, and a "?" whose hover holds the recipe (the shapes, what else fits).
+   */
+  private voicingCard(lead: string, chord: Chord, drill: VoicingDrill, range: Range, next: Chord | undefined, best: number[], how: string): string {
+    const recipe = voicingRecipe(chord, drill, range, next).replace(/<\/?b>/g, '');
+    const more = ` <span class="more" data-tip="${recipe.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}">?</span>`;
+    if (!best.length) return `${lead}: ${recipe.split(/(?<=\.)\s/)[0]}${more}`;
+    const names = best.map((m) => noteLbl(spellIn(m, chord)));
+    const labels: Record<number, string> = {};
+    best.forEach((m, i) => { labels[m] = names[i].replace(/\d+$/, ''); });
+    return `${lead} · ${how}:${more}<div class="tg-fig" data-best="${names.join(' ')}">${miniKeyboard(best, [], keyboardSpan([best]), 'best', { labels })}</div>`;
   }
 
   private updateHints(): void {
@@ -773,8 +800,9 @@ export class App {
     if (g.mode === 'voicing') {
       const h = g.grader.hintFor(this.session.hintTime(), this.settings.suggest);
       this.keyboard.showHints({ targets: h.targets, notes: h.best, label: (m) => keyLabel(describe(m, h.chord).label), range: hintWindow(h.best, this.session.cfg.voicingRange), ahead: h.ahead });
-      const best = h.best.length ? ` · ${!h.fromPrev ? 'start with' : this.settings.suggest === 'plan' ? 'best' : 'smoothest'}: <b>${h.best.map((m) => noteLbl(spellIn(m, h.chord))).join(' ')}</b>` : '';
-      $('targets').innerHTML = `${h.ahead ? 'Next' : 'Targets for'} ${pretty(h.chord.sym)}: ${voicingRecipe(h.chord, g.grader.drill, this.session.cfg.voicingRange, h.next).replace(/<\/?b>/g, '')}${best}`;
+      // The card says only what to play: a picture of the keys; the recipe waits behind a "?" hover.
+      const how = !h.fromPrev ? 'start with' : this.settings.suggest === 'plan' ? 'best' : 'smoothest';
+      $('targets').innerHTML = this.voicingCard(`${h.ahead ? 'Next' : 'Play'} ${pretty(h.chord.sym)}`, h.chord, g.grader.drill, this.session.cfg.voicingRange, h.next, h.best, how);
       return;
     }
     if (g.mode === 'solo') {
@@ -837,7 +865,7 @@ export class App {
     if (s.mode !== 'comping') return c;
     const tension = s.tension && tensionMatters(getVoicingDrill(s.exercise));
     if (!tension && s.approach === 'off') return c;
-    return reharm(c, { tension, alt: s.tensionAlt, at: s.tensionAt, which: s.tensionWhich, approach: s.approach, loop: chorusCount(s) > 1 });
+    return reharm(c, { tension, alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, approach: s.approach, loop: chorusCount(s) > 1 });
   }
 
   // ---------------------------------------------------------------- looping a section
@@ -876,9 +904,14 @@ export class App {
   private showLoop(): void {
     const full = this.full;
     const lp = this.activeLoop();
+    // with repeats, a bar is named as on the page, and which time through: "3 (2/2)"
+    const num = (i: number) => {
+      const p = full?.form?.played[i];
+      return p ? `${p.written + 1}${p.of > 1 ? ` (${p.pass}/${p.of})` : ''}` : String(i + 1);
+    };
     const label = (i: number) => {
       const b = full!.bars[i];
-      return `${i + 1} · ${pretty(b.segments.map((x) => x.sym).filter((x, k, a) => a.indexOf(x) === k).join(' '))}`;
+      return `${num(i)} · ${pretty(b.segments.map((x) => x.sym).filter((x, k, a) => a.indexOf(x) === k).join(' '))}`;
     };
     const from = $<HTMLSelectElement>('loopFrom'), to = $<HTMLSelectElement>('loopTo');
     const n = full?.bars.length ?? 0;
@@ -889,7 +922,8 @@ export class App {
     if (lp) to.value = String(lp[1]);
     $('loopToWrap').hidden = !lp;
     $('loopTag').hidden = !lp;
-    $('loopTagText').textContent = lp ? `· looping bar${lp[1] > lp[0] ? `s ${lp[0] + 1}–${lp[1] + 1}` : ` ${lp[0] + 1}`} of ${n}` : '';
+    const pageN = full?.form?.written.length ?? n;
+    $('loopTagText').textContent = lp ? `· looping bar${lp[1] > lp[0] ? `s ${num(lp[0])}–${num(lp[1])}` : ` ${num(lp[0])}`} of ${pageN}` : '';
     this.showLoopHint();
   }
 
@@ -916,6 +950,7 @@ export class App {
     const locked = $<HTMLInputElement>('approach').disabled;
     $<HTMLInputElement>('tension').disabled = !matters || locked;
     for (const id of ['tensionAlt', 'tensionAt', 'tensionWhich']) $<HTMLSelectElement>(id).disabled = !matters || !s.tension || locked;
+    $<HTMLInputElement>('tensionOver').disabled = !matters || !s.tension || locked;
     $('tensionRow').classList.toggle('off', !matters);
     this.showSegs();
     this.showTensionList(matters);
@@ -926,25 +961,27 @@ export class App {
     const s = this.settings, el = $('tensionList');
     if (s.mode !== 'comping') { el.innerHTML = ''; return; }
     if (!matters) { el.innerHTML = '<p class="tl-note">This drill has no colours: guide tones and shells sound the same natural or altered.</p>'; return; }
-    const notes = this.written ? tensionReport(this.written, { alt: s.tensionAlt, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }) : [];
+    const notes = this.written ? tensionReport(this.written, { alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }) : [];
     if (!notes.length) { el.innerHTML = '<p class="tl-note">No dominant chords in this chart.</p>'; return; }
     const p = (sym: string) => pretty(sym);
-    const why = (n: TensionNote): string => {
+    const why = (n: TensionNote): [string, string] => {
       switch (n.why) {
-        case 'split': return `${p(n.halves![0])} <i>${n.lengths![0]}</i> → ${p(n.halves![1])} <i>${n.lengths![1]}</i>`;
-        case 'noResolve': return `goes to ${p(n.next!)}, doesn't resolve${s.tensionWhich === 'resolving' ? ' (Every V splits it)' : ''}`;
-        case 'end': return 'last chord: resolves only when the chart repeats (2+ choruses)';
-        case 'short': return 'one beat: no room to split';
-        case 'slash': return 'slash chord: left as written';
-        case 'sus': return 'sus: no 3rd, left as written';
-        case 'written': return 'natural colours written: played as written';
+        case 'split': return [`${p(n.halves![0])} → ${p(n.halves![1])}`, `${p(n.halves![0])} for ${n.lengths![0]}, then ${p(n.halves![1])} for ${n.lengths![1]}`];
+        case 'noResolve': return [`doesn't resolve`, `Goes to ${p(n.next!)}, doesn't resolve${s.tensionWhich === 'resolving' ? ' (Every V splits it)' : ''}`];
+        case 'end': return ['last chord', 'Resolves only when the chart repeats (2+ choruses)'];
+        case 'short': return ['1 beat', 'One beat: no room to split'];
+        case 'slash': return ['slash chord', 'Slash chord: left as written'];
+        case 'sus': return ['sus', 'Sus: no 3rd, left as written'];
+        case 'written': return ['as written', 'Natural colours written: played as written (Override changes it)'];
       }
     };
     const split = notes.filter((n) => n.why === 'split').length;
-    const head = `<p class="tl-head">${split} of ${notes.length} dominant${notes.length === 1 ? '' : 's'} ${s.tension ? 'split' : 'would split'}</p>`;
+    const head = `<p class="tl-head">${split}/${notes.length} dominants ${s.tension ? 'split' : 'would split'}</p>`;
     el.classList.toggle('off', !s.tension);
-    el.innerHTML = head + '<ul>' + notes.map((n) =>
-      `<li class="${n.why === 'split' ? 'tl-split' : 'tl-skip'}"><span class="tl-bar">${n.bar + 1 + this.loopOffset().bar}</span><b>${p(n.sym)}</b><span class="tl-why">${why(n)}</span></li>`).join('') + '</ul>';
+    el.innerHTML = head + '<ul>' + notes.map((n) => {
+      const [text, tip] = why(n);
+      return `<li class="${n.why === 'split' ? 'tl-split' : 'tl-skip'}" data-tip="${tip}"><span class="tl-bar">${n.bar + 1 + this.loopOffset().bar}</span><b>${p(n.sym)}</b><span class="tl-why">${text}</span></li>`;
+    }).join('') + '</ul>';
   }
 
   private loadPresetIntoText(): void {
@@ -1212,7 +1249,7 @@ export class App {
   private closeScalePick(): void { $('scalePick').hidden = true; }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'loopFrom', 'loopTo', 'loopOff', 'buildChords']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'loopFrom', 'loopTo', 'loopOff', 'buildChords']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
@@ -1316,7 +1353,7 @@ export class App {
     // Auto-play: one box for each tab's own switch
     const autoBox = $<HTMLInputElement>('autoPlay');
     autoBox.addEventListener('change', () => { setAutoOn(s, autoBox.checked); saveSettings(s); this.onSettingChanged('autoPlay'); });
-    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'midiOutMine', 'midiOutAuto'] as const) {
+    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto'] as const) {
       const el = $<HTMLInputElement>(id);
       el.checked = s[id];
       el.addEventListener('change', () => { s[id] = el.checked; saveSettings(s); this.onSettingChanged(id); });
@@ -2065,7 +2102,7 @@ export class App {
       this.showBeatDots(4, -1);
       this.renderStats();
     }
-    if (['tension', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'choruses'].includes(id)) this.refreshChart();
+    if (['tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'choruses'].includes(id)) this.refreshChart();
     if (id === 'togetherLh') { this.fillDrills(); this.showDrill(); }
     if (id === 'soloStyle') this.settings.soloMix = { ...getSoloStyle(this.settings.soloStyle).mix }; // the player's vocabulary
     if (id === 'soloStyle') saveSettings(this.settings);

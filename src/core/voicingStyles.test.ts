@@ -4,10 +4,10 @@ import { parseChord } from './chords';
 import { ConstantTempoMap } from './tempoMap';
 import { createVoicingGrader, type VoicingEvent } from './voicingGrader';
 import {
-  candidateVoicings, checkVoicing, drillRange, hintWindow, getVoicingDrill, lookahead, LH_RANGE, LH_RANGE_PRESETS, plannedVoicing, roughness,
+  candidateVoicings, checkVoicing, drillRange, hintWindow, getVoicingDrill, lookahead, LH_RANGE, LH_RANGE_PRESETS, movement, plannedVoicing, roughness,
   shapesInReach, smoothest, soundCost, startingVoicing, VOICING_DRILLS, voicingSize, WIDE_RANGE,
 } from './voicings';
-import { bossaShapes, chordScale, colourFit, drop2Shapes, stackShapes, QUARTAL_3, sixShapes, SO_WHAT, spreadShapes, upperShapes } from './voicingShapes';
+import { bossaShapes, chordScale, colourFit, drop2Shapes, stackShapes, QUARTAL_3, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, upperShapes } from './voicingShapes';
 
 const ch = parseChord;
 const drill = getVoicingDrill;
@@ -107,6 +107,48 @@ suite('spreads: five and six notes', () => {
     expect(checkVoicing([48, 59, 64, 69, 74], ch('Cmaj7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: 'R·7 spread' });
     expect(checkVoicing([59, 64, 69, 74, 79], ch('Cmaj7'), d, WIDE_RANGE)).toMatchObject({ ok: false }); // no root
     for (const sym of SYMS) expect(voicingSize(d, ch(sym)), sym).toBe(5);
+  });
+  it('shell + 4ths: guide tones below (3·7 or 7·3), a 4ths triad above, no root', () => {
+    const top = (sym: string) => shellFourthsShapes(ch(sym)).filter((s) => s.primary).map((s) => s.rels.join());
+    expect(top('Dm7')).toEqual(['3,10,7,0,5', '10,3,7,0,5']); // F C | A D G, C F | A D G
+    expect(top('G7')).toEqual(expect.arrayContaining(['4,10,2,7,0', '10,4,2,7,0'])); // B F | A D G
+    expect(top('Cmaj7')).toEqual(['4,9,2,7,11']); // E A | D G B: the 6th below, the 7th on top
+    expect(top('G7alt')).toContain('4,10,3,8,1'); // B F | Bb Eb Ab
+    expect(top('Dm7b5')).toContain('3,10,6,0,5'); // F C | Ab D G
+    expect(drill('wide-shell-4ths').shapes!(ch('Cmaj7#11')).map((s) => s.rels.join())).toEqual(['4,9,2,6,11']); // E A | D F# B
+    expect(top('G7#9b13')).toContain('4,10,3,8,1'); // a written alteration reads as altered
+    expect(drill('wide-shell-4ths').shapes!(ch('G7b9')).every((s) => s.rels.includes(1))).toBe(true); // the written ♭9 is played
+    const d = drill('wide-shell-4ths');
+    const g13 = d.shapes!(ch('G13'));
+    expect(g13.every((s) => s.rels.includes(9))).toBe(true); // the written 13 is played
+    expect(g13.filter((s) => s.primary).map((s) => s.rels.join())).toEqual(['10,4,9,2,7']); // F B | E A D: B F | E A D leaves a 7th between the hands
+    expect(d.shapes!(ch('G9#5')).every((s) => s.rels.includes(2) && !s.rels.includes(1))).toBe(true); // its 9 is natural
+    expect(d.level).toBe('fundamentals');
+    expect(checkVoicing([53, 60, 69, 74, 79], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '3·7 + 4ths' });
+    expect(checkVoicing([53, 59, 69, 74, 79], ch('G7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '7·3 + 4ths' });
+    expect(checkVoicing([52, 57, 62, 67, 71], ch('Cmaj7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '3·6 + 9 5 7' });
+    expect(checkVoicing([53, 60, 81, 86, 91], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: false }); // the right hand an octave too high
+    expect(checkVoicing([50, 53, 60, 69, 74], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: false }); // a root isn't a shell + 4ths
+    // fundamentals: a plain dominant stays unaltered
+    expect(d.colors(ch('G7'), ch('Cmaj7')).some((r) => [1, 3, 6, 8].includes(r))).toBe(false);
+  });
+  it('shell + 4ths: the textbook ii–V–I, and 13 → alt a small move in every altered colour', () => {
+    const d = drill('wide-shell-4ths');
+    const plan = (syms: string[]) => {
+      const cs = syms.map(ch);
+      let prev: number[] | null = null;
+      return cs.map((_, i) => (prev = plannedVoicing(prev, cs.slice(i), d, WIDE_RANGE)!));
+    };
+    const [ii, v, i] = plan(['Dm7', 'G7', 'Cmaj7', 'Cmaj7']);
+    expect(rels(ii, 2).slice(2)).toEqual([7, 0, 5]); // A D G
+    expect(rels(v, 7).slice(2)).toEqual([2, 7, 0]); // A D G held
+    expect(rels(i, 0)).toEqual([4, 9, 2, 7, 11]); // E A | D G B
+    for (const alt of ['7alt', '7b9b13', '7#9b13', '13b9', '9#5']) {
+      for (const [ii2, v2, i2] of [['F#m7', 'B', 'Em7'], ['Dm7', 'G', 'Cmaj7']]) {
+        const vs = plan([ii2, v2 + '13', v2 + alt, i2]);
+        expect(movement(vs[1], vs[2])!.moved, `${v2}13 → ${v2}${alt}`).toBeLessThanOrEqual(6);
+      }
+    }
   });
   it('six notes: Kenny Barron on minor chords, root and 5th (and 7th) below elsewhere', () => {
     expect(sixShapes(ch('Dm7'))).toContainEqual({ name: 'stacked 5ths', rels: [0, 7, 2, 3, 10, 5], primary: true });

@@ -1,7 +1,7 @@
 // Jazz vocabulary for invented solos: the devices a line is built from, as moves relative to the chord.
 // Approach cells lead into a target note (enclosures, chromatic approaches); flow figures fill the time between
-// targets (scale, bebop scale, arpeggio, 1-2-3-5 groups, the dominant's ♭9 arpeggio, blues and pentatonic scales).
-// Rhythm devices (triplets, grace notes, space) reshape the line once it's made (core/solo). Nothing here is in a key:
+// targets (scale, bebop scale, arpeggio, 1-2-3-5 groups, the dominant's ♭9 arpeggio, blues and pentatonic scales, 4ths).
+// Rhythm devices (triplets, grace notes, space) and octave displacement reshape the line once it's made (core/solo). Nothing here is in a key:
 // every figure is worked out from the chord, its scale and the target, so it fits any chart.
 import type { Chord } from './chords';
 import { mod } from './notes';
@@ -9,7 +9,7 @@ import { scaleOffset, scaleStep, type Dir } from './runs';
 
 /** A device the player can turn on or off. The scale is the glue between them and is always on. */
 export type Device =
-  | 'enclosure' | 'chromatic' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic'
+  | 'enclosure' | 'chromatic' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths' | 'displace'
   | 'triplets' | 'grace' | 'space' | 'syncopation';
 
 /** Notes: which pitches a line takes. Rhythm: how it's placed in time. */
@@ -24,6 +24,8 @@ export const DEVICES: DeviceInfo[] = [
   { id: 'dominant', name: 'Dominant ♭9', kind: 'notes', tip: 'On a dominant: 3 5 ♭7 ♭9, a diminished 7th chord from the 3rd. The ♭9 falls a half step onto the next chord.' },
   { id: 'blues', name: 'Blues', kind: 'notes', tip: 'The blues scale over the chord: the ♭3 rubbing against the 3 on major and dominant chords (1 2 ♭3 3 5 6), the ♭5 on minor ones (1 ♭3 4 ♭5 5 ♭7).' },
   { id: 'pentatonic', name: 'Pentatonic', kind: 'notes', tip: 'Five-note scales, open and modern: major pentatonic on major and dominant chords (1 2 3 5 6), minor pentatonic on minor ones (1 ♭3 4 5 ♭7).' },
+  { id: 'fourths', name: '4ths', kind: 'notes', tip: 'Stacked 4ths from the chord\'s scale, three at a time, then back the other way a step on: D G C, B F C over Dm7. Open and modern, as McCoy Tyner and Woody Shaw played them; perfect 4ths where the scale has them.' },
+  { id: 'displace', name: 'Octave leaps', kind: 'notes', tip: 'Octave displacement: a note or two of a stepwise line moved up or down an octave, so the line leaps a 7th or 9th and carries on by step. Only chord tones and the 9th leap, never a target or an approach, so the line still lands where it was going.' },
   { id: 'triplets', name: 'Triplets', kind: 'rhythm', tip: 'A beat of eighth-note triplets in the line: a turn around a note, or a passing note filling the gap, as Bird and Bud did.' },
   { id: 'grace', name: 'Grace notes', kind: 'rhythm', tip: 'A quick half step crushed into a note just before it: the blues ♭3 into the 3. Play it or leave it: it isn\'t graded as a note of its own.' },
   { id: 'space', name: 'Space', kind: 'rhythm', tip: 'Not every note an eighth: quarter notes, a phrase ending early on the "and" (anticipating the next chord), a breath in the middle of a line.' },
@@ -54,7 +56,7 @@ export type Figure =
   | 'target'
   | 'enc-above-below' | 'enc-chromatic' | 'enc-below-above' | 'enc-three'
   | 'chr-below' | 'chr-above' | 'dbl-chr-below' | 'dbl-chr-above'
-  | 'pickup' | 'scale' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'triplet';
+  | 'pickup' | 'scale' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths' | 'triplet';
 
 export const FIGURE_NAMES: Record<Figure, string> = {
   target: 'target',
@@ -74,6 +76,7 @@ export const FIGURE_NAMES: Record<Figure, string> = {
   dominant: 'dominant ♭9 arpeggio',
   blues: 'blues scale',
   pentatonic: 'pentatonic',
+  fourths: '4ths',
   triplet: 'triplet turn',
 };
 
@@ -82,7 +85,7 @@ export const FIGURE_DEVICE: Record<Figure, Device | null> = {
   target: null, pickup: null, scale: null,
   'enc-above-below': 'enclosure', 'enc-chromatic': 'enclosure', 'enc-below-above': 'enclosure', 'enc-three': 'enclosure',
   'chr-below': 'chromatic', 'chr-above': 'chromatic', 'dbl-chr-below': 'chromatic', 'dbl-chr-above': 'chromatic',
-  bebop: 'bebop', arpeggio: 'arpeggio', digital: 'digital', dominant: 'dominant', blues: 'blues', pentatonic: 'pentatonic',
+  bebop: 'bebop', arpeggio: 'arpeggio', digital: 'digital', dominant: 'dominant', blues: 'blues', pentatonic: 'pentatonic', fourths: 'fourths',
   triplet: 'triplets',
 };
 
@@ -118,7 +121,7 @@ export function approachesInto(target: number, pcs: readonly number[], devices: 
 
 // ------------------------------------------------------------------ flow figures
 
-export type Flow = 'scale' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic';
+export type Flow = 'scale' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths';
 
 export interface FlowContext {
   chord: Chord;
@@ -167,12 +170,20 @@ export function flowsFor(c: Chord, devices: readonly Device[]): Flow[] {
   // the blues over what it suits: dominants, minor 7ths, 6 chords (not a major 7th's natural 7th, or a diminished chord)
   if (devices.includes('blues') && (c.dominant || c.type === 'm7' || c.type === 'm6' || c.type === '6')) out.push('blues');
   if (devices.includes('pentatonic') && c.type !== 'dim7' && c.type !== 'aug' && c.type !== '7#5') out.push('pentatonic');
+  if (devices.includes('fourths') && c.type !== 'dim7' && c.type !== 'aug') out.push('fourths');
   return out;
+}
+
+/** A 4th from `n` in the scale, `dir` up or down: a perfect 4th where the scale has one, else the scale's (a tritone). */
+export function fourthFrom(n: number, dir: Dir, pcs: readonly number[]): number {
+  const p = n + 5 * dir;
+  return pcs.includes(mod(p, 12)) ? p : scaleOffset(n, 3 * dir, pcs);
 }
 
 /**
  * `k` notes of a flow figure after `from`, setting off `dir` and turning back after `turn` notes (turn >= k: no turn).
- * Steps through the figure's pitch set; 1-2-3-5 goes in groups of four on successive chord tones.
+ * Steps through the figure's pitch set; 1-2-3-5 goes in groups of four on successive chord tones; 4ths go in stacks
+ * of three, each the other way from the last, starting a scale step back from where it ended.
  */
 export function flowNotes(flow: Flow, from: number, k: number, dir: Dir, turn: number, x: FlowContext): number[] {
   const out: number[] = [];
@@ -185,6 +196,19 @@ export function flowNotes(flow: Flow, from: number, k: number, dir: Dir, turn: n
       const group = d === 1 ? [0, 1, 2, 4] : [0, -2, -3, -4];
       for (const g of group) if (out.length < k) out.push(scaleOffset(base, g, x.pcs));
       anchor = base;
+    }
+    return out;
+  }
+  if (flow === 'fourths') {
+    let d = dir;
+    let n = scaleStep(from, d, x.pcs);
+    while (out.length < k) {
+      for (let i = 0; i < 3 && out.length < k; i++) {
+        out.push(n);
+        if (i < 2) n = fourthFrom(n, d, x.pcs);
+      }
+      n = scaleStep(n, (-d) as Dir, x.pcs); // a step back, and the next stack the other way
+      d = (-d) as Dir;
     }
     return out;
   }

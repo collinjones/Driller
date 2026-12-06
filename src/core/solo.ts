@@ -4,7 +4,8 @@
 // before that a flow figure (scale, bebop scale, arpeggio, 1-2-3-5, the dominant's ♭9) chosen so it arrives near
 // where the cell starts. Phrases of a few bars, each with a pickup and a held last note, breathe between them; their
 // shape follows an arch. Then the rhythm devices reshape each phrase: a beat of triplets, a grace note crushed into a
-// note, a quarter note, the last note anticipated on the "and", a breath. A style (core/soloStyles) weights all of it.
+// note, a quarter note, the last note anticipated on the "and", a breath; and octave displacement moves a note or two
+// of a stepwise line up or down an octave, so it leaps and carries on. A style (core/soloStyles) weights all of it.
 // A seed makes it repeatable: the same seed, chart and settings give the same solo.
 // Beats are straight (x.5 = the "and", x.333 a triplet): whoever plays or grades it swings the eighths.
 import type { Chart, Segment } from './chart';
@@ -46,6 +47,8 @@ export interface SoloNote {
   grace?: number;
   /** Anticipated: the beat of the chord it belongs to (it's played half a beat early, on the "and"). */
   at?: number;
+  /** Octave displacement: moved an octave up (1) or down (-1) from where the line had it. */
+  leap?: 1 | -1;
 }
 
 /** A grace note sounds this far (beats) before its note. */
@@ -116,7 +119,7 @@ function anchors(chart: Chart): { at: number[]; change: Set<number> } {
 }
 
 /** The fewest notes a flow figure is heard as itself in (fewer: they're scale notes). */
-const MIN_NOTES: Record<Flow, number> = { scale: 1, bebop: 3, arpeggio: 3, digital: 4, dominant: 3, blues: 3, pentatonic: 3 };
+const MIN_NOTES: Record<Flow, number> = { scale: 1, bebop: 3, arpeggio: 3, digital: 4, dominant: 3, blues: 3, pentatonic: 3, fourths: 3 };
 
 /** A pitch class's notes in [lo, hi]. */
 const placements = (pc: number, lo: number, hi: number) => {
@@ -177,7 +180,7 @@ function chorusNotes(o: Resolved, random: () => number, from: number | null, gro
       const flows: Flow[] = n ? flowsFor(x.chord, o.devices).filter((f) => n >= MIN_NOTES[f]) : ['scale'];
       for (const flow of flows) {
         for (const dir of [1, -1] as Dir[]) {
-          for (const turn of n >= 4 && flow !== 'digital' ? [n, Math.ceil(n / 2)] : [n]) {
+          for (const turn of n >= 4 && flow !== 'digital' && flow !== 'fourths' ? [n, Math.ceil(n / 2)] : [n]) {
             const f = n ? flowNotes(flow, prev, n, dir, turn, x) : [];
             const line = [prev, ...f, ...cell.notes, t];
             const leap = Math.abs(dest - (f.length ? f[f.length - 1] : prev));
@@ -335,6 +338,7 @@ function shape(ph: SoloNote[], o: Resolved, random: () => number): SoloNote[] {
       k += 2;
     }
   }
+  if (on('displace')) displace(ph, o, rng(o.seed * 3301 + Math.round(ph[0].beat * 6) * 61 + 7)); // its own dice: the line stays the same
   if (on('grace')) {
     for (let k = 1; k < ph.length; k++) {
       const n = ph[k], p = ph[k - 1];
@@ -345,6 +349,44 @@ function shape(ph: SoloNote[], o: Resolved, random: () => number): SoloNote[] {
     }
   }
   return ph;
+}
+
+/**
+ * Octave displacement, as often as its strength asks: a note (or two in a row) inside a stepwise stretch of a flow
+ * figure moves an octave, so the line leaps a 7th or 9th out and back. It's aimed: the note that leaps is a chord tone
+ * or the 9th, so the leap lands on the harmony, and it goes towards the middle of the range. Targets, approach cells,
+ * triplets and the phrase's last note stay put, so the line still lands where it was going.
+ */
+function displace(ph: SoloNote[], o: Resolved, random: () => number): void {
+  const p = 0.3 * o.mix.displace;
+  const centre = (o.lo + o.hi) / 2;
+  const free = (n: SoloNote | undefined) => !!n && isFlow(n) && n.fig !== 'triplet' && !n.end && n.leap === undefined;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 4;
+  const harmonic = (n: SoloNote) => {
+    const seg = o.chart.segAt(noteChordBeat(n));
+    const pcs = o.scales[seg.index]?.pcs ?? seg.chord.tonePcs;
+    return [...seg.chord.tonePcs, ...(pcs.length > 1 ? [pcs[1]] : [])].includes(mod(n.midi, 12));
+  };
+  for (let k = 1; k < ph.length - 1; k++) {
+    const a = ph[k - 1], n = ph[k];
+    if (!free(n) || a.leap !== undefined || ph[k - 2]?.leap !== undefined || !harmonic(n) || !near(a.midi, n.midi)) continue;
+    if (ph[k + 1].fig === 'triplet' || a.fig === 'triplet' || random() >= p) continue;
+    // one note, or two in a row (a fragment of the line an octave away), if the next is also free and a step on
+    const two = free(ph[k + 1]) && near(n.midi, ph[k + 1].midi) && ph[k + 2] !== undefined && ph[k + 2].fig !== 'triplet' && random() < 0.4;
+    const span = two ? [n, ph[k + 1]] : [n];
+    const after = ph[k + span.length];
+    if (!near(span[span.length - 1].midi, after.midi)) continue; // it must carry on by step from where it was
+    const dirs: (1 | -1)[] = n.midi < centre ? [1, -1] : [-1, 1];
+    const d = dirs.find((x) => span.every((m) => m.midi + 12 * x >= o.lo && m.midi + 12 * x <= o.hi)
+      && a.midi !== span[0].midi + 12 * x && after.midi !== span[span.length - 1].midi + 12 * x);
+    if (d === undefined) continue;
+    for (const m of span) {
+      m.midi += 12 * d;
+      m.leap = d;
+      if (m.grace !== undefined) m.grace += 12 * d;
+    }
+    k += span.length;
+  }
 }
 
 /**

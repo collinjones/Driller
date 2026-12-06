@@ -1,5 +1,5 @@
 // The chart grid: bars, chord names, one mark per graded beat, current-position highlight.
-import { barGroups, type Chart } from '../core/chart';
+import { barGroups, pageBars, pageBeat, type Chart } from '../core/chart';
 import { pretty } from './format';
 
 /** Bars per row of the chart grid (see .chart in styles.css). */
@@ -11,8 +11,11 @@ export class ChartView {
   private chart: Chart | null = null;
   private curBar: HTMLElement | null = null;
   private curMark: HTMLElement | null = null;
-  /** The tile each bar is drawn in (joined bars share one). */
+  /** The tile each bar is drawn in (joined bars share one; with repeats, every time through shares its bar's). */
   private barEls = new Map<number, HTMLElement>();
+  /** With repeats: the tile per written bar, and the played bar highlighted last. */
+  private pageEls = new Map<number, HTMLElement>();
+  private lastPlayed = -1;
 
   /** Called with the chart-local start beat of the chord under the pointer (null when it leaves), and its label. */
   onHover: ((chartBeat: number | null, label: HTMLElement | null) => void) | null = null;
@@ -67,14 +70,42 @@ export class ChartView {
     this.curBar = this.curMark = null;
     this.hover(null);
     this.barEls.clear();
+    this.pageEls.clear();
+    this.lastPlayed = -1;
     this.el.innerHTML = '';
     let prevSym = '';
+    const page = pageBars(chart), form = chart.form?.written;
     for (const group of barGroups(chart, PER_ROW)) {
       const first = group.bars[0];
       const n = group.bars.length;
+      const w0 = group.written[0], wN = group.written[n - 1];
       const b = document.createElement('div');
       b.className = n > 1 ? 'bar joined' : 'bar';
-      if (first.index % PER_ROW === 0) b.classList.add('row-start'); // a lead sheet: a bar line opens each row
+      if (w0 % PER_ROW === 0) b.classList.add('row-start'); // a lead sheet: a bar line opens each row
+      if (form) { // repeat signs and endings, as on the page
+        if (form[w0].start) b.classList.add('rep-start');
+        if (form[wN].end !== undefined) {
+          b.classList.add('rep-end');
+          const x = document.createElement('em');
+          x.className = 'rep-times';
+          x.dataset.times = '×' + form[wN].end;
+          x.textContent = x.dataset.times;
+          x.title = `Play this section ${form[wN].end} times`;
+          b.appendChild(x);
+        }
+        const e = form[w0].ending;
+        if (e !== undefined) {
+          b.classList.add('ending');
+          if (form[w0 - 1]?.ending !== e) {
+            b.classList.add('ending-first');
+            const l = document.createElement('em');
+            l.className = 'ending-label';
+            l.textContent = e + '.';
+            l.title = `Ending ${e}: played on time ${e} through`;
+            b.appendChild(l);
+          }
+        }
+      }
       // the same chord again, written out: greyed, so the changes stand out
       const again = group.labels.length === 1 && group.labels[0].sym === prevSym;
       prevSym = group.labels[group.labels.length - 1]?.sym ?? '';
@@ -116,7 +147,7 @@ export class ChartView {
         tag.textContent = '13→alt';
         chords.appendChild(tag);
       }
-      const meterBefore = first.index > 0 ? chart.bars[first.index - 1].beats : 4;
+      const meterBefore = w0 > 0 ? page[w0 - 1].beats : 4;
       if (first.beats !== meterBefore) {
         const ts = document.createElement('em');
         ts.className = 'ts';
@@ -161,15 +192,18 @@ export class ChartView {
         }
         this.barEls.set(bar.index, b);
       });
+      for (const w of group.written) this.pageEls.set(w, b);
       marks.style.gridTemplateColumns = cols.join(' ');
       b.append(chords, marks);
       this.el.appendChild(b);
     }
+    // every time through a repeat lights its written bar
+    chart.form?.played.forEach((p, i) => this.barEls.set(i, this.pageEls.get(p.written)!));
   }
 
   /** Colour the mark for a chart-local beat. */
   mark(chartBeat: number, cls: MarkClass): void {
-    const i = document.getElementById('mk-' + chartBeat);
+    const i = document.getElementById('mk-' + (this.chart ? pageBeat(this.chart, chartBeat) : chartBeat));
     if (!i) return;
     i.classList.remove('good', 'bad', 'warn', 'miss');
     i.classList.add(cls);
@@ -184,6 +218,7 @@ export class ChartView {
     if (!this.chart) return;
     const { bar, beatInBar } = this.chart.barAt(globalBeat);
     const b = this.barEls.get(bar.index) ?? null;
+    if (this.chart.form && bar.index !== this.lastPlayed) this.showPass(bar.index, b);
     if (b !== this.curBar) {
       this.curBar?.classList.remove('cur');
       this.curBar = b;
@@ -193,11 +228,31 @@ export class ChartView {
       }
     }
     this.curMark?.classList.remove('now');
-    this.curMark = document.getElementById('mk-' + (bar.startBeat + beatInBar));
+    this.curMark = document.getElementById('mk-' + pageBeat(this.chart, bar.startBeat + beatInBar));
     this.curMark?.classList.add('now');
   }
 
+  /**
+   * Entering a played bar of a chart with repeats: the repeat's sign counts the time through ("2/3"), and a bar
+   * played again starts with clean marks.
+   */
+  private showPass(played: number, tile: HTMLElement | null): void {
+    const form = this.chart!.form!;
+    const p = form.played[played];
+    this.lastPlayed = played;
+    this.el.querySelectorAll<HTMLElement>('.rep-times').forEach((x) => { x.textContent = x.dataset.times!; x.classList.remove('live'); });
+    if (p.end >= 0) {
+      const x = this.pageEls.get(p.end)?.querySelector<HTMLElement>('.rep-times');
+      if (x) { x.textContent = `${p.pass}/${p.of}`; x.classList.add('live'); }
+    }
+    if (p.pass > 1 && tile) {
+      tile.querySelectorAll('.marks i').forEach((i) => i.classList.remove('good', 'bad', 'warn', 'miss'));
+    }
+  }
+
   clearHighlight(): void {
+    this.lastPlayed = -1;
+    this.el.querySelectorAll<HTMLElement>('.rep-times').forEach((x) => { x.textContent = x.dataset.times!; x.classList.remove('live'); });
     this.curBar?.classList.remove('cur');
     this.curMark?.classList.remove('now');
     this.curBar = this.curMark = null;

@@ -66,6 +66,6 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   // 13 → alt (Comping only)
   const tension = !s.tension ? 'off' : ['on', ALT_COLOURS.find((a) => a.id === s.tensionAlt)!.name,
     s.tensionAt === 'half' ? '' : s.tensionAt === 'last' ? 'last beat' : 'last 2 beats',
-    s.tensionWhich === 'all' ? 'every V' : ''].filter(Boolean).join(' · ');
+    s.tensionWhich === 'all' ? 'every V' : '', s.tensionOver ? 'overrides' : ''].filter(Boolean).join(' · ');
   return { drill, changes, time, playing: parts.join(' · '), tension, auto };
 }

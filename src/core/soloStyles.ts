@@ -4,7 +4,7 @@
 // transcriptions.
 import { mixOf, type Mix } from './licks';
 
-export type StyleId = 'mix' | 'parker' | 'powell' | 'kelly' | 'coltrane' | 'harris';
+export type StyleId = 'mix' | 'parker' | 'powell' | 'kelly' | 'coltrane' | 'tyner' | 'harris';
 
 export interface SoloStyle {
   id: StyleId;
@@ -22,7 +22,7 @@ export interface SoloStyle {
 export const SOLO_STYLES: SoloStyle[] = [
   {
     id: 'mix', name: 'Mixed', tip: 'A bit of everything: all the vocabulary, phrases of every length.',
-    mix: mixOf({ enclosure: 0.5, chromatic: 0.5, bebop: 0.5, arpeggio: 0.5, digital: 0.5, dominant: 0.5, blues: 0.4, pentatonic: 0.4, triplets: 0.4, grace: 0.3, space: 0.5, syncopation: 0.4 }),
+    mix: mixOf({ enclosure: 0.5, chromatic: 0.5, bebop: 0.5, arpeggio: 0.5, digital: 0.5, dominant: 0.5, blues: 0.4, pentatonic: 0.4, fourths: 0.3, displace: 0.3, triplets: 0.4, grace: 0.3, space: 0.5, syncopation: 0.4 }),
     phrase: [4, 6, 6, 8, 8, 10, 12], rest: [2, 3, 4, 4, 6], bop: 0.3,
   },
   {
@@ -46,8 +46,14 @@ export const SOLO_STYLES: SoloStyle[] = [
   {
     id: 'coltrane', name: 'John Coltrane',
     tip: 'In the manner of Coltrane: 1-2-3-5 cells on every chord, pentatonics, arpeggios; long, driving lines with hardly a breath.',
-    mix: mixOf({ chromatic: 0.4, arpeggio: 0.6, digital: 0.95, pentatonic: 0.75, space: 0.15, syncopation: 0.1 }),
+    mix: mixOf({ chromatic: 0.4, arpeggio: 0.6, digital: 0.95, pentatonic: 0.75, fourths: 0.35, space: 0.15, syncopation: 0.1 }),
     phrase: [8, 10, 12, 14, 16], rest: [2, 3, 4], bop: 0.2,
+  },
+  {
+    id: 'tyner', name: 'McCoy Tyner',
+    tip: 'In the manner of McCoy Tyner: stacked 4ths and pentatonics, lines that leap an octave and carry on, 1-2-3-5 cells; wide, open, driving.',
+    mix: mixOf({ chromatic: 0.4, arpeggio: 0.35, digital: 0.55, pentatonic: 0.85, fourths: 0.95, displace: 0.7, blues: 0.3, space: 0.3, syncopation: 0.3 }),
+    phrase: [6, 8, 10, 12, 14], rest: [2, 3, 4, 4], bop: 0.3,
   },
   {
     id: 'harris', name: 'Barry Harris',

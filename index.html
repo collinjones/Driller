@@ -15,31 +15,35 @@
     <button id="tabTogether" class="tab" role="tab" data-mode="together" title="Hands together: a run through each chord's scale over left-hand voicings"><span class="tab-art" id="tabArtTogether"></span>Together</button>
   </nav>
   <div class="spacer"></div>
-  <button id="midiStatus" class="pill" title="MIDI settings">MIDI: not connected</button>
-  <div class="popwrap">
-    <button id="mixBtn" class="icon-btn" data-icon="sliders" title="Mixer" aria-label="Mixer"></button>
-    <div id="mixPanel" class="card popover" hidden>
-      <h3>Mix</h3>
-      <label class="row"><span>Bass</span><input id="vBass" type="range" min="0" max="1" step="0.01"></label>
-      <label class="row" id="vCompRow"><span>Comping piano</span><input id="vComp" type="range" min="0" max="1" step="0.01"></label>
-      <label class="row"><span>Drums</span><input id="vDrums" type="range" min="0" max="1" step="0.01"></label>
-      <label class="row"><span>My notes (built-in synth)</span><input id="vMe" type="range" min="0" max="1" step="0.01"></label>
-      <div class="help">"My notes": for a keyboard with no sound of its own. Comping has no backing piano: you're it.</div>
+  <button id="midiStatus" class="pill midi-pill" title="MIDI settings"><span class="dot"></span><span class="midi-name">MIDI</span></button>
+  <div class="hdr-tools">
+    <div class="popwrap">
+      <button id="mixBtn" class="icon-btn ghost" data-icon="sliders" title="Mixer" aria-label="Mixer"><span class="wiz-lbl">Mixer</span></button>
+      <div id="mixPanel" class="card popover" hidden>
+        <h3>Mix</h3>
+        <label class="row"><span>Bass</span><input id="vBass" type="range" min="0" max="1" step="0.01"></label>
+        <label class="row" id="vCompRow"><span>Comping piano</span><input id="vComp" type="range" min="0" max="1" step="0.01"></label>
+        <label class="row"><span>Drums</span><input id="vDrums" type="range" min="0" max="1" step="0.01"></label>
+        <label class="row"><span>My notes (built-in synth)</span><input id="vMe" type="range" min="0" max="1" step="0.01"></label>
+        <div class="help">"My notes": for a keyboard with no sound of its own. Comping has no backing piano: you're it.</div>
+      </div>
     </div>
+    <button id="lessonsBtn" class="icon-btn ghost" data-icon="calendar" title="Lessons and your practice routine: what to study, when, and for how long" aria-label="Lessons"><span class="wiz-lbl">Lessons</span></button>
+    <button id="wizardBtn" class="icon-btn ghost" data-icon="wand" title="Quick setup: pick a drill, the changes and options in three steps" aria-label="Setup Wizard"><span class="wiz-lbl">Setup</span></button>
+    <button id="settingsBtn" class="icon-btn ghost" data-icon="gear" title="Settings: MIDI, latency, space bar" aria-label="Settings"><span class="wiz-lbl">Settings</span></button>
   </div>
-  <button id="lessonsBtn" title="Lessons and your practice routine: what to study, when, and for how long" aria-label="Lessons">📅<span class="wiz-lbl"> Lessons</span></button>
-  <button id="wizardBtn" title="Quick setup: pick a drill, the changes and options in three steps" aria-label="Setup Wizard">✦<span class="wiz-lbl"> Setup Wizard</span></button>
-  <button id="settingsBtn" class="icon-btn gear" title="Settings: MIDI, latency, space bar" aria-label="Settings">⚙</button>
-  <span class="help space-help" id="spaceHelp"></span>
-  <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
-  <button id="startBtn" class="primary">Start</button>
+  <div class="hdr-transport">
+    <span class="help space-help" id="spaceHelp"></span>
+    <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
+    <button id="startBtn" class="primary">Start</button>
+  </div>
 </header>
 <div id="lessonBar" class="lesson-bar" hidden><button type="button" id="lessonBarTitle" class="lb-title" title="Open the routine"></button><span id="lessonBarTime" class="lb-time"></span><button type="button" id="lessonBarDone" class="lb-btn" title="Tick this block off in the routine">✓ Done</button><button type="button" id="lessonBarEnd" class="lb-btn" title="Stop the timer" aria-label="Stop the timer">✕</button></div>
 
 <div class="layout">
   <aside>
     <details class="sec" id="secDrill" data-sec="drill">
-      <summary><span class="sec-ico" data-icon="target" data-tip="Drill: what you practise"></span><span class="sec-name" id="drillHeading">Drill</span><span class="sec-sum" id="sumDrill"></span></summary>
+      <summary><span class="sec-ico" data-icon="target" data-tip="Drill: what you Practice"></span><span class="sec-name" id="drillHeading">Drill</span><span class="sec-sum" id="sumDrill"></span></summary>
       <div class="sec-body">
         <nav class="tabs subtabs" id="handTabs" role="tablist" aria-label="Comping hands">
           <button id="handLeft" class="tab" role="tab" data-hands="left" title="Left hand: shells, rootless, 4ths"><span class="tab-art" id="handArtLeft"></span>Left hand</button>
@@ -108,7 +112,7 @@
         </form>
         <div id="chartEditor" hidden>
           <textarea id="chartText" spellcheck="false"></textarea>
-          <div class="help cheat"><span><code>|</code> bar</span><span><code>%</code> repeat bar</span><span><code>Dm7 G7</code> 2 beats each</span><span><code>C / F G</code> a beat each token, <code>/</code> holds</span><span><code>3/4</code> meter from here</span></div>
+          <div class="help cheat"><span><code>|</code> bar</span><span><code>%</code> repeat bar</span><span><code>Dm7 G7</code> 2 beats each</span><span><code>C / F G</code> a beat each token, <code>/</code> holds</span><span><code>C , G</code> <code>,</code> holds half a beat: G on 2&amp;</span><span><code>3/4</code> meter from here</span><span><code>|: … :| x3</code> repeat, <code>[1</code> <code>[2</code> endings</span></div>
         </div>
         <div id="chartErr" class="err"></div>
       </div>
@@ -164,8 +168,9 @@
         <label class="row pic" id="tensionRow"><span class="row-ico" data-icon="spark" data-tip="13 → alt" data-tip-from="tensionHelp"></span><span>Split dominants</span><input id="tension" type="checkbox"></label>
         <div id="tensionHelp" class="tip-src">Each dominant is split in two: natural first (G13), then altered (G7alt), before it resolves. Keep the shape and move just one or two inner voices to the alterations. Only for drills with colours: guide tones and shells sound the same either way.</div>
         <select id="tensionAlt" hidden aria-label="Altered half"></select>
-        <div class="row"><span class="row-ico" data-icon="spark" data-tip="Altered half: what the 9 and 13 move to on a plain dominant. A dominant written altered (E7♯9) keeps its own colours."></span>
+        <div class="row"><span class="row-ico" data-icon="spark" data-tip="Altered half: what the 9 and 13 move to on a plain dominant. A dominant written altered (E7♯9) keeps its own colours, unless Override is on."></span>
           <div class="seg grow" id="tensionAltSeg" data-for="tensionAlt" role="group" aria-label="Altered half"></div></div>
+        <label class="row pic"><span class="row-ico" data-icon="spark" data-tip="Override written: the colour picked replaces what a dominant is written with too: E7♯9, G13, G7♭9 all become 13, then the picked colour. Off: only a plain 7 gets it."></span><span>Override written chords</span><input id="tensionOver" type="checkbox"></label>
         <select id="tensionAt" hidden aria-label="Split at"></select>
         <div class="row"><span class="row-ico" data-icon="metronome" data-tip="Where the altered half starts"></span>
           <div class="seg grow" id="tensionAtSeg" data-for="tensionAt" role="group" aria-label="Split at"></div></div>
@@ -224,11 +229,12 @@
       </div>
     </div>
 
+    <div class="card named"><span class="card-name">Piano</span><div class="kbd" id="kbd"></div></div>
+
     <div class="pane-name">Progression <span class="loop-tag" id="loopTag" hidden><span id="loopTagText"></span> <button type="button" id="loopOff" title="Play the whole chart again">Whole chart</button></span><span class="loop-hint" id="loopHint" hidden></span></div>
     <div class="chart" id="chart"></div>
     <div class="chart-tip" id="chartTip" hidden></div>
     <div class="card scale-pick" id="scalePick" hidden role="dialog" aria-label="Scale"></div>
-    <div class="card named"><span class="card-name">Piano</span><div class="kbd" id="kbd"></div></div>
 
     <div class="bottom">
       <div class="card named"><span class="card-name">Stats</span><div class="stats" id="liveStats"></div></div>
@@ -336,7 +342,7 @@
 <dialog id="builder" aria-label="Chart builder">
   <div class="bld-head"><h2>Chart builder</h2><span class="help" id="bldCount"></span></div>
   <p class="help bld-help">Click a beat and type a chord, or pick a root and a quality below. An empty beat (<code>/</code>) holds the chord before it.
-    <kbd>Space</kbd> / <kbd>Enter</kbd> next beat · <kbd>/</kbd> hold · <kbd>|</kbd> next bar · each bar has its own meter.</p>
+    <kbd>Space</kbd> / <kbd>Enter</kbd> next beat · <kbd>/</kbd> hold · <kbd>,</kbd> split a beat for a chord on its &ldquo;and&rdquo; (again on the &ldquo;and&rdquo; to join it) · <kbd>|</kbd> next bar · each bar has its own meter, and repeat signs (‖: :‖ ×n) and endings.</p>
   <p class="err" id="bldNote" hidden></p>
   <div class="bld-grid" id="bldGrid"></div>
   <div class="bld-tools"><button type="button" id="bldAdd">+ Bar</button><button type="button" id="bldAdd4">+ 4 bars</button>

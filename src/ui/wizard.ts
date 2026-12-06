@@ -1,4 +1,4 @@
-// Quick setup (it configures, it doesn't start): a three-page dialog (what to practise · the changes · options). Every control in it mirrors a
+// Quick setup (it configures, it doesn't start): a three-page dialog (what to Practice · the changes · options). Every control in it mirrors a
 // sidebar control: picking a value sets the sidebar control and fires its own event, so the app saves and
 // reacts exactly as if the sidebar had been used. Nothing here stores settings itself.
 import type { Settings } from './settings';
@@ -140,6 +140,12 @@ export class SetupWizard {
   // ---------------------------------------------------------------- wiring
   private wire(): void {
     const s = this.settings;
+    // A press on the backdrop (outside the dialog's box) closes it.
+    this.dlg.addEventListener('pointerdown', (e) => {
+      if (e.target !== this.dlg) return;
+      const r = this.dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.dlg.close();
+    });
     // page 1: what
     $('wizArtLines').innerHTML = artLines();
     $('wizArtComping').innerHTML = artComping();

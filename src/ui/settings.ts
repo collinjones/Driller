@@ -38,7 +38,7 @@ export interface Settings {
   key: string; // 'all' | 'default' | key name
   customChart: string;
   customKey: string; // the key Custom is written in ('' = guessed from its chords)
-  customPlay: string; // the key to practise Custom in: 'default' (as written), 'all' or a key
+  customPlay: string; // the key to Practice Custom in: 'default' (as written), 'all' or a key
   tempo: number;
   choruses: string; // '1' | '2' | '4' | '8' | 'inf'
   /** A section to loop: bars from–to (0-based, inclusive) of the chart played, for one progression (null = whole chart). */
@@ -54,6 +54,7 @@ export interface Settings {
   walking: boolean; // swing only
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
   tension: boolean; // Comping: resolving dominants split in two, natural (13) then altered
+  tensionOver: boolean; // 13 → alt: the picked colour replaces a dominant's written colours too
   tensionAlt: AltColour; // 13 → alt: what a plain dominant's altered half is called
   tensionAt: SplitAt; // 13 → alt: where the altered half starts
   tensionWhich: TensionWhich; // 13 → alt: resolving dominants only, or every one
@@ -77,7 +78,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, tension: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -121,6 +122,7 @@ export function loadSettings(): Settings {
     if (typeof s.autoRhythm !== 'string' || (!isRhythm(s.autoRhythm) && customId(s.autoRhythm) === null)) s.autoRhythm = DEFAULT_RHYTHM;
     if (s.spaceKey !== 'stop') s.spaceKey = 'pause';
     s.tension = s.tension === true;
+    s.tensionOver = s.tensionOver === true;
     if (!isAltColour(s.tensionAlt)) s.tensionAlt = 'alt';
     if (!isSplitAt(s.tensionAt)) s.tensionAt = 'half';
     if (!isTensionWhich(s.tensionWhich)) s.tensionWhich = 'resolving';

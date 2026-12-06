@@ -70,7 +70,7 @@ function moveNote(note: SpelledNote, from: SpelledNote, to: SpelledNote, toMinor
 export function transposeText(text: string, from: string, to: string): string {
   const f = parseKey(from), t = parseKey(to);
   if (!f || !t || (f.tonic.pc === t.tonic.pc && f.tonic.letter === t.tonic.letter)) return text;
-  return text.replace(/(^|[\s|/])([A-G](?:b|#)?)/g, (_all, pre: string, root: string) => pre + moveNote(parseNote(root), f.tonic, t.tonic, t.minor));
+  return text.replace(/(^|[\s|/:\]])([A-G](?:b|#)?)/g, (_all, pre: string, root: string) => pre + moveNote(parseNote(root), f.tonic, t.tonic, t.minor));
 }
 
 /** The chart in all 12 keys round the cycle of 4ths, starting in the key it's written in. */

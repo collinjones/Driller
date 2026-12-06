@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseChartText, sliceChart } from './chart';
 import { parseChord } from './chords';
-import { cellError, gridFromChart, gridToText, QUALITIES, resizeBar, withQuality, withRoot, type GridBar } from './chartGrid';
+import { andError, cellError, formError, gridErrors, gridFromChart, gridToText, QUALITIES, resizeBar, toggleSplit, withQuality, withRoot, type GridBar } from './chartGrid';
 
 const durs = (text: string) => parseChartText(text).bars.map((b) => b.segments.map((s) => `${s.sym}:${s.beats}`).join(' '));
 const roundTrip = (text: string) => gridToText(gridFromChart(parseChartText(text)));
@@ -99,5 +99,45 @@ describe('chart grid', () => {
   });
   it('offers only qualities the chord parser reads', () => {
     for (const [q] of QUALITIES) expect(() => parseChord('C' + q)).not.toThrow();
+  });
+  it('writes a chord on an "and" with a "," half hold, and reads it back', () => {
+    const g: GridBar[] = [{ beats: 3, cells: ['Cmaj7', '', ''], ands: [null, 'G7', null] }];
+    expect(gridToText(g)).toBe('| 3/4 Cmaj7 , G7 |');
+    expect(gridFromChart(parseChartText(gridToText(g)))).toEqual(g);
+    for (const t of ['| C , D E |', '3/4 | Cmaj7 , G7 | % |', '| C / / , F | , , G |']) expect(durs(roundTrip(t))).toEqual(durs(t));
+  });
+  it('splits and joins a beat; joining drops its "and"', () => {
+    const b = toggleSplit({ beats: 4, cells: ['C', '', '', ''] }, 1);
+    expect(b.ands).toEqual([null, '', null, null]);
+    expect(gridToText([b])).toBe('| C |'); // an empty "and" just holds
+    expect(toggleSplit({ ...b, ands: [null, 'F', null, null] }, 1)).toEqual({ beats: 4, cells: ['C', '', '', ''] });
+  });
+  it('flags two chords in one beat, which the text can\'t write', () => {
+    const g: GridBar[] = [{ beats: 4, cells: ['C', 'D', '', ''], ands: [null, 'E', null, null] }];
+    expect(andError(g, 0, 1)).toMatch(/Two chords/);
+    expect([...gridErrors(g).keys()]).toEqual(['0:1&']);
+  });
+  it('keeps the "and"s when a bar is resized', () => {
+    expect(resizeBar({ beats: 4, cells: ['C', '', '', ''], ands: [null, null, 'F', null] }, 3).ands).toEqual([null, null, 'F']);
+    expect(resizeBar({ beats: 4, cells: ['C', '', '', ''], ands: [null, null, null, 'F'] }, 3).ands).toBeUndefined();
+  });
+  it('reads repeats and endings as written, and writes them back', () => {
+    const t = '|: Cmaj7 | Am7 | [1 Dm7 | G7 :| [2 Dm7 G7 | Cmaj7 ] | Fmaj7 |';
+    const g = gridFromChart(parseChartText(t));
+    expect(g.map((b) => [b.start ?? false, b.end ?? 0, b.ending ?? 0])).toEqual([
+      [true, 0, 0], [false, 0, 0], [false, 0, 1], [false, 2, 1], [false, 0, 2], [false, 0, 2], [false, 0, 0],
+    ]);
+    expect(gridToText(g)).toBe('|: Cmaj7 | Am7 | [1 Dm7 | G7 :|\n| [2 Dm7 G7 | Cmaj7 ] | Fmaj7 |');
+    expect(durs(gridToText(g))).toEqual(durs(t));
+  });
+  it('writes a count over 2, and keeps marks through a resize or a split', () => {
+    const g: GridBar[] = [{ beats: 4, cells: ['C', '', '', ''], start: true, end: 3 }, { beats: 4, cells: ['F', '', '', ''] }];
+    expect(gridToText(g)).toBe('|: C :| x3 | F |');
+    expect(resizeBar(g[0], 3)).toMatchObject({ start: true, end: 3 });
+    expect(toggleSplit(g[0], 1)).toMatchObject({ start: true, end: 3 });
+  });
+  it('says why repeats can\'t be played', () => {
+    expect(formError([{ beats: 4, cells: ['C', '', '', ''], start: true }])).toMatch(/no ":\|"/);
+    expect(formError([{ beats: 4, cells: ['C', '', '', ''] }])).toBeNull();
   });
 });

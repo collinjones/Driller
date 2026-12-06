@@ -24,9 +24,10 @@ export const APPROACHES: { id: Approach; name: string; tip: string }[] = [
 export const isApproach = (x: unknown): x is Approach => APPROACHES.some((a) => a.id === x);
 
 /** What the altered half of a plain dominant is called: the colours the natural 9 and 13 move to. */
-export type AltColour = 'alt' | 'b9b13' | 's9b13' | 'b9' | 's5';
+export type AltColour = 'auto' | 'alt' | 'b9b13' | 's9b13' | 'b9' | 's5';
 
 export const ALT_COLOURS: { id: AltColour; name: string; suffix: string; tip: string }[] = [
+  { id: 'auto', name: 'Auto', suffix: '7alt', tip: 'Picked per dominant from where it goes: into a minor chord ♭9 ♭13, into a major chord ♯9 ♭13, into another dominant just ♭9 (13♭9), and plain 7alt when it goes nowhere.' },
   { id: 'alt', name: 'Alt', suffix: '7alt', tip: 'Any alterations, your pick: ♭9 or ♯9, ♭5 or ♭13 (G13 → G7alt). Suggested as ♯9 ♭13; any altered voicing counts.' },
   { id: 'b9b13', name: '♭9♭13', suffix: '7b9b13', tip: 'Both colours down a half step: 9 → ♭9, 13 → ♭13 (G13 → G7♭9♭13).' },
   { id: 's9b13', name: '♯9♭13', suffix: '7#9b13', tip: 'The 9 up to ♯9, the 13 down to ♭13 (G13 → G7♯9♭13).' },
@@ -34,6 +35,16 @@ export const ALT_COLOURS: { id: AltColour; name: string; suffix: string; tip: st
   { id: 's5', name: '9♯5', suffix: '9#5', tip: 'Only the 13 moves, down to ♯5 (♭13); the 9 stays: the whole-tone sound (G13 → G9♯5).' },
 ];
 export const isAltColour = (x: unknown): x is AltColour => ALT_COLOURS.some((a) => a.id === x);
+
+/**
+ * The colour Auto gives a plain dominant, from the chord it goes to: a minor chord already has b9 and b13 in its key,
+ * a major chord takes #9 b13, another dominant (a chain) gets only the lightest move, and with nowhere to go, 7alt.
+ */
+export function autoAltColour(next?: Chord): Exclude<AltColour, 'auto'> {
+  if (!next) return 'alt';
+  if (next.dominant) return 'b9';
+  return next.third === 3 ? 'b9b13' : next.third === 4 ? 's9b13' : 'alt';
+}
 
 /** Where the altered half starts: halfway through the dominant, or on its last two beats or last beat. */
 export type SplitAt = 'half' | 'last2' | 'last';
@@ -58,6 +69,8 @@ export interface ReharmOptions {
   alt?: AltColour;
   /** Where the altered half starts (default halfway). */
   at?: SplitAt;
+  /** The picked colour replaces what a dominant is written with (E7#9, G13, G7b9...), not only a plain G7. */
+  override?: boolean;
   /** Which dominants split (default those that resolve). */
   which?: TensionWhich;
   approach: Approach;
@@ -103,26 +116,31 @@ function splitRun(cells: Cell[], run: Run, at: number, after: (c: Cell) => Cell)
 const nextRun = (rs: Run[], i: number, loop: boolean): Run | undefined => rs[i + 1] ?? (loop && rs.length > 1 ? rs[0] : undefined);
 
 /**
- * A dominant written with altered colours only (b9, #9, b5, #5/b13, alt; no natural 13): E7#9, G7b9b13, G7alt,
- * G7#5 / G+7 (the #5 is the b13: whole-tone), G7b5 (the b5 is the #11, the tritone sub's sound).
+ * A dominant written altered (b9, #9, b5, #5/b13, alt): E7#9, G7b9b13, G7alt, G7#5 / G+7 (the #5 is the b13:
+ * whole-tone), G7b5 (the b5 is the #11, the tritone sub's sound). It may carry a #11 as well (G7#9#11, G7b9#11),
+ * and a natural 13 beside an altered 9 (G13b9, G13#9: the 13 stays, the 9 moves). A #11 or 13 with nothing
+ * altered (G7#11, G13#11) is a natural colour: left as written.
  */
 function writtenAltered(c: Chord): boolean {
   const f = c.flags;
   const fifth = c.fifths.some((x) => x !== 7); // b5 or #5
-  return (c.type === '7' || c.type === '7#5') && c.third === 4 && !f.n13 && !f.s11 && (f.b9 || f.s9 || f.b13 || f.alt || fifth);
+  const altered = f.b9 || f.s9 || f.b13 || f.alt || fifth;
+  return (c.type === '7' || c.type === '7#5') && c.third === 4 && altered && (!f.n13 || ((f.b9 || f.s9) && !f.b13 && !fifth));
 }
 
 /** Why a dominant was split or left alone (see tensionReport). */
 export type TensionWhy = 'split' | 'noResolve' | 'end' | 'short' | 'slash' | 'sus' | 'written';
 
 /** Whether (and how) a dominant splits; `why` says what stopped it. Non-dominants give null. */
-function tensionVerdict(sym: string, beats: number, next: string | undefined, o: Pick<ReharmOptions, 'alt' | 'which'>): { why: TensionWhy; halves?: [string, string] } | null {
+function tensionVerdict(sym: string, beats: number, next: string | undefined, o: Pick<ReharmOptions, 'alt' | 'which' | 'override'>): { why: TensionWhy; halves?: [string, string] } | null {
   const c = parseChord(sym);
   if (!c.dominant) return null;
   const r = rootName(sym);
   if (sym.includes('/')) return { why: 'slash' };
   if (c.third !== 4) return { why: 'sus' };
-  const halves: [string, string] | null = plainDominant(c) ? [r + '13', r + (ALT_COLOURS.find((a) => a.id === (o.alt ?? 'alt'))!.suffix)]
+  const pick = o.alt ?? 'alt';
+  const colour = pick === 'auto' ? autoAltColour(next ? parseChord(next) : undefined) : pick;
+  const halves: [string, string] | null = plainDominant(c) || o.override ? [r + '13', r + ALT_COLOURS.find((a) => a.id === colour)!.suffix]
     : writtenAltered(c) ? [r + '13', sym] : null;
   if (!halves) return { why: 'written' };
   if ((o.which ?? 'resolving') === 'resolving' && !resolvesTo(c, next ? parseChord(next) : undefined)) return { why: next ? 'noResolve' : 'end' };
@@ -131,7 +149,7 @@ function tensionVerdict(sym: string, beats: number, next: string | undefined, o:
 }
 
 /** The dominant that gets split, and what its halves are called: G13 then G7alt (or then E7#9, as written). */
-export function tensionSplit(sym: string, next?: Chord, o: Pick<ReharmOptions, 'alt' | 'which'> = {}): [string, string] | null {
+export function tensionSplit(sym: string, next?: Chord, o: Pick<ReharmOptions, 'alt' | 'which' | 'override'> = {}): [string, string] | null {
   return tensionVerdict(sym, 2, next?.sym, o)?.halves ?? null;
 }
 
@@ -189,8 +207,9 @@ function moves(c: Chord): string {
   if (f.alt) return 'the 13 down to b13 and the 9 to b9 or #9';
   const nine = f.b9 && f.s9 ? 'the 9 to b9 and #9' : f.b9 ? 'the 9 down to b9' : f.s9 ? 'the 9 up to #9' : '';
   const thirteen = f.b13 || c.fifths.includes(8) ? 'the 13 down to b13' : f.n13 ? 'the 13 stays' : '';
-  if (!nine && thirteen && !f.n13) return `${thirteen}, the 9 stays`; // whole-tone: G9#5
-  return [nine, thirteen].filter(Boolean).join(', ') || 'the colours alter';
+  const eleven = f.s11 ? 'add the #11' : '';
+  if (!nine && thirteen && !f.n13) return [`${thirteen}, the 9 stays`, eleven].filter(Boolean).join(', '); // whole-tone: G9#5
+  return [nine, thirteen, eleven].filter(Boolean).join(', ') || 'the colours alter';
 }
 
 /** The chord that approaches `target` from `prev` (null when it would add nothing). */
@@ -240,7 +259,7 @@ function rebuild(chart: Chart, cells: Cell[]): Chart {
     const prev = specs[i - 1];
     s.repeat = chart.bars[i].repeat && !!prev && s.chords.join() === prev.chords.join() && s.durations!.join() === prev.durations!.join();
   });
-  return buildChart(specs);
+  return buildChart(specs, chart.form); // bar for bar, so the written form still fits
 }
 
 /** Whether splitting a dominant changes what the drill plays (guide tones and shells sound the same either way). */

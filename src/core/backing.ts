@@ -148,6 +148,8 @@ export function backingEvents(chart: Chart, from: number, to: number, o: Backing
     out.push(...(feel === 'brazilian' ? brazilianDrumEvents(b, beatInBar, bar.index) : drumEvents(b, beatInBar, o.swing)));
     const seg = chart.segAt(b);
     if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking, o.comp ?? true, feel));
+    const half = chart.segAt(b + 0.5); // a chord that starts on the "and" of this beat
+    if (half.startBeat === mod(b + 0.5, chart.totalBeats) && b + 0.5 < o.endBeat) out.push(...segmentEvents(half, b + 0.5, chart, o.walking, o.comp ?? true, feel));
   }
   return out;
 }
