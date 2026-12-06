@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Toolshed — tools for shedding</title>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
 <body>
 <header>
-  <h1>Toolshed <span>· tools for shedding</span></h1>
+  <h1><img class="logo" src="/logo.svg" alt="">Toolshed <span>· tools for shedding</span></h1>
   <nav class="tabs" role="tablist">
     <button id="tabLines" class="tab" role="tab" data-mode="lines"><span class="tab-art" id="tabArtLines"></span>Lines</button>
     <button id="tabComping" class="tab" role="tab" data-mode="comping"><span class="tab-art" id="tabArtComping"></span>Comping</button>
@@ -26,12 +27,14 @@
       <div class="help">"My notes": for a keyboard with no sound of its own. Comping has no backing piano: you're it.</div>
     </div>
   </div>
-  <button id="wizardBtn" title="Quick setup: pick a drill, the changes and options in three steps">✦ Setup Wizard</button>
+  <button id="lessonsBtn" title="Lessons and your practice routine: what to study, when, and for how long" aria-label="Lessons">📅<span class="wiz-lbl"> Lessons</span></button>
+  <button id="wizardBtn" title="Quick setup: pick a drill, the changes and options in three steps" aria-label="Setup Wizard">✦<span class="wiz-lbl"> Setup Wizard</span></button>
   <button id="settingsBtn" class="icon-btn gear" title="Settings: MIDI, latency, space bar" aria-label="Settings">⚙</button>
   <span class="help space-help" id="spaceHelp"></span>
-  <button id="pauseBtn" hidden title="Pause: the band stops; Resume counts you in again">Pause</button>
+  <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
   <button id="startBtn" class="primary">Start</button>
 </header>
+<div id="lessonBar" class="lesson-bar" hidden><button type="button" id="lessonBarTitle" class="lb-title" title="Open the routine"></button><span id="lessonBarTime" class="lb-time"></span><button type="button" id="lessonBarDone" class="lb-btn" title="Tick this block off in the routine">✓ Done</button><button type="button" id="lessonBarEnd" class="lb-btn" title="Stop the timer" aria-label="Stop the timer">✕</button></div>
 
 <div class="layout">
   <aside>
@@ -90,6 +93,7 @@
         <div class="row preset-row"><select id="preset" aria-label="Progression"></select>
           <span id="progActions" class="icon-actions">
             <button id="editChords" class="icon-btn" data-icon="pencil" aria-pressed="false" aria-expanded="false" title="Edit the chords" aria-label="Edit the chords"></button>
+            <button id="buildChords" class="icon-btn" data-icon="grid" title="Chart builder: chords beat by beat, bar by bar, any meter" aria-label="Chart builder"></button>
             <button id="progSave" class="icon-btn" data-icon="save" title="Save as one of my progressions" aria-label="Save"></button>
             <button id="progRename" class="icon-btn" data-icon="rename" title="Rename" aria-label="Rename"></button>
             <button id="progDup" class="icon-btn" data-icon="copy" title="Duplicate" aria-label="Duplicate"></button>
@@ -104,7 +108,7 @@
         </form>
         <div id="chartEditor" hidden>
           <textarea id="chartText" spellcheck="false"></textarea>
-          <div class="help cheat"><span><code>|</code> bar</span><span><code>%</code> repeat bar</span><span><code>Dm7 G7</code> 2 beats each</span></div>
+          <div class="help cheat"><span><code>|</code> bar</span><span><code>%</code> repeat bar</span><span><code>Dm7 G7</code> 2 beats each</span><span><code>C / F G</code> a beat each token, <code>/</code> holds</span><span><code>3/4</code> meter from here</span></div>
         </div>
         <div id="chartErr" class="err"></div>
       </div>
@@ -122,6 +126,9 @@
           <div class="seg grow" id="chorusSeg" data-for="choruses" role="group" aria-label="Choruses">
             <button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="4">4</button><button type="button" data-v="8">8</button><button type="button" data-v="inf" title="Until you stop">∞</button>
           </div></div>
+        <div class="row loop-row"><span class="row-ico" data-icon="loop" data-tip="Loop a section: those bars over and over (Choruses counts times round the loop). Or shift-click a bar on the chart, then another."></span>
+          <select id="loopFrom" aria-label="Loop from bar"></select><span class="loop-to" id="loopToWrap">to <select id="loopTo" aria-label="Loop to bar"></select></span>
+        </div>
         <label class="row pic" id="tolRow"><span class="art" id="artTol" data-tip="Timing: how far off the beat a note can land and still count"></span><input id="tol" type="range" min="40" max="200" step="5" aria-label="Timing window"><span class="val" id="tolVal"></span></label>
       </div>
     </details>
@@ -132,7 +139,7 @@
         <label class="row pic" id="compRangeRow"><span class="art" id="artRange" data-tip="Range" data-tip-from="splitHelp"></span><span>Range</span><select id="compRange"></select></label>
         <div class="row" id="compCustomRow"><span>From</span><select id="compLo"></select><span>to</span><select id="compHi"></select></div>
         <label class="row pic" id="handSpanRow"><span class="art" id="artSpan" data-tip="Hand span: your widest stretch. Nothing wider is suggested or accepted."></span><span>Span</span><select id="handSpan"></select></label>
-        <div class="row" id="runHandsRow" title="Your left hand voices the chords below the split; your right hand runs from the split up to the top, and turns around at both"><span class="row-ico" data-icon="keys" data-tip="Hands: the left hand plays below the split, the right hand runs from it up to the top note"></span><span>LH below</span><select id="runSplit" aria-label="Split"></select><span>RH to</span><select id="runTop" aria-label="Top of the run"></select></div>
+        <div class="row pic" id="runHandsRow"><span class="art" id="artRunHands" data-tip="Hands" data-tip-from="splitHelp"></span><span class="hand-tag lh">LH</span><b class="hand-val" id="runSplitVal"></b><span class="hand-tag rh">RH</span><span class="to">to</span><b class="hand-val" id="runTopVal"></b><button type="button" class="link" id="runHandsGo" data-tip="Drag the handles on the piano (or press a key) to set where the left hand stops and how high the run goes">Set on piano ↓</button><select id="runSplit" aria-label="Split" hidden></select><select id="runTop" aria-label="Top of the run" hidden></select></div>
         <label class="row pic" id="splitRow"><span class="art" id="artSplit" data-tip="Grade notes from" data-tip-from="splitHelp"></span><span>Graded from</span><select id="split">
           <option value="0">Off</option><option value="48">C3</option><option value="55">G3</option><option value="60">C4 (middle C)</option><option value="67">G4</option>
         </select></label>
@@ -200,6 +207,11 @@
         <div class="split-cue" id="splitCue" hidden></div>
         <div class="targets" id="targets"></div>
         <div class="countin" id="countin"></div>
+        <div class="stepper" id="stepper" role="group" aria-label="Step through the chords">
+          <button type="button" id="stepPrev" class="step-btn" title="Previous chord (←)" aria-label="Previous chord">‹</button>
+          <span class="step-pos" id="stepPos" title="Step through the chords with ← and →: each one is shown, sounded and lit on the keyboard"></span>
+          <button type="button" id="stepNext" class="step-btn" title="Next chord (→)" aria-label="Next chord">›</button>
+        </div>
       </div>
       <div class="card feedback named"><span class="card-name">Feedback</span>
         <div class="fb-paused" id="fbPaused" hidden></div>
@@ -212,7 +224,7 @@
       </div>
     </div>
 
-    <div class="pane-name">Progression</div>
+    <div class="pane-name">Progression <span class="loop-tag" id="loopTag" hidden><span id="loopTagText"></span> <button type="button" id="loopOff" title="Play the whole chart again">Whole chart</button></span><span class="loop-hint" id="loopHint" hidden></span></div>
     <div class="chart" id="chart"></div>
     <div class="chart-tip" id="chartTip" hidden></div>
     <div class="card scale-pick" id="scalePick" hidden role="dialog" aria-label="Scale"></div>
@@ -286,9 +298,9 @@
       <div class="wiz-opt" data-row="splitRow"><span class="art" id="wizArtSplit"></span>
         <div class="txt"><b>Grade notes from</b><span>Only lit keys are graded, so your left hand can comp below.</span></div>
         <div class="ctl"><select id="wizSplit"></select></div></div>
-      <div class="wiz-opt" data-row="runHandsRow"><span class="art" id="wizArtHands"></span>
-        <div class="txt"><b>Hands</b><span>The left hand voices below the split; the run goes from it up to the top, and turns around at both.</span></div>
-        <div class="ctl"><select id="wizRunSplit" aria-label="Split"></select> <select id="wizRunTop" aria-label="Top"></select></div></div>
+      <div class="wiz-opt wiz-hands" data-row="runHandsRow">
+        <div class="txt"><b>Hands</b><span>Drag the handles, or press a key: your left hand (LH) voices the chords below the split; your right hand (RH) runs from it up to the top note, turning around at both ends.</span></div>
+        <div class="kbd mini" id="wizKbd"></div></div>
       <div class="wiz-opt" data-row="compRangeRow"><span class="art" id="wizArtRange"></span>
         <div class="txt"><b>Range</b><span>Where left-hand voicings sit. Lower is "too low"; above is your right hand.</span></div>
         <div class="ctl"><select id="wizCompRange"></select>
@@ -312,6 +324,26 @@
   </section>
 
   <div class="dlg-actions"><button id="wizBack" type="button">Back</button><span class="spacer"></span><button id="wizDone" type="button">Done</button><button id="wizNext" type="button" class="primary">Next</button></div>
+</dialog>
+
+<dialog id="lessons" aria-label="Lessons and routine">
+  <div class="lessons-top"><h2>Practice</h2>
+    <nav class="tabs lessons-tabs" role="tablist"><button type="button" class="tab" role="tab" data-view="week">Routine</button><button type="button" class="tab" role="tab" data-view="course">Lessons</button></nav>
+    <span class="spacer"></span><button id="lessonsClose" type="button">Close</button></div>
+  <div id="lessonsBody"></div>
+</dialog>
+
+<dialog id="builder" aria-label="Chart builder">
+  <div class="bld-head"><h2>Chart builder</h2><span class="help" id="bldCount"></span></div>
+  <p class="help bld-help">Click a beat and type a chord, or pick a root and a quality below. An empty beat (<code>/</code>) holds the chord before it.
+    <kbd>Space</kbd> / <kbd>Enter</kbd> next beat · <kbd>/</kbd> hold · <kbd>|</kbd> next bar · each bar has its own meter.</p>
+  <p class="err" id="bldNote" hidden></p>
+  <div class="bld-grid" id="bldGrid"></div>
+  <div class="bld-tools"><button type="button" id="bldAdd">+ Bar</button><button type="button" id="bldAdd4">+ 4 bars</button>
+    <label>new bars in <select id="bldMeter" aria-label="Meter for new bars"></select></label></div>
+  <div class="bld-palette"><div class="bld-roots" id="bldRoots"></div><div class="bld-quals" id="bldQuals"></div></div>
+  <details class="bld-textbox"><summary>Chart text</summary><pre class="bld-text" id="bldText"></pre></details>
+  <div class="bld-foot"><span class="err" id="bldErr"></span><button type="button" id="bldCancel">Cancel</button><button type="button" id="bldOk" class="primary">Use these changes</button></div>
 </dialog>
 
 <dialog id="settingsDlg">

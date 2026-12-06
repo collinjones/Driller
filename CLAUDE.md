@@ -11,8 +11,8 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm test`: Vitest unit tests (Node; core + pure engine/ui helpers)
 - `npm run typecheck`: `tsc --noEmit`, strict
 - `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
-  one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, ui, sections, repeats, feel, tap,
-  progressions, keys, comping, report, stopgo, pause, hover, autoplay, rhythms, midiout, tips, practice, tension, together, autolines, solo, startat, levels, wizard); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots.
+  one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, ui, sections, repeats, layout, feel, tap,
+  progressions, keys, comping, report, stopgo, pause, hover, autoplay, rhythms, midiout, tips, practice, tension, together, autolines, solo, startat, stepper, charts, levels, wizard, lessons); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots.
 - `npm run build`: typecheck + production build to `dist/`
 
 ## Testing: targeted while working, full once at the end
@@ -29,8 +29,9 @@ src/ui/      DOM, settings, views, wording.   imports engine + core
 src/engine/  Web Audio, Web MIDI, transport.  imports core
 src/core/    pure TypeScript, no browser APIs, fully unit-tested
 ```
-- **core/**: `notes` (spelling) · `chords` (parse symbols, describe pitches) · `chart` (Chart model + text importer)
-  · `presets` · `keys` (a chart's written key, guessed from its last chord; transposing by scale degree; play key) · `tapTempo` · `progressions` (the player's saved charts: pure list ops; stored by `ui/settings`) · `tempoMap` · `exercises` · `grader` (line drills) · `voicingShapes` (each style's vocabulary: rootless,
+- **core/**: `notes` (spelling) · `chords` (parse symbols, describe pitches) · `chart` (Chart model + text importer: `/` beat holds,
+  x/4 meters 1–12, `%`; `sliceChart` cuts out a section to loop) · `chartGrid` (the chart builder's model: a cell per beat, "" holds; round-trips chart text)
+  · `presets` · `keys` (a chart's written key, guessed from its last chord; transposing by scale degree; play key) · `tapTempo` · `stepper` (the chord stepper: one stop per new chord, wrapping; a line drill's target note per stop) · `progressions` (the player's saved charts: pure list ops; stored by `ui/settings`) · `tempoMap` · `exercises` · `grader` (line drills) · `voicingShapes` (each style's vocabulary: rootless,
   shells, 4ths, So What, drop 2/3, upper structures, 5- and 6-note spreads; colours by resolution) · `voicings` (drills, taste costs, movement,
   look-ahead plans) · `voicingGrader` (comping: chord capture, one voicing per change; every bar
   is a change, a repeated chord may be held or re-voiced freely) · `autoComp` (Auto-play: the suggested voicings chained
@@ -48,11 +49,12 @@ src/core/    pure TypeScript, no browser APIs, fully unit-tested
   ends, breaths, syncopated bar cells), never breaking an approach cell; strength weights figure choice and how often each
   rhythm device fires; seeded, made chorus by chorus) · `soloStyles` (players' manners: Parker, Powell, Kelly, Coltrane,
   Barry Harris: a full mix, phrase lengths, "bop" endings; idioms, not transcriptions)
+  · `lessons` (the course: lessons simple → harder in 5 levels, each a ready setup with a goal and a pass mark; progress, next and review picks) · `routine` (the weekly practice routine: days Monday first, a start time, blocks back to back (next lesson, review, free, or a set lesson); the practice log of minutes and ticked blocks per date)
   · `soloGrader` (the solo played back note for note: right, other octave, wrong; misses; notes in its rests; grace notes
   welcome, not graded; `swingFor(bpm)`: lines swing straighter as the tempo rises)
 - **engine/**: `audio` (context, buses, synth voices, clock mapping) · `transport` (lookahead scheduler over a TempoMap)
   · `backingPlayer` (events -> sound) · `input` (MIDI + computer keys) · `midiOut` (the player's notes and Auto-play to a keyboard, timestamped as heard) · `session` (ties it all together) · `calibration`
-- **ui/**: `app` (controller) · `chartView` · `keyboardView` · `messages` (GradeEvent -> text, pure) · `runMessages` (the run's words and both hands' stats, pure) · `soloMessages` (the solo's words: each note named for what it does, pure) · `sections` (one-line summaries of the folded sidebar sections, pure) · `format` · `settings` · `wizard` (Quick setup dialog: its controls mirror the sidebar's and fire their events) · `wizardArt` (its pictures, pure SVG; the sidebar draws them small beside its rows) · `icons` (line icons, filled into `[data-icon]`) · `tips` (hover help: `data-tip` text, `data-tip-from` a hidden `.tip-src` element's text). The sidebar favours pictures and icons over words: explanations are hover tips on a row's picture or icon, not paragraphs
+- **ui/**: `app` (controller) · `chartView` · `chartBuilder` (the chart builder dialog: edits a `chartGrid`, hands back chart text) · `keyboardView` · `messages` (GradeEvent -> text, pure) · `runMessages` (the run's words and both hands' stats, pure) · `soloMessages` (the solo's words: each note named for what it does, pure) · `sections` (one-line summaries of the folded sidebar sections, pure) · `format` · `settings` · `lessons` (the Lessons dialog: the routine as a week calendar with an editor, and the course; a lesson sets the sidebar up through its own controls, like the wizard, and starts a timer strip under the header; the app logs session time and scores the active lesson by the summary's headline figure, when played to the end) · `wizard` (Quick setup dialog: its controls mirror the sidebar's and fire their events) · `wizardArt` (its pictures, pure SVG; the sidebar draws them small beside its rows) · `icons` (line icons, filled into `[data-icon]`) · `tips` (hover help: `data-tip` text, `data-tip-from` a hidden `.tip-src` element's text). The sidebar favours pictures and icons over words: explanations are hover tips on a row's picture or icon, not paragraphs
 
 ## Rules
 - **Time is musical.** Store and compute in beats (beat 0 = first beat of the chart, count-in negative).
@@ -63,7 +65,10 @@ src/core/    pure TypeScript, no browser APIs, fully unit-tested
   a bar and shifts later beats; the inner map's clock (`toInner()`) stands still through a pause.
 - **One clock.** Grading compares times on the audio clock *as heard*: `AudioEngine.perfToHeard()` maps
   MIDI event timestamps onto it; the player's calibration offset is subtracted in `PracticeSession`.
-- **Bars have their own length** (`Bar.beats`). Don't hard-code 4/4: use `chart.barAt()`.
+- **Bars have their own length** (`Bar.beats`). Don't hard-code 4/4: use `chart.barAt()`. Chords may last a single beat.
+- **The chord text is the source of truth.** The builder writes text; a loop (`settings.loop`, bars of the chart as played,
+  per progression) slices the parsed chart, so sessions and graders only ever see a plain `Chart`. Scale picks stay keyed
+  by position in the whole chart: `app.scaleChoices` offsets them for a loop.
 - **Formats are importers.** New chart sources (MusicXML, iReal) produce a `Chart` via `buildChart()`.
 - **Backing is data.** `core/backing` returns events; only `engine/backingPlayer` makes sound.
 - New logic goes in `core/` with tests whenever it doesn't need the browser.

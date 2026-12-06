@@ -86,6 +86,23 @@ and press **Start** (or Space). Each tab remembers its own drill and split point
 - **Mix** (top bar): levels for bass, comping, drums and **My notes**, a built-in synth for your playing. Turn it up if your keyboard has no sound of its own.
 - **Timing window:** how far from the beat a note can land and still count. Tighten it as you improve.
 
+## Lessons and your practice routine
+
+The **📅 Lessons** button in the top bar opens two views:
+
+- **Lessons:** a course from simple to harder in five levels: first steps (guide tones), chord tones and all 12
+  keys, left-hand shells, rootless voicings, then hands together and whole tunes. **Practise** sets everything up
+  for the lesson (tab, drill, changes, key, tempo); press Start. Play to the end and your score counts: reach the
+  pass mark and the lesson is passed. You can also mark a lesson passed by hand.
+- **Routine:** your week as a calendar: what to study each day, when, and for how long. Each day has a start time
+  and blocks that run back to back. A block is **Next lesson** (the first one you haven't passed), **Review** (a
+  passed one you haven't played for longest), **Free practice** with your own note, or a lesson you pick.
+  **Edit routine** changes it; **Copy to…** copies a day onto others. ▶ on a block sets up its lesson and starts a
+  countdown in a strip under the top bar; tick blocks off as you finish them. The time you spend playing is logged
+  per day, with the week's total and your streak.
+
+Progress, the routine and the log are kept in the browser, apart from the settings.
+
 ## Writing your own chart
 
 Pick **Custom** or just edit the chart box:
@@ -95,9 +112,28 @@ Pick **Custom** or just edit the chart box:
 3/4 | Cm7 | F7 | Bbmaj7 |
 ```
 
-- `|` separates bars. Chords in a bar share it evenly: one chord fills the bar, two get two beats each in 4/4.
+- `|` separates bars. Chords in a bar share it evenly: one chord fills the bar, two get two beats each in 4/4,
+  three get 2 + 1 + 1, four get a beat each.
+- `/` (or `.`) holds the chord before it for a beat, so you can place chords on any beat: `| C / F G |` is
+  2 + 1 + 1, `| C F G / |` is 1 + 1 + 2, `| Dm7 / / G7 |` is 3 + 1. A bar that starts with `/` carries on the
+  chord from the bar before.
 - `%` repeats the previous bar.
-- A time signature such as `3/4` applies to the bars after it.
+- A time signature such as `3/4` or `5/4` applies to its bar and the bars after it, so a tune can change meter
+  as often as it likes (`| C | 3/4 F | % | 4/4 G |`). Meters are counted in quarter notes, from 1/4 to 12/4.
+
+### Chart builder
+
+The grid button next to the progression picker opens the **chart builder**: one box per beat, a meter per bar,
+and a palette of roots and chord qualities. Click a beat and type a chord, or pick a root and then a quality. An
+empty beat holds the chord before it. <kbd>Space</kbd> or <kbd>Enter</kbd> moves to the next beat, <kbd>/</kbd> holds,
+<kbd>|</kbd> jumps to the next bar. Each bar can be inserted, duplicated or deleted. **Use these changes** writes
+the chart text, so you can still edit it by hand.
+
+### Looping a section
+
+**Time › Loop** picks a run of bars to practise over and over. You can also shift-click a bar on the chart, then
+shift-click another. Choruses counts the times round the loop (a new loop is set to ∞). **Whole chart** in the
+chart's header goes back to the full chart. Each progression remembers its own loop.
 - Chord symbols: `maj7` `m7` `7` `m7b5` / `ø` `dim7` / `o7` `6` `m6` `mMaj7` `7sus4` `7b9` `7#9` `7alt` `13`, and more.
 
 ## Development

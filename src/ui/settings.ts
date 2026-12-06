@@ -5,10 +5,12 @@ import { customId, parseRhythms, type CustomRhythm } from '../core/customRhythms
 import { ALL_DEVICES, evenMix, mixOf, type Mix } from '../core/licks';
 import { getSoloStyle, isStyle, type StyleId } from '../core/soloStyles';
 import { isAltColour, isApproach, isSplitAt, isTensionWhich, type AltColour, type Approach, type SplitAt, type TensionWhich } from '../core/reharm';
+import { parseProgress, type LessonProgress } from '../core/lessons';
 import { parseProgressions, type SavedProgression } from '../core/progressions';
+import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
 import { isRunDrill, type Turn } from '../core/runs';
 import { parsePicks, type ScalePicks } from '../core/scales';
-import { getVoicingDrill, isVoicingDrill, type Reach } from '../core/voicings';
+import { getVoicingDrill, isVoicingDrill, MIN_RANGE_SPAN, type Reach } from '../core/voicings';
 
 export type Mode = 'lines' | 'comping' | 'together';
 
@@ -39,6 +41,8 @@ export interface Settings {
   customPlay: string; // the key to practise Custom in: 'default' (as written), 'all' or a key
   tempo: number;
   choruses: string; // '1' | '2' | '4' | '8' | 'inf'
+  /** A section to loop: bars from–to (0-based, inclusive) of the chart played, for one progression (null = whole chart). */
+  loop: { prog: string; from: number; to: number } | null;
   tol: number; // ms
   cal: number; // ms
   split: number; // Lines: grade only notes at/above this MIDI note, so the left hand can comp (0 = off)
@@ -72,7 +76,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1',
+  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
   tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, tension: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
@@ -125,6 +129,9 @@ export function loadSettings(): Settings {
     if (!isApproach(s.approach)) s.approach = 'off';
     if (typeof s.midiOut !== 'string') s.midiOut = '';
     s.midiOutVel = Math.max(1, Math.min(127, Math.round(+s.midiOutVel) || DEFAULTS.midiOutVel));
+    const lp = s.loop as Partial<NonNullable<Settings['loop']>> | null;
+    s.loop = lp && typeof lp.prog === 'string' && Number.isInteger(lp.from) && Number.isInteger(lp.to) && lp.from! >= 0 && lp.to! >= lp.from!
+      ? { prog: lp.prog, from: lp.from!, to: lp.to! } : null;
     if (!Array.isArray(s.openSecs)) s.openSecs = [...DEFAULTS.openSecs];
     s.exercise = activeDrill(s);
     return s;
@@ -148,8 +155,10 @@ export function setAutoOn(s: Settings, on: boolean): void {
 }
 
 /** Hands together: where the left hand stops and the right hand's run starts (MIDI), and the run's top. */
-export const RUN_SPLITS = [55, 57, 59, 60, 62, 64, 65, 67];
-export const RUN_TOPS = [79, 81, 84, 86, 88, 91, 96];
+export const RUN_SPLITS = [55, 57, 59, 60, 62, 64, 65, 67]; // every white key, G3..G4
+export const RUN_TOPS = [79, 81, 83, 84, 86, 88, 89, 91, 93, 95, 96]; // every white key, G5..C7
+/** Hands together: the lowest note of the left hand's range (it ends just below the split), reaching down as far as it needs to. */
+export const togetherLhLo = (s: Settings): number => Math.min(s.compLo, s.runSplit - 1 - MIN_RANGE_SPAN);
 
 export function saveSettings(s: Settings): void {
   localStorage.setItem(KEY, JSON.stringify(s));
@@ -186,3 +195,19 @@ export function loadRhythms(): CustomRhythm[] {
 export function saveRhythms(list: readonly CustomRhythm[]): void {
   localStorage.setItem(RHYTHM_KEY, JSON.stringify(list));
 }
+
+// Lessons and the practice routine: kept apart from the settings, like the progressions, so a reset never loses them.
+const LESSON_KEY = 'toolshed-lessons';
+const ROUTINE_KEY = 'toolshed-routine';
+const LOG_KEY = 'toolshed-practice-log';
+
+const loadJson = <T>(key: string, parse: (raw: unknown) => T, fallback: unknown): T => {
+  try { return parse(JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback); } catch { return parse(fallback); }
+};
+
+export const loadLessonProgress = (): LessonProgress => loadJson(LESSON_KEY, parseProgress, {});
+export const saveLessonProgress = (p: LessonProgress): void => localStorage.setItem(LESSON_KEY, JSON.stringify(p));
+export const loadRoutine = (): Routine => loadJson(ROUTINE_KEY, parseRoutine, null);
+export const saveRoutine = (r: Routine): void => localStorage.setItem(ROUTINE_KEY, JSON.stringify(r));
+export const loadPracticeLog = (): PracticeLog => loadJson(LOG_KEY, parseLog, {});
+export const savePracticeLog = (l: PracticeLog): void => localStorage.setItem(LOG_KEY, JSON.stringify(l));
