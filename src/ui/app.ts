@@ -33,6 +33,8 @@ import { ChartBuilder } from './chartBuilder';
 import { ChartView } from './chartView';
 import { changeDetail, changeTip, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText } from './report';
 import { noteLbl, pretty } from './format';
+import { ruleChips, rulesBody, type RuleSection } from './rules';
+import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules';
 import { handHandles, handZones } from './handsZones';
 import { KeyboardView } from './keyboardView';
 import { SetupWizard } from './wizard';
@@ -136,6 +138,7 @@ export class App {
       stopGo: s.mode === 'comping' && s.stopGo,
       autoPlay: autoOn(s), suggest: s.suggest, lineFloor: s.split, startBeat,
       autoRhythm: () => this.currentRhythm(),
+      autoShift: () => (this.settings.autoOctave ? 12 : 0),
       onAutoNote: (m, on, hand) => this.keyboard.set(m, hand === 'lh' ? 'lh' : 'down', on),
       pianoOut: this.midiOut.active && s.midiOutAuto ? midiPiano(this.midiOut, this.audio, () => this.settings.midiOutVel) : undefined,
       solo: s.mode !== 'lines' || !isSoloDrill(s.exercise) ? undefined : {
@@ -1173,6 +1176,7 @@ export class App {
     this.showLoop();
     this.showTension(); // the 13 → alt card lists this chart's dominants
     this.refreshStep(); // the chart redrew: light the stop again
+    this.showRules(); // which of this chart's chords need an exception
   }
 
   /** Line drills mark their target beats; voicing drills mark each chord change. */
@@ -1353,7 +1357,7 @@ export class App {
     // Auto-play: one box for each tab's own switch
     const autoBox = $<HTMLInputElement>('autoPlay');
     autoBox.addEventListener('change', () => { setAutoOn(s, autoBox.checked); saveSettings(s); this.onSettingChanged('autoPlay'); });
-    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto'] as const) {
+    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto', 'autoOctave'] as const) {
       const el = $<HTMLInputElement>(id);
       el.checked = s[id];
       el.addEventListener('change', () => { s[id] = el.checked; saveSettings(s); this.onSettingChanged(id); });
@@ -1378,6 +1382,7 @@ export class App {
     split.addEventListener('input', () => { s.split = +split.value; saveSettings(s); this.onSettingChanged('split'); });
     split.addEventListener('change', () => split.blur());
     this.initRangeControls();
+    this.initRules();
     this.initTapTempo();
     this.initTempoBox();
     this.initPictures();
@@ -1447,7 +1452,7 @@ export class App {
 
     // Space starts, then pauses/resumes or stops (the Space bar setting); not while typing in the chart box
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open || $<HTMLDialogElement>('wizard').open || $<HTMLDialogElement>('lessons').open) return;
+      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open || $<HTMLDialogElement>('wizard').open || $<HTMLDialogElement>('lessons').open || $<HTMLDialogElement>('rulesDlg').open) return;
       e.preventDefault();
       if (e.repeat) return;
       (document.activeElement as HTMLElement | null)?.blur?.();
@@ -2042,7 +2047,54 @@ export class App {
     if (on) $<HTMLDetailsElement>('secChanges').open = true;
   }
 
+  /**
+   * The rule chips: the comping drill's rules (Comping) or the left hand's (Together), a few words each, read off
+   * the drill and the range it's graded in. A chip opens the rules dialog at its examples.
+   */
+  private showRules(): void {
+    const s = this.settings;
+    const chips = (el: string, id: string | null) => {
+      $(el).hidden = !id;
+      if (!id) return;
+      const drill = getVoicingDrill(id);
+      const range = this.compRange();
+      const ex = this.chart ? chartExceptions(this.chart.segments.map((g) => g.chord), drill, range).length : 0;
+      const html = ruleChips(drillRules(drill, range), drill, ex)
+        .map((c) => `<button type="button" class="rchip${c.warn ? ' warn' : ''}" data-sec="${c.sec}" data-drill="${id}" data-tip="${c.tip}">${c.text}</button>`).join('')
+        + `<button type="button" class="rchip more" data-sec="shapes" data-drill="${id}" data-tip="The rules, by example">examples ›</button>`;
+      if ($(el).innerHTML !== html) $(el).innerHTML = html;
+    };
+    chips('exRules', s.mode === 'comping' && isVoicingDrill(s.exercise) ? s.exercise : null);
+    chips('lhRules', s.mode === 'together' && isVoicingDrill(s.togetherLh) ? s.togetherLh : null);
+  }
+
+  /** The rules dialog: each rule as examples on this chart's chords, opened at one rule. */
+  private openRules(id: string, sec: RuleSection): void {
+    const drill = getVoicingDrill(id);
+    const range = this.compRange();
+    const chords = this.chart?.segments.map((g) => g.chord) ?? [];
+    $('rulesTitle').textContent = drill.name;
+    $('rulesBody').innerHTML = rulesBody(drillRules(drill, range), ruleExamples(drill, range, chords));
+    const dlg = $<HTMLDialogElement>('rulesDlg');
+    if (!dlg.open) dlg.showModal();
+    for (const el of dlg.querySelectorAll('.rx-sec')) el.classList.toggle('focus', (el as HTMLElement).dataset.sec === sec);
+    dlg.querySelector<HTMLElement>(`.rx-sec[data-sec="${sec}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private initRules(): void {
+    for (const el of ['exRules', 'lhRules']) {
+      $(el).addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLElement>('.rchip');
+        if (b) this.openRules(b.dataset.drill!, b.dataset.sec as RuleSection);
+      });
+    }
+    const dlg = $<HTMLDialogElement>('rulesDlg');
+    $('rulesClose').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // a click on the backdrop
+  }
+
   private showSummaries(): void {
+    this.showRules(); // the range or hand span may have changed
     const sum = sectionSummaries(this.settings, this.saved, this.rhythms);
     $('sumDrill').textContent = sum.drill;
     $('sumChanges').textContent = sum.changes;
@@ -2061,6 +2113,7 @@ export class App {
     $('exDesc').textContent = describeDrill(id) + (s.mode === 'together' ? ' The scale for each chord is under it on the chart: click it to pick another.' : '');
     const lh = s.togetherLh;
     $('lhDesc').textContent = isVoicingDrill(lh) ? getVoicingDrill(lh).description : '';
+    this.showRules();
     if (isVoicingDrill(id)) this.lastAtLevel.set(`exercise:${s.compHands}:${getVoicingDrill(id).level}`, id);
     if (isVoicingDrill(lh)) this.lastAtLevel.set(`togetherLh:left:${getVoicingDrill(lh).level}`, lh);
     $('timing').style.display = isVoicingDrill(id) ? 'none' : '';

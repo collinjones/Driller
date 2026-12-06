@@ -12,7 +12,7 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm run typecheck`: `tsc --noEmit`, strict
 - `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
   one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, ui, sections, repeats, layout, feel, tap,
-  progressions, keys, comping, report, stopgo, pause, hover, autoplay, rhythms, midiout, tips, practice, tension, together, autolines, solo, startat, stepper, charts, halfbeat, form, levels, wizard, lessons); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots.
+  progressions, keys, comping, report, stopgo, pause, hover, autoplay, octave, rhythms, midiout, tips, practice, tension, together, autolines, solo, startat, stepper, charts, halfbeat, form, levels, rules, wizard, lessons); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots.
 - `npm run build`: typecheck + production build to `dist/`
 
 ## Testing: targeted while working, full once at the end
@@ -33,7 +33,8 @@ src/core/    pure TypeScript, no browser APIs, fully unit-tested
   x/4 meters 1–12, `%`; repeats `|: :| x3` and endings `[1 [2 ]` expand into the bars as played, `chart.form` maps them back to the page (`pageBars`, `pageBeat`) for the chart view, builder and scale picks; `sliceChart` cuts out a section to loop) · `chartGrid` (the chart builder's model: a cell per beat, "" holds, a split beat's `ands` for chords on an "and" (after a held beat only); round-trips chart text)
   · `presets` · `keys` (a chart's written key, guessed from its last chord; transposing by scale degree; play key) · `tapTempo` · `stepper` (the chord stepper: one stop per new chord, wrapping; a line drill's target note per stop) · `progressions` (the player's saved charts: pure list ops; stored by `ui/settings`) · `tempoMap` · `exercises` · `grader` (line drills) · `voicingShapes` (each style's vocabulary: rootless,
   shells, 4ths, So What, drop 2/3, upper structures, 5- and 6-note spreads, shell + 4ths (3·7 below, a 4ths triad close above); colours by resolution) · `voicings` (drills, taste costs, movement,
-  look-ahead plans) · `voicingGrader` (comping: chord capture, one voicing per change; every bar
+  look-ahead plans, the exception ladder) · `voicingRules` (a drill's rules, read off the data the grader enforces: hands,
+  note counts, root, tones it must hold, colours, dominants, shapes, width, register, mud, moves; the chart's chords that need an exception; `ruleExamples`: each rule as real voicings on the chart's chords, ✓ or ✗ as the grader sees them; an upper structure's triad is named and bracketed: `upperTriad` in voicingShapes turns "II triad" on G7 into A; the live verdict names it too) · `voicingGrader` (comping: chord capture, one voicing per change; every bar
   is a change, a repeated chord may be held or re-voiced freely) · `autoComp` (Auto-play: the suggested voicings chained
   change by change, as the hints would show them, struck in a `compRhythms` rhythm: Charleston, reverse, push…, or one of the player's `customRhythms`: an eighth-note grid, stored by `ui/settings`) · `autoLine` (Auto-play for single-note lines: Lines' guide-tone/chord-tone line, as the targets point; Hands
   together's run, exactly as `runGrader` expects it from the suggested start; an invented solo as written, swung, with bebop articulation: accents, ghost notes, phrase dynamics, laid back) · `reharm` (Comping's practice chords, a chart transform: 13 → alt splits each resolving plain dominant (options: the altered half's colours (or Auto, by where it resolves), whether it overrides written colours, where it starts, resolving or every dominant; `tensionReport` says what happened to each dominant and why, listed in the 13 → alt card), approach chords take the last beat before each change; added segments carry `added` and the chart draws them apart) · `backing` (backing track as note events; feels: swing, Brazilian)
@@ -55,7 +56,7 @@ src/core/    pure TypeScript, no browser APIs, fully unit-tested
   welcome, not graded; `swingFor(bpm)`: lines swing straighter as the tempo rises)
 - **engine/**: `audio` (context, buses, synth voices, clock mapping) · `transport` (lookahead scheduler over a TempoMap)
   · `backingPlayer` (events -> sound) · `input` (MIDI + computer keys) · `midiOut` (the player's notes and Auto-play to a keyboard, timestamped as heard) · `session` (ties it all together) · `calibration`
-- **ui/**: `app` (controller) · `chartView` · `chartBuilder` (the chart builder dialog: edits a `chartGrid`, hands back chart text) · `keyboardView` · `messages` (GradeEvent -> text, pure) · `runMessages` (the run's words and both hands' stats, pure) · `soloMessages` (the solo's words: each note named for what it does, pure) · `sections` (one-line summaries of the folded sidebar sections, pure) · `format` · `settings` · `lessons` (the Lessons dialog: the routine as a week calendar with an editor, and the course; a lesson sets the sidebar up through its own controls, like the wizard, and starts a timer strip under the header; the app logs session time and scores the active lesson by the summary's headline figure, when played to the end) · `wizard` (Quick setup dialog: its controls mirror the sidebar's and fire their events) · `wizardArt` (its pictures, pure SVG; the sidebar draws them small beside its rows) · `icons` (line icons, filled into `[data-icon]`) · `tips` (hover help: `data-tip` text, `data-tip-from` a hidden `.tip-src` element's text). The sidebar favours pictures and icons over words: explanations are hover tips on a row's picture or icon, not paragraphs
+- **ui/**: `app` (controller) · `chartView` · `chartBuilder` (the chart builder dialog: edits a `chartGrid`, hands back chart text) · `keyboardView` · `messages` (GradeEvent -> text, pure) · `runMessages` (the run's words and both hands' stats, pure) · `soloMessages` (the solo's words: each note named for what it does, pure) · `sections` (one-line summaries of the folded sidebar sections, pure) · `rules` (a voicing drill's rules as a row of chips under the drill list, and the rules dialog they open: each rule shown as examples on mini keyboards, a line of words at most, pure) · `format` · `settings` · `lessons` (the Lessons dialog: the routine as a week calendar with an editor, and the course; a lesson sets the sidebar up through its own controls, like the wizard, and starts a timer strip under the header; the app logs session time and scores the active lesson by the summary's headline figure, when played to the end) · `wizard` (Quick setup dialog: its controls mirror the sidebar's and fire their events) · `wizardArt` (its pictures, pure SVG; the sidebar draws them small beside its rows) · `icons` (line icons, filled into `[data-icon]`) · `tips` (hover help: `data-tip` text, `data-tip-from` a hidden `.tip-src` element's text). The sidebar favours pictures and icons over words: explanations are hover tips on a row's picture or icon, not paragraphs
 
 ## Rules
 - **Time is musical.** Store and compute in beats (beat 0 = first beat of the chart, count-in negative).
@@ -99,9 +100,21 @@ src/core/    pure TypeScript, no browser APIs, fully unit-tested
 - Auto-play works on every tab, with its own switch per tab (`autoPlay` Comping, `autoLines`, `autoTogether`;
   `settings.autoOn()`). The session runs one lane per hand (left: `autoComp` voicings; right: an `autoLine`), sounds
   each strike and feeds it to that hand's grader as it is heard, so hints and messages carry on; the player's keys
-  aren't graded and there's no summary.
+  aren't graded and there's no summary. Up an octave (`autoOctave`, shared by every tab, live while playing) sounds and
+  lights each strike 12 higher (`autoShift`); the graders still get the notes as written.
 - Comping has two sub-tabs, Left hand and Two hands (`settings.compHands`), each with its own drills and remembered
   drill. Drills with `reach: 'wide'` live under Two hands and are graded in `WIDE_RANGE`, not the left-hand range.
 - Rule of the player's hand: the left-hand `Range` carries `reach` (the Hand span setting, default a 9th). No
   left-hand voicing wider than it is suggested, shown in a recipe, or accepted (`tooWide` grades as out of range).
+- A drill's rules are shown, not described: chips and the examples dialog (`voicingRules` → `ui/rules`) are derived from the same
+  shapes, required tones, colours, widths and ranges the grader uses, so never state a rule in prose only. A shape wider
+  than the drill's `maxSpan` is dropped from its vocabulary, not listed. `voicingRules.test` checks every drill in every
+  range preset, at every hand span, in all 12 keys.
+- Exceptions: when no voicing keeping every rule fits the range (`ruleException`), the register stretches by the fewest
+  semitones that work (≤ `MAX_STRETCH`), then a muddy bottom is allowed; notes, shapes, width and hand span never bend.
+  Suggestions, plans and grading all use the exception, and a voicing right only by it says so (`check.exception`).
+- Spreads (5 and 6 notes, two hands): the right hand starts at most a 5th above the left (`SPREAD_GAP`) and never has a
+  half step on top; inversions that break this are dropped from the vocabulary (E B D | C G G♯ on E7♯9♭13).
+  Shell + 4ths likewise keeps the hands within a 5th (`SHELL_GAP`; Dm7 C F | A D G or F C | E A D, never F C | A D G),
+  unless a left hand has nothing that close (G9♯5 over F B), when its closest right hand up to a 7th counts.
 - Labels use ASCII internally (`b9`, `#11`, `bb7`); `ui/format.pretty()` adds ♭ ♯ 𝄫 for display.

@@ -143,32 +143,52 @@ export function keyboardSpan(voicings: number[][]): { lo: number; hi: number } {
  * A small keyboard: `on` keys filled (in `cls` colours), a dot on each key of `from` (where the hand came from).
  * `labels` prints a short label under a key (a chord function); `bad` keys are filled red (wrong notes).
  */
-export function miniKeyboard(on: number[], from: number[], span: { lo: number; hi: number }, cls: 'you' | 'best', opts: { labels?: Record<number, string>; bad?: number[] } = {}): string {
-  const { labels = {}, bad = [] } = opts;
-  const fill = (m: number) => (bad.includes(m) ? ' bad' : on.includes(m) ? ' on' : '');
+export function miniKeyboard(on: number[], from: number[], span: { lo: number; hi: number }, cls: 'you' | 'best', opts: { labels?: Record<number, string>; bad?: number[]; range?: { lo: number; hi: number }; group?: { notes: number[]; text: string } } = {}): string {
+  const { labels = {}, bad = [], range, group } = opts;
+  const xs = new Map<number, number>(); // each key's centre, for the bracket
+  const outside = (m: number) => !!range && (m < range.lo || m > range.hi);
+  const fill = (m: number) => (bad.includes(m) ? ' bad' : on.includes(m) ? ' on' : '') + (outside(m) ? ' out' : '');
   const whites: number[] = [];
   for (let m = span.lo; m <= span.hi; m++) if (!BLACK.has(m % 12)) whites.push(m);
   const w = whites.length * WW + 1;
   const keys: string[] = [];
   const dots: string[] = [];
-  const labs: string[] = [];
+  const labs: { x: number; text: string }[] = [];
   const dot = (cx: number, cy: number) => dots.push(`<circle class="from" cx="${cx}" cy="${cy}" r="3.2"/>`);
   whites.forEach((m, i) => {
     const x = i * WW + 0.5;
     keys.push(`<rect class="w${fill(m)}" x="${x}" y="0.5" width="${WW}" height="${WH}" rx="2"/>`);
     if (m % 12 === 0) keys.push(`<text class="lab" x="${x + WW / 2}" y="${WH - 3}" text-anchor="middle">C${m / 12 - 1}</text>`);
-    if (labels[m]) labs.push(`<text class="fn" x="${x + WW / 2}" y="${WH + 12}" text-anchor="middle">${labels[m]}</text>`);
+    xs.set(m, x + WW / 2);
+    if (labels[m]) labs.push({ x: x + WW / 2, text: labels[m] });
     if (from.includes(m)) dot(x + WW / 2, WH - 16);
   });
   for (let m = span.lo; m <= span.hi; m++) {
     if (!BLACK.has(m % 12)) continue;
     const x = (whites.indexOf(m - 1) + 1) * WW + 0.5 - BW / 2;
     keys.push(`<rect class="b${fill(m)}" x="${x}" y="0.5" width="${BW}" height="${BH}" rx="1.5"/>`);
-    if (labels[m]) labs.push(`<text class="fn" x="${x + BW / 2}" y="${WH + 12}" text-anchor="middle">${labels[m]}</text>`);
+    xs.set(m, x + BW / 2);
+    if (labels[m]) labs.push({ x: x + BW / 2, text: labels[m] });
     if (from.includes(m)) dot(x + BW / 2, BH - 7);
   }
-  const h = WH + 1 + (labs.length ? 15 : 0); // a row under the keys for the functions
-  return `<svg class="minikbd ${cls}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${keys.join('')}${dots.join('')}${labs.join('')}</svg>`;
+  // labels under the keys; one too close to the one before it drops to a second row
+  labs.sort((a, b) => a.x - b.x);
+  let lastX = -Infinity, lastRow = 1, rows = 0;
+  const texts = labs.map((l) => {
+    const row = l.x - lastX < 6 + 3.2 * l.text.length && lastRow === 0 ? 1 : 0;
+    lastX = l.x; lastRow = row; rows = Math.max(rows, row + 1);
+    return `<text class="fn" x="${l.x}" y="${WH + 12 + 11 * row}" text-anchor="middle">${l.text}</text>`;
+  });
+  // a bracket over some keys, named (an upper structure's triad): a band above the keyboard
+  const gx = (group?.notes ?? []).map((m) => xs.get(m)).filter((x): x is number => x !== undefined);
+  const top = gx.length ? 16 : 0;
+  const bracket = gx.length ? (() => {
+    const a = Math.min(...gx) - 4, b = Math.max(...gx) + 4;
+    return `<g class="grp"><path d="M${a} ${top - 1}V${top - 5}H${b}V${top - 1}"/><text x="${(a + b) / 2}" y="${top - 7}" text-anchor="middle">${group!.text}</text></g>`;
+  })() : '';
+  const h = top + WH + 1 + (rows ? 4 + 11 * rows : 0); // a row (or two) under the keys for the functions
+  const body = `${keys.join('')}${dots.join('')}${texts.join('')}`;
+  return `<svg class="minikbd ${cls}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${bracket}${top ? `<g transform="translate(0 ${top})">${body}</g>` : body}</svg>`;
 }
 
 /** One chip per voice, bottom to top: "F3→E3 −1", or "A3 held". */
@@ -240,7 +260,7 @@ export function liveVoicingFigure(e: VoicingEvent, range: Range): string {
 }
 
 /** A function label short enough for a key: "♭7", "Δ7". */
-const fnLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
+export const fnLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
 
 /**
  * The chart's hover card for one change: what you last played there (if anything), and the suggested voicing,

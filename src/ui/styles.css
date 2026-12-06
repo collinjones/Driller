@@ -359,6 +359,8 @@
 .lv-fig svg { height: 100px; width: auto; } /* drawn 1.3x: it's read mid-tune */
 .minikbd .fn { font-size: 10px; font-weight: 700; fill: var(--text); pointer-events: none; }
 .minikbd .w.bad { fill: #efb7b0; } .minikbd .b.bad { fill: #a86760; }
+.minikbd .grp path { fill: none; stroke: var(--accent, #5d6f99); stroke-width: 1.5; }
+.minikbd .grp text { font-size: 10px; font-weight: 700; fill: var(--accent, #5d6f99); }
 
 /* Auto-play: the player's own rhythm, a grid of eighths */
 .rhythm-edit { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-top: 4px; }
@@ -885,3 +887,27 @@ header .midi-pill { display: inline-flex; align-items: center; gap: 7px; flex: 0
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #ffffff22; border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: #ffffff44; background-clip: padding-box; }
+
+  /* A voicing drill's rules: chips in the sidebar, examples in a dialog */
+  .rule-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .rule-chips[hidden] { display: none; }
+  .rchip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); color: var(--dim); border: 1px solid var(--line); }
+  .rchip:hover { color: var(--text); }
+  .rchip.warn { color: var(--warn); border-color: rgba(245, 185, 66, .5); }
+  .rchip.more { color: var(--accent); border-color: transparent; background: none; }
+  #rulesDlg { width: 980px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); }
+  .rx-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .rx-head h2 { margin: 0; font-size: 17px; }
+  .rx-sec { padding: 10px 12px; margin: 8px 0; border-radius: 10px; border: 1px solid var(--line); }
+  .rx-sec.focus { border-color: var(--accent); }
+  .rx-sec h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+  .rx-sec p { margin: 2px 0 8px; font-size: 13px; }
+  .rx-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+  .rx-pic { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .rx-pic figcaption { font-size: 12px; }
+  .rx-pic.ok figcaption { color: var(--good); } .rx-pic.no figcaption { color: var(--bad); } .rx-pic.warn figcaption { color: var(--warn); }
+  .rx-pic.warn .minikbd .w.bad { fill: #f0d29a; } .rx-pic.warn .minikbd .b.bad { fill: #a8823d; }
+  .rx-pic figcaption b { color: var(--text); }
+  .rx-pic figcaption span { color: var(--dim); }
+  .minikbd .w.out { fill: #9c9a95; } .minikbd .b.out { fill: #3a3d42; }
+  .minikbd .w.on.out { fill: #8e9cbb; }

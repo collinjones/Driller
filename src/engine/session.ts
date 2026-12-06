@@ -47,6 +47,8 @@ export interface SessionConfig {
   suggest?: Suggest;
   /** Auto-play's comping rhythm, asked as it goes (it may change while playing). Default: one held chord per change. */
   autoRhythm?: () => Rhythm;
+  /** Auto-play: semitones to sound it up (12 = an octave), asked as it goes; the graders still hear it as written. */
+  autoShift?: () => number;
   /** Auto-play: a key goes down or up, as it is heard, in the left hand (voicings) or the right (a line). */
   onAutoNote?: (midi: number, on: boolean, hand: Hand) => void;
   /** Auto-play: play the voicings here (MIDI out) instead of on the built-in piano. */
@@ -90,7 +92,7 @@ interface AutoLane {
   feed(midi: number, time: number): SessionEvent[];
   off(midi: number): void;
   /** Scheduled, not yet fed to the grader (or let go). */
-  queue: (Strike & { down: boolean })[];
+  queue: (Strike & { down: boolean; shift: number })[];
 }
 
 export class PracticeSession {
@@ -292,12 +294,14 @@ export class PracticeSession {
 
   /** Auto-play: sound a hand's strikes in [from, to) and queue them for the grader. */
   private playAuto(lane: AutoLane, from: number, to: number): void {
+    const shift = this.cfg.autoShift?.() ?? 0;
     const sound = (v: Strike, beat: number) => {
       const t = this.tempoMap.beatToTime(beat);
       const dur = this.tempoMap.beatToTime(v.beat + v.dur) - t;
       const piano = this.cfg.pianoOut;
       // both hands on the piano (its volume: the Comping piano slider), or on the player's keyboard (MIDI out)
-      for (const m of v.notes) {
+      for (const n of v.notes) {
+        const m = n + shift;
         if (piano) piano.play(t, m, dur, v.vel); else this.audio.ep(t, m, dur, v.vel, this.out.comp);
       }
     };
@@ -309,7 +313,7 @@ export class PracticeSession {
     for (const v of lane.between(from, to)) {
       if (lane.queue.some((q) => q.key === v.key)) continue;
       sound(v, v.beat);
-      lane.queue.push({ ...v, down: false });
+      lane.queue.push({ ...v, down: false, shift });
     }
   }
   private autoResume: number | null = null;
@@ -322,10 +326,10 @@ export class PracticeSession {
         const on = this.tempoMap.beatToTime(q.beat);
         if (!q.down && on <= now) {
           q.down = true;
-          for (const m of q.notes) { out.push(...lane.feed(m, on)); this.cfg.onAutoNote?.(m, true, lane.hand); }
+          for (const m of q.notes) { out.push(...lane.feed(m, on)); this.cfg.onAutoNote?.(m + q.shift, true, lane.hand); }
         }
         if (q.down && this.tempoMap.beatToTime(q.beat + q.dur) <= now) {
-          for (const m of q.notes) { lane.off(m); this.cfg.onAutoNote?.(m, false, lane.hand); }
+          for (const m of q.notes) { lane.off(m); this.cfg.onAutoNote?.(m + q.shift, false, lane.hand); }
           lane.queue.splice(lane.queue.indexOf(q), 1);
         }
       }
@@ -336,7 +340,7 @@ export class PracticeSession {
   /** Auto-play: let go of every key (stopping). */
   private releaseAuto(): void {
     for (const lane of this.lanes) {
-      for (const q of lane.queue) if (q.down) for (const m of q.notes) this.cfg.onAutoNote?.(m, false, lane.hand);
+      for (const q of lane.queue) if (q.down) for (const m of q.notes) this.cfg.onAutoNote?.(m + q.shift, false, lane.hand);
       lane.queue = [];
     }
   }
