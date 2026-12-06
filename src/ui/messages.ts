@@ -3,8 +3,9 @@ import type { Chart } from '../core/chart';
 import { describe, spellIn, type Chord } from '../core/chords';
 import type { GradeEvent, Slot, Summary } from '../core/grader';
 import { midiName } from '../core/notes';
+import { upperTriad } from '../core/voicingShapes';
 import type { VoicingEvent, VoicingSummary } from '../core/voicingGrader';
-import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, type Range, type Shape, type VoicingDrill } from '../core/voicings';
+import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, type Range, type RuleException, type Shape, type VoicingDrill } from '../core/voicings';
 import { noteLbl, pretty, signedMs } from './format';
 
 export type Tone = 'good' | 'bad' | 'warn' | 'miss';
@@ -202,7 +203,7 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
     const low = ck.below.length > 0;
     return {
       tone: 'warn', main: `~ Right notes, but too ${low ? 'low' : 'high'}`,
-      sub: `Keep ${drill.reach === 'left' ? 'left-hand ' : ''}voicings between ${rangeText(range)}. When the smoothest path runs out of room, jump ${low ? 'up' : 'down'} an octave and start again.`,
+      sub: `Keep ${drill.reach === 'left' ? 'left-hand ' : ''}voicings between ${rangeText(ck.stretch?.range ?? range)}${ck.stretch ? ' (stretched for this chord: nothing fits the range)' : ''}. When the smoothest path runs out of room, jump ${low ? 'up' : 'down'} an octave and start again.`,
       log: log + ` · too ${low ? 'low' : 'high'}`,
     };
   }
@@ -222,8 +223,16 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   else if (m.planned) sub = `A bigger move than the closest (${m.moved} vs ${m.best}), but it sets up the next changes without a jump. Good planning.`;
   else sub = `Moved ${m.moved}; the smoothest was ${m.best} (<b>${names(m.bestVoicing, c)}</b>). Close enough.`;
   // the notes' functions are on the keyboard picture below the text, so the headline stays short
-  const shape = ck.shape ? ` · ${ck.shape.length <= 2 ? 'shape ' : ''}${ck.shape}` : '';
-  return { tone: 'good', main: `✓ ${sym}${shape}${again}`, sub: sub + top, log };
+  const triad = ck.shape ? upperTriad(ck.shape, c) : null; // name the triad: "A triad (II)", not just "II triad"
+  const shape = !ck.shape ? '' : triad ? ` · ${pretty(triad.sym)} triad (${triad.degree})` : ` · ${ck.shape.length <= 2 ? 'shape ' : ''}${ck.shape}`;
+  const ex = ck.exception && ck.stretch ? ` ${exceptionWords(sym, ck.stretch, range)}` : '';
+  return { tone: 'good', main: `✓ ${sym}${shape}${again}`, sub: sub + top + ex, log: log + (ex ? ' · exception' : '') };
+}
+
+/** Why a voicing outside the rules counts: nothing that keeps them fits the range (see RuleException). */
+function exceptionWords(sym: string, ex: RuleException, range: Range): string {
+  const how = ex.kind === 'mud' ? (ex.by ? `${plural(ex.by, 'semitone')} past the range, and a muddy bottom,` : 'a muddy bottom') : `${plural(ex.by, 'semitone')} past the range`;
+  return `<i>Exception:</i> no voicing of ${sym} keeping every rule fits ${rangeText(range)}, so ${how} ${ex.kind === 'mud' && !ex.by ? 'is' : 'are'} allowed here.`;
 }
 
 const avg = (total: number, n: number) => (n ? (total / n).toFixed(1) : '—');

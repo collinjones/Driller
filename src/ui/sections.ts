@@ -62,7 +62,7 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   // Auto-play (Comping only)
   const cid = customId(s.autoRhythm);
   const rhythm = cid === null ? rhythmName(s.autoRhythm) : findRhythm(rhythms, cid)?.name ?? rhythmName(DEFAULT_RHYTHM);
-  const auto = !autoOn(s) ? 'off' : s.mode === 'lines' ? 'on' : `on · ${rhythm}`; // the rhythm is the voicings'
+  const auto = !autoOn(s) ? 'off' : [s.mode === 'lines' ? 'on' : `on · ${rhythm}`, s.autoOctave ? '8va' : ''].filter(Boolean).join(' · '); // the rhythm is the voicings'
   // 13 → alt (Comping only)
   const tension = !s.tension ? 'off' : ['on', ALT_COLOURS.find((a) => a.id === s.tensionAlt)!.name,
     s.tensionAt === 'half' ? '' : s.tensionAt === 'last' ? 'last beat' : 'last 2 beats',

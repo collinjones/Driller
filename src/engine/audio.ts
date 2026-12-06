@@ -193,17 +193,29 @@ export class AudioEngine {
     if (!this._ctx || this.volumes.me <= 0) return;
     this.monitorOff(midi);
     const ctx = this._ctx, t = ctx.currentTime;
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
-    o1.type = 'triangle'; o1.frequency.value = hz(midi);
-    o2.type = 'sine'; o2.frequency.value = hz(midi) * 2;
+    const hzN = hz(midi);
+    // Pitch-aware voicing: low notes get a tighter filter (harmonics don't pile up in the mud range),
+    // a shorter ring, a little less level (chords stack), and a high-passed rumble cut; highs stay bright.
+    const low = Math.min(1, Math.max(0, (60 - midi) / 30)); // 0 at middle C and up, 1 at C1-ish
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+    const f = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter();
+    o1.type = 'triangle'; o1.frequency.value = hzN;
+    o2.type = 'sine'; o2.frequency.value = hzN * 2;
+    const g2 = ctx.createGain(); g2.gain.value = 1 + 0.8 * low; // low notes lean on the octave so the pitch reads on small speakers
+    const g1 = ctx.createGain(); g1.gain.value = 1 - 0.45 * low; // ...and ease off the fundamental
     f.type = 'lowpass';
-    f.frequency.setValueAtTime(5000, t);
-    f.frequency.exponentialRampToValueAtTime(1200, t + 0.6);
-    const v = 0.12 + 0.25 * (vel / 127);
+    const vb = vel / 127;
+    const open = Math.min(7000, Math.max(1500, hzN * (6 + 6 * vb)));
+    const settle = Math.max(500, Math.min(2400, hzN * 3.5));
+    f.frequency.setValueAtTime(open, t);
+    f.frequency.exponentialRampToValueAtTime(settle, t + 0.5);
+    hp.type = 'highpass'; hp.frequency.value = Math.max(30, hzN * 0.6);
+    const v = (0.12 + 0.25 * vb) * (1 - 0.3 * low);
+    const ring = 2.5 - 1.1 * low;
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(v, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(v * 0.05, t + 2.5);
-    o1.connect(f); o2.connect(f); f.connect(g).connect(this.buses.me);
+    g.gain.exponentialRampToValueAtTime(v * 0.05, t + ring);
+    o1.connect(g1).connect(f); o2.connect(g2).connect(f); f.connect(hp).connect(g).connect(this.buses.me);
     o1.start(t); o2.start(t);
     this.held.set(midi, { o1, o2, g });
   }

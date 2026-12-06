@@ -41,6 +41,9 @@ describe('sectionSummaries', () => {
     expect(s.auto).toBe('off');
     expect(sectionSummaries(with_({ mode: 'together', runDrill: 'run-scale', autoTogether: true })).auto).toBe('on · Charleston');
     expect(sectionSummaries(with_({ mode: 'lines', autoLines: true, autoPlay: false })).auto).toBe('on');
+    expect(sectionSummaries(with_({ mode: 'lines', autoLines: true, autoOctave: true })).auto).toBe('on · 8va');
+    expect(sectionSummaries(with_({ mode: 'together', runDrill: 'run-scale', autoTogether: true, autoOctave: true })).auto).toBe('on · Charleston · 8va');
+    expect(sectionSummaries(with_({ mode: 'lines', autoOctave: true })).auto).toBe('off');
     expect(sectionSummaries(with_({ mode: 'lines', autoPlay: true })).auto).toBe('off'); // each tab has its own
   });
 

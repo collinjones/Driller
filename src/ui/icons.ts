@@ -33,6 +33,12 @@ const ICONS = {
   repeat: P('M2.6 7.2A5.4 5.4 0 0 1 12.3 4.4M13.4 8.8a5.4 5.4 0 0 1-9.7 2.8') + P('M12.6 1.6v3h-3M3.4 14.4v-3h3'),
   /** 13 → alt: a held note, and a note above it stepping down. */
   spark: P('M1.5 11.5h13') + P('M1.5 4.5h6.5v3h6.5') + '<circle class="fill" cx="8" cy="6" r="1.1"/>',
+  /** Altered half: a flat and a sharp, the colours the 9 and 13 move to. */
+  accidental: P('M3 1.8v11.6c2.4-.5 3.8-1.8 3.8-3.2 0-1.4-1.3-2-2.5-1.5-.6.2-1 .6-1.3 1') + P('M10 3.6v10M12.8 2.4v10M8.6 7.4l5.6-1.5M8.6 10.9l5.6-1.5'),
+  /** Override written: a solid card laid over a written one. */
+  override: '<rect x="1.8" y="5.6" width="8.4" height="8.4" rx="1.2"/>' + P('M3.6 9.8h4.8') + '<rect class="fill" x="6.4" y="1.8" width="7.8" height="7.8" rx="1.2"/>',
+  /** Up an octave: an arrow rising to a line. */
+  octaveUp: P('M8 14V5.5M4.6 8.8 8 5.4l3.4 3.4') + P('M3 2.4h10'),
   /** Approach: an arrow sliding into a bar line. */
   approach: P('M1.5 8h9M7.5 5l3 3-3 3') + P('M13.5 2.5v11'),
   /** About this: hover for the description. */

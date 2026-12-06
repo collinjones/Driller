@@ -88,8 +88,16 @@ suite('style vocabularies', () => {
   });
   it('upper structures: tritone plus a triad on dominants, rootless elsewhere', () => {
     const c7 = upperShapes(ch('C7')).map((s) => s.rels.join());
-    expect(c7).toContain('4,10,2,6,9'); // E Bb + D F# A
-    expect(c7).toContain('4,10,8,0,3'); // E Bb + Ab C Eb
+    // the triad sits right on the tritone, in the inversion that starts on the first triad tone above it
+    expect(c7).toEqual([
+      '4,10,2,6,9', '10,4,6,9,2', // E Bb + D F# A; Bb E + F# A D
+      '4,10,0,3,8', '10,4,8,0,3', // E Bb + C Eb Ab; Bb E + Ab C Eb
+      '4,10,1,6,9', '10,4,6,9,1', // E Bb + Db F# A; Bb E + F# A Db
+    ]);
+    expect(upperShapes(ch('C7')).every((s) => s.gaps?.join() === '0,0,0,0')).toBe(true); // close: no octave gaps
+    const close = drill('wide-upper');
+    expect(checkVoicing([52, 58, 62, 66, 69], ch('C7'), close, WIDE_RANGE).shape).toBe('II triad'); // E Bb D F# A
+    expect(checkVoicing([52, 58, 66, 69, 74], ch('C7'), close, WIDE_RANGE).ok).toBe(false); // the triad an inversion up
     expect(upperShapes(ch('C7alt')).every((s) => s.name === '♭VI triad')).toBe(true);
     expect(upperShapes(ch('C7#11')).every((s) => s.name === 'II triad')).toBe(true);
     const d = drill('wide-upper');
@@ -110,11 +118,13 @@ suite('spreads: five and six notes', () => {
   });
   it('shell + 4ths: guide tones below (3·7 or 7·3), a 4ths triad above, no root', () => {
     const top = (sym: string) => shellFourthsShapes(ch(sym)).filter((s) => s.primary).map((s) => s.rels.join());
-    expect(top('Dm7')).toEqual(['3,10,7,0,5', '10,3,7,0,5']); // F C | A D G, C F | A D G
-    expect(top('G7')).toEqual(expect.arrayContaining(['4,10,2,7,0', '10,4,2,7,0'])); // B F | A D G
+    expect(top('Dm7').sort()).toEqual(['10,3,7,0,5', '3,10,2,7,0']); // C F | A D G, F C | E A D (not F C | A D G: a 6th between the hands)
+    expect(top('G7')).toEqual(expect.arrayContaining(['4,10,2,7,0', '10,4,9,2,7'])); // B F | A D G, F B | E A D
+    expect(top('G7')).not.toContain('10,4,2,7,0'); // F B | A D G: a 7th between the hands
     expect(top('Cmaj7')).toEqual(['4,9,2,7,11']); // E A | D G B: the 6th below, the 7th on top
     expect(top('G7alt')).toContain('4,10,3,8,1'); // B F | Bb Eb Ab
-    expect(top('Dm7b5')).toContain('3,10,6,0,5'); // F C | Ab D G
+    expect(top('Dm7b5')).toEqual(['10,3,6,0,5']); // C F | Ab D G
+    expect(shellFourthsShapes(ch('Bm7b5')).map((s) => s.rels.join())).toContain('3,10,0,5,8'); // D A | B E G
     expect(drill('wide-shell-4ths').shapes!(ch('Cmaj7#11')).map((s) => s.rels.join())).toEqual(['4,9,2,6,11']); // E A | D F# B
     expect(top('G7#9b13')).toContain('4,10,3,8,1'); // a written alteration reads as altered
     expect(drill('wide-shell-4ths').shapes!(ch('G7b9')).every((s) => s.rels.includes(1))).toBe(true); // the written ♭9 is played
@@ -124,8 +134,11 @@ suite('spreads: five and six notes', () => {
     expect(g13.filter((s) => s.primary).map((s) => s.rels.join())).toEqual(['10,4,9,2,7']); // F B | E A D: B F | E A D leaves a 7th between the hands
     expect(d.shapes!(ch('G9#5')).every((s) => s.rels.includes(2) && !s.rels.includes(1))).toBe(true); // its 9 is natural
     expect(d.level).toBe('fundamentals');
-    expect(checkVoicing([53, 60, 69, 74, 79], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '3·7 + 4ths' });
-    expect(checkVoicing([53, 59, 69, 74, 79], ch('G7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '7·3 + 4ths' });
+    expect(checkVoicing([48, 53, 57, 62, 67], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '7·3 + 4ths' });
+    expect(checkVoicing([53, 60, 64, 69, 74], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '3·7 + 4ths' });
+    expect(checkVoicing([53, 60, 69, 74, 79], ch('Dm7'), d, WIDE_RANGE).ok).toBe(false); // F C | A D G: the hands a 6th apart
+    expect(checkVoicing([50, 57, 65, 71, 76], ch('Bm7b5'), d, WIDE_RANGE).ok).toBe(false); // D A | F B E: the hands a 6th apart
+    expect(checkVoicing([53, 59, 64, 69, 74], ch('G7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '7·3 + 4ths' }); // F B | E A D
     expect(checkVoicing([52, 57, 62, 67, 71], ch('Cmaj7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: '3·6 + 9 5 7' });
     expect(checkVoicing([53, 60, 81, 86, 91], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: false }); // the right hand an octave too high
     expect(checkVoicing([50, 53, 60, 69, 74], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: false }); // a root isn't a shell + 4ths
@@ -140,8 +153,8 @@ suite('spreads: five and six notes', () => {
       return cs.map((_, i) => (prev = plannedVoicing(prev, cs.slice(i), d, WIDE_RANGE)!));
     };
     const [ii, v, i] = plan(['Dm7', 'G7', 'Cmaj7', 'Cmaj7']);
-    expect(rels(ii, 2).slice(2)).toEqual([7, 0, 5]); // A D G
-    expect(rels(v, 7).slice(2)).toEqual([2, 7, 0]); // A D G held
+    expect(rels(ii, 2)).toEqual([3, 10, 2, 7, 0]); // F C | E A D
+    expect(rels(v, 7).slice(2)).toEqual([9, 2, 7]); // E A D held over F B
     expect(rels(i, 0)).toEqual([4, 9, 2, 7, 11]); // E A | D G B
     for (const alt of ['7alt', '7b9b13', '7#9b13', '13b9', '9#5']) {
       for (const [ii2, v2, i2] of [['F#m7', 'B', 'Em7'], ['Dm7', 'G', 'Cmaj7']]) {
@@ -159,6 +172,25 @@ suite('spreads: five and six notes', () => {
     expect(voicingSize(d, ch('Cmaj7'))).toBe(6);
     expect(voicingSize(d, ch('C6'))).toBe(5); // only five notes to give
     expect(voicingSize(d, ch('Cdim7'))).toBe(5);
+  });
+  it('spreads keep the hands close and no half step on top', () => {
+    const step = (a: number, b: number) => 1 + ((((b - a - 1) % 12) + 12) % 12);
+    for (const sym of [...SYMS, 'E7#9b13', 'Dm11', 'G13', 'Am6', 'Cmaj7#11']) {
+      const c = ch(sym);
+      for (const [f, n] of [[spreadShapes, 5], [sixShapes, 6]] as const) {
+        for (const sh of f(c)) {
+          if (!sh.name.includes('spread') && !sh.name.includes('stacked')) continue; // root + rootless fallbacks
+          const lh = sh.name.includes('stacked') || sh.name.startsWith('R·5·7') || sh.name.startsWith('R·♭5·7') ? 3 : 2;
+          expect(step(sh.rels[lh - 1], sh.rels[lh]), `${sym} ${sh.name} ${sh.rels}`).toBeLessThanOrEqual(7);
+          expect(step(sh.rels[n - 2], sh.rels[n - 1]), `${sym} ${sh.name} ${sh.rels}`).toBeGreaterThan(1);
+        }
+        expect(f(c).some((sh) => sh.primary), `${sym} has a first choice`).toBe(true);
+      }
+    }
+    // E7♯9♭13: E B D | C G G♯ (a 7th between the hands, ♯9 under the 3rd on top) is gone; E B D | G♯ C G stays
+    const d = drill('wide-six');
+    expect(checkVoicing([52, 59, 62, 72, 79, 80], ch('E7#9b13'), d, WIDE_RANGE).ok).toBe(false);
+    expect(checkVoicing([52, 59, 62, 68, 72, 79], ch('E7#9b13'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true });
   });
   it('plans a ii–V–I in six notes without leaving the range', () => {
     const d = drill('wide-six');

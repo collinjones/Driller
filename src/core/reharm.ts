@@ -5,17 +5,18 @@
 //     becomes 13 then the altered colour picked (7alt, 7b9b13, 7#9b13 or 13b9); one written altered (E7#9) becomes
 //     13 then the chord as written (E13 -> E7#9). Where the split falls and which dominants split are options too.
 //   Approach chords: the last beat before each new chord borrows a chord that leads into it: the same chord a half
-//     step above or below (side-slipping), or its dominant.
+//     step above or below (side-slipping; Chromatic picks the side the bass is coming from), or its dominant.
 import { buildChart, type BarSpec, type Chart } from './chart';
 import { parseChord, type Chord } from './chords';
 import { mod, simpleName } from './notes';
 import type { VoicingDrill } from './voicings';
 import { plainDominant, resolvesTo } from './voicingShapes';
 
-export type Approach = 'off' | 'above' | 'below' | 'dominant';
+export type Approach = 'off' | 'chromatic' | 'above' | 'below' | 'dominant';
 
 export const APPROACHES: { id: Approach; name: string; tip: string }[] = [
   { id: 'off', name: 'Off', tip: 'No approach chords: the chart as written.' },
+  { id: 'chromatic', name: 'Chromatic', tip: 'The same chord a half step away, on the side the bass comes from, so it keeps moving the same way (Cmaj7 C♯m7 → Dm7, Fmaj7 E♭m7 → Dm7).' },
   { id: 'above', name: '½ step above', tip: 'The same chord a half step above, on the last beat before it (E♭m7 → Dm7).' },
   { id: 'below', name: '½ step below', tip: 'The same chord a half step below, on the last beat before it (C♯m7 → Dm7).' },
   { id: 'dominant', name: 'Its dominant', tip: 'The dominant of the next chord, on the last beat before it (A7 → Dm7).' },
@@ -216,6 +217,12 @@ function moves(c: Chord): string {
 export function approachChord(target: string, prev: string, kind: Approach): string | null {
   if (kind === 'off') return null;
   const t = parseChord(target), p = parseChord(prev);
+  if (kind === 'chromatic') {
+    // the side the bass comes from (rising into the target: from below); a tritone away, from above
+    const d = mod(t.root.pc - p.root.pc, 12);
+    if (d === 1 || d === 11) return null; // already a half step away
+    kind = d >= 1 && d <= 5 ? 'below' : 'above';
+  }
   const pc = kind === 'dominant' ? t.root.pc + 7 : t.root.pc + (kind === 'above' ? 1 : -1);
   const sym = simpleName(pc, kind !== 'below') + (kind === 'dominant' ? '7' : quality(target));
   if (sym === target || sym === prev || mod(p.root.pc - pc, 12) === 0) return null; // already there (a V, a tritone sub)

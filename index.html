@@ -56,6 +56,7 @@
         <div class="hand-h" id="rhHead"><span class="art" id="artRh"></span>Right hand</div>
         <div class="drill-row"><select id="exercise" aria-label="Drill"></select><span class="info" data-icon="info" id="exInfo" data-tip-from="exDesc" aria-label="About this drill"></span></div>
         <div id="exDesc" class="tip-src"></div>
+        <div class="rule-chips" id="exRules" role="group" aria-label="Rules: click for examples" hidden></div>
         <div id="soloBox">
           <div class="row"><span class="row-ico" data-icon="info" data-tip-from="soloStyleHelp"></span><select id="soloStyle" class="grow" aria-label="Style"></select>
             <div class="popwrap"><button type="button" id="soloMixBtn" class="icon-btn solo-new" data-icon="sliders" data-tip="Vocabulary mix: how much of each" aria-label="Vocabulary mix"></button>
@@ -88,6 +89,7 @@
         <div class="seg level-seg" id="lhLevelSeg" data-for="lhLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button></div>
           <div class="drill-row"><select id="togetherLh" aria-label="Left hand"></select><span class="info" data-icon="info" data-tip-from="lhDesc" aria-label="About this drill"></span></div>
           <div id="lhDesc" class="tip-src"></div>
+          <div class="rule-chips" id="lhRules" role="group" aria-label="Left-hand rules: click for examples" hidden></div>
         </div>
       </div>
     </details>
@@ -157,7 +159,7 @@
         <label class="row pic" id="stopGoRow"><span class="art" id="artStopGo" data-tip="Stop &amp; go" data-tip-from="stopGoHelp"></span><span>Stop &amp; go</span><input id="stopGo" type="checkbox"></label>
         <div id="stopGoHelp" class="tip-src">The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.</div>
         <label class="row pic" id="approachRow"><span class="row-ico" data-icon="approach" data-tip="Approach chords" data-tip-from="approachHelp"></span><span>Approach</span><select id="approach"></select></label>
-        <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (side-slipping), or its dominant. Added chords are shown small on the chart. A chord only one beat long has no beat to spare.</div>
+        <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (side-slipping; Chromatic takes the side the bass is coming from), or its dominant. Added chords are shown small on the chart. A chord only one beat long has no beat to spare.</div>
         <div id="walkingHelp" class="tip-src"></div>
         <label class="row pic" id="walkingRow"><span class="art" id="artWalking" data-tip="Walking bass: quarter notes instead of the two-feel" data-tip-from="walkingHelp"></span><span>Walking bass</span><input id="walking" type="checkbox"></label>
       </div>
@@ -169,9 +171,9 @@
         <label class="row pic" id="tensionRow"><span class="row-ico" data-icon="spark" data-tip="13 → alt" data-tip-from="tensionHelp"></span><span>Split dominants</span><input id="tension" type="checkbox"></label>
         <div id="tensionHelp" class="tip-src">Each dominant is split in two: natural first (G13), then altered (G7alt), before it resolves. Keep the shape and move just one or two inner voices to the alterations. Only for drills with colours: guide tones and shells sound the same either way.</div>
         <select id="tensionAlt" hidden aria-label="Altered half"></select>
-        <div class="row"><span class="row-ico" data-icon="spark" data-tip="Altered half: what the 9 and 13 move to on a plain dominant. A dominant written altered (E7♯9) keeps its own colours, unless Override is on."></span>
+        <div class="row"><span class="row-ico" data-icon="accidental" data-tip="Altered half: what the 9 and 13 move to on a plain dominant. A dominant written altered (E7♯9) keeps its own colours, unless Override is on."></span>
           <div class="seg grow" id="tensionAltSeg" data-for="tensionAlt" role="group" aria-label="Altered half"></div></div>
-        <label class="row pic"><span class="row-ico" data-icon="spark" data-tip="Override written: the colour picked replaces what a dominant is written with too: E7♯9, G13, G7♭9 all become 13, then the picked colour. Off: only a plain 7 gets it."></span><span>Override written chords</span><input id="tensionOver" type="checkbox"></label>
+        <label class="row pic"><span class="row-ico" data-icon="override" data-tip="Override written: the colour picked replaces what a dominant is written with too: E7♯9, G13, G7♭9 all become 13, then the picked colour. Off: only a plain 7 gets it."></span><span>Override written chords</span><input id="tensionOver" type="checkbox"></label>
         <select id="tensionAt" hidden aria-label="Split at"></select>
         <div class="row"><span class="row-ico" data-icon="metronome" data-tip="Where the altered half starts"></span>
           <div class="seg grow" id="tensionAtSeg" data-for="tensionAt" role="group" aria-label="Split at"></div></div>
@@ -187,6 +189,7 @@
       <div class="sec-body">
         <label class="row pic" id="autoPlayRow"><span class="row-ico" data-icon="play" data-tip="Play it for me" data-tip-from="autoPlayHelp"></span><span>Play it for me</span><input id="autoPlay" type="checkbox"></label>
         <div id="autoPlayHelp" class="tip-src"></div>
+        <label class="row pic" id="autoOctaveRow"><span class="row-ico" data-icon="octaveUp" data-tip="Up an octave: Auto-play sounds (and lights the keys) 12 semitones higher than written. The hints and messages still name the notes as written. Can be switched while it plays."></span><span>Up an octave</span><input id="autoOctave" type="checkbox"></label>
         <div class="row preset-row" id="autoRhythmRow"><select id="autoRhythm" aria-label="Rhythm"></select>
           <span class="icon-actions">
             <button id="rhythmNew" class="icon-btn" data-icon="plus" title="A rhythm of your own, starting from this one" aria-label="New rhythm from this"></button>
@@ -370,6 +373,11 @@
   <label class="row"><span>While playing, Space</span><select id="spaceKey"><option value="pause">pauses and resumes</option><option value="stop">stops</option></select></label>
   <div class="help">Space always starts. A resume counts in a bar, then goes on from the next beat.</div>
   <div class="dlg-actions"><button id="settingsClose" class="primary">Done</button></div>
+</dialog>
+
+<dialog id="rulesDlg" aria-label="Rules, by example">
+  <div class="rx-head"><h2 id="rulesTitle"></h2><span class="spacer"></span><button id="rulesClose" type="button">Close</button></div>
+  <div id="rulesBody"></div>
 </dialog>
 
 <dialog id="summary">

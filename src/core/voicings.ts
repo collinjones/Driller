@@ -170,8 +170,10 @@ function withWritten(all: Shape[], c: Chord): Shape[] {
 /** A drill defined by its shapes: required = the rels every shape has, colours = the rest. */
 function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'taste'> & { leeway?: number; taste?: Partial<Taste> }): VoicingDrill {
   const own = d.shapes!;
+  // the rules list only shapes the drill's width can hold: a wider stacking is never suggested or accepted
+  const fits = (c: Chord) => { const all = own(c); const ok = all.filter((sh) => shapeSpan(sh) <= d.maxSpan); return ok.length ? ok : all; };
   const shapes = (c: Chord, next?: Chord): Shape[] => {
-    const all = own(c);
+    const all = fits(c);
     if (!plainDominant(c)) return withWritten(all, c);
     // altered drills: a dominant that resolves takes at least one alteration
     if (d.alterResolving && resolvesTo(c, next)) {
@@ -360,7 +362,7 @@ const DRILL_LIST: VoicingDrill[] = [
     reach: 'wide',
     size: 4,
     shapes: bossaShapes,
-    maxSpan: 19,
+    maxSpan: 20, // drop 3 on a dominant (3 up to 13 over two octaves) is 20 wide
     shapeWord: 'a drop-2 or drop-3 voicing',
     taste: { centre: 62 },
   }),
@@ -368,7 +370,7 @@ const DRILL_LIST: VoicingDrill[] = [
     id: 'wide-spread',
     name: 'Spreads, 5 notes · Bill Evans',
     level: 'fundamentals',
-    description: 'Two hands, five notes. Left hand: the root and 7th (or the root and 3rd). Right hand: the other guide tone with the 9 and the 5 or 13, close together, any inversion (Cmaj7: C B | E A D). Half-diminished chords take the 11 or ♭13 for the 9. Keep the top note moving smoothly.',
+    description: 'Two hands, five notes. Left hand: the root and 7th (or the root and 3rd). Right hand: the other guide tone with the 9 and the 5 or 13, close together, in an inversion that starts within a 5th of the left hand, with no half step on top (Cmaj7: C B | E A D). Half-diminished chords take the 11 or ♭13 for the 9. Keep the top note moving smoothly.',
     reach: 'wide',
     size: 5,
     shapes: spreadShapes,
@@ -381,7 +383,7 @@ const DRILL_LIST: VoicingDrill[] = [
     id: 'wide-shell-4ths',
     name: 'Shell + 4ths · two hands',
     level: 'fundamentals',
-    description: 'Two hands, five notes, no root, close together. Left hand: the 3rd and 7th (or 7th and 3rd). Right hand: three notes just above. Minor: 5 R 11 (Dm11: F C | A D G). Dominant: 9 5 R (G9: B F | A D G). Major: 3 and 6 below, 9 5 7 on top (Cmaj7: E A | D G B). Altered dominants: ♯9 ♭13 ♭9 (G7alt: B F | B♭ E♭ A♭). Half-diminished: ♭5 R 11.',
+    description: 'Two hands, five notes, no root, close together. Left hand: the 3rd and 7th (or 7th and 3rd). Right hand: three notes just above. The hands at most a 5th apart. Minor: 5 R 11 over 7·3, or 9 5 R over 3·7 (Dm11: C F | A D G, Dm9: F C | E A D). Dominant: 9 5 R (G9: B F | A D G). Major: 3 and 6 below, 9 5 7 on top (Cmaj7: E A | D G B). Altered dominants: ♯9 ♭13 ♭9 (G7alt: B F | B♭ E♭ A♭). Half-diminished: ♭5 R 11 over 7·3, or R 11 ♭13 over 3·7 (Bm7♭5: A D | F B E, D A | B E G).',
     reach: 'wide',
     size: 5,
     shapes: shellFourthsShapes,
@@ -407,7 +409,7 @@ const DRILL_LIST: VoicingDrill[] = [
     id: 'wide-upper',
     name: 'Upper-structure triads',
     level: 'beyond',
-    description: 'Five notes on dominants: left hand plays the tritone (3 and 7), right hand a triad above it: II (9 ♯11 13), ♭VI (♭13 R ♯9) or ♯iv minor (♯11 13 ♭9). Into a minor chord, the plan reaches for ♭VI. Other chords: four notes, rootless A/B.',
+    description: 'Five notes on dominants: left hand plays the tritone (3 and 7), right hand a triad sitting right on top of it (the inversion that starts on the first triad tone above): II (9 ♯11 13), ♭VI (♭13 R ♯9) or ♯iv minor (♯11 13 ♭9). Into a minor chord, the plan reaches for ♭VI. Other chords: four notes, rootless A/B.',
     reach: 'wide',
     size: 5,
     shapes: upperShapes,
@@ -456,7 +458,9 @@ export function shapeSpan(sh: Pick<Shape, 'rels' | 'gaps'>): number {
  */
 export function hintWindow(best: number[], range: Range): Range {
   if (!best.length) return range;
-  return { lo: Math.max(range.lo, best[0] - 2), hi: Math.min(range.hi, best[best.length - 1] + 2) };
+  // an exception's voicing may sit outside the range: keep its own notes in the window
+  const lo = best[0], hi = best[best.length - 1];
+  return { lo: Math.min(lo, Math.max(range.lo, lo - 2)), hi: Math.max(hi, Math.min(range.hi, hi + 2)) };
 }
 
 /** The drill's shapes over a chord that fit the hand (all of them if none would). */
@@ -493,6 +497,10 @@ export interface VoicingCheck {
   /** A right voicing in itself, but the drill wants this dominant altered (see mustAlter). */
   unaltered: boolean;
   inRange: boolean;
+  /** How the rules bend for this chord, when no legal voicing fits the range (null: they don't). */
+  stretch: RuleException | null;
+  /** This voicing is right only by that exception (outside the range, or muddy where that's allowed). */
+  exception: boolean;
 }
 
 export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): VoicingCheck {
@@ -508,13 +516,18 @@ export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill,
   const badShape = notesOk && !!drill.shapes && !shape;
   const ok = notesOk && !badShape;
   const unaltered = !ok && mustAlter(drill, chord, next) && checkVoicing(notes, chord, drill, range).ok;
-  const below = notes.filter((n) => n < range.lo);
-  const above = notes.filter((n) => n > range.hi);
-  const muddy = isMuddy(notes);
+  const stretch = ruleException(chord, drill, range, next);
+  const r = stretch?.range ?? range;
+  const below = notes.filter((n) => n < r.lo);
+  const above = notes.filter((n) => n > r.hi);
+  const mud = isMuddy(notes);
+  const muddy = mud && stretch?.kind !== 'mud';
   const tooWide = range.reach !== undefined && notes.length > 1 && notes[notes.length - 1] - notes[0] > range.reach;
+  const inRange = !below.length && !above.length && !muddy && !tooWide;
+  const exception = !!stretch && ok && inRange && (notes.some((n) => n < range.lo || n > range.hi) || mud);
   return {
     wrong, missing, doubled, count: notes.length, size, ok, shape: shape?.name ?? null, badShape,
-    below, above, muddy, tooWide, unaltered, inRange: !below.length && !above.length && !muddy && !tooWide,
+    below, above, muddy, tooWide, unaltered, inRange, stretch, exception,
   };
 }
 
@@ -616,24 +629,60 @@ function stepCost(a: number[], b: number[], drill: VoicingDrill): number {
 
 interface Candidate { v: number[]; cost: number }
 
-const cache = new Map<string, Candidate[]>();
+/**
+ * The exception to the rules for one chord: when no voicing that keeps every rule fits the range, the rules bend
+ * in this order, as little as they can, and voicings of the first kind that works count as right:
+ * 'register': the range stretches `by` semitones at both ends (at most MAX_STRETCH);
+ * 'mud': then a muddy interval at the bottom is allowed too (in the range stretched by `by`, 0 = not stretched).
+ * Notes, shapes, the drill's width and the hand span never bend.
+ */
+export interface RuleException { kind: 'register' | 'mud'; by: number; range: Range }
+/** How far the register may stretch: an octave, so any shape the hand can hold finds a place. */
+export const MAX_STRETCH = 12;
 
-/** Valid voicings in range and within the drill's span, each with its sound cost. */
+const cache = new Map<string, { list: Candidate[]; ex: RuleException | null }>();
+
+/** How the rules bend for `chord` in `range` (null: a legal voicing fits). */
+export function ruleException(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): RuleException | null {
+  return candidateSet(chord, drill, range, next).ex;
+}
+
+/** Voicings of the first rung of the exception ladder that has any (see RuleException). */
 function candidates(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): Candidate[] {
+  return candidateSet(chord, drill, range, next).list;
+}
+
+function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): { list: Candidate[]; ex: RuleException | null } {
   const key = `${drill.id}|${chord.sym}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
+  const stretched = (by: number): Range => ({ ...range, lo: range.lo - by, hi: range.hi + by });
+  let found: { list: Candidate[]; ex: RuleException | null } = { list: legalIn(chord, drill, range, range, next, false), ex: null };
+  for (const kind of ['register', 'mud'] as const) {
+    for (let by = kind === 'register' ? 1 : 0; !found.list.length && by <= MAX_STRETCH; by++) {
+      const r = stretched(by);
+      const list = legalIn(chord, drill, r, range, next, kind === 'mud');
+      if (list.length) found = { list, ex: { kind, by, range: r } };
+    }
+  }
+  if (cache.size > 500) cache.clear();
+  cache.set(key, found);
+  return found;
+}
+
+/** Voicings keeping the drill's rules inside `within` (muddy ones too, if `mud`), costed for the player's `range`. */
+function legalIn(chord: Chord, drill: VoicingDrill, within: Range, range: Range, next: Chord | undefined, mud: boolean): Candidate[] {
   const out: Candidate[] = [];
   const span = spanLimit(drill, range);
   const keep = (v: number[], shape: Shape | null) => {
-    if (v[0] >= range.lo && v[v.length - 1] <= range.hi && v[v.length - 1] - v[0] <= span && !isMuddy(v)) {
+    if (v[0] >= within.lo && v[v.length - 1] <= within.hi && v[v.length - 1] - v[0] <= span && (mud || !isMuddy(v))) {
       out.push({ v, cost: soundCost(v, chord, drill, range, next, shape) });
     }
   };
   if (drill.shapes) {
     for (const sh of drill.shapes(chord, next)) {
       const pcs = sh.rels.map((r) => mod(chord.root.pc + r, 12));
-      for (let m = range.lo + mod(pcs[0] - range.lo, 12); m <= range.hi; m += 12) {
+      for (let m = within.lo + mod(pcs[0] - within.lo, 12); m <= within.hi; m += 12) {
         const v = [m];
         shapeSteps(sh).forEach((s) => v.push(v[v.length - 1] + s));
         keep(v, sh);
@@ -645,13 +694,11 @@ function candidates(chord: Chord, drill: VoicingDrill, range: Range, next?: Chor
       const pcs = [...req, ...extra].map((r) => mod(chord.root.pc + r, 12));
       const place = (i: number, acc: number[]) => {
         if (i === pcs.length) { keep([...acc].sort((x, y) => x - y), null); return; }
-        for (let m = range.lo + mod(pcs[i] - range.lo, 12); m <= range.hi; m += 12) place(i + 1, [...acc, m]);
+        for (let m = within.lo + mod(pcs[i] - within.lo, 12); m <= within.hi; m += 12) place(i + 1, [...acc, m]);
       };
       place(0, []);
     }
   }
-  if (cache.size > 500) cache.clear();
-  cache.set(key, out);
   return out;
 }
 

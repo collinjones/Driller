@@ -189,6 +189,14 @@ describe('approach chords', () => {
     expect(approachChord('Cmaj7', 'G7', 'dominant')).toBeNull(); // already its V
     expect(approachChord('Cmaj7', 'Db7', 'above')).toBeNull(); // already a half step above
   });
+  it('chromatic: a half step away, on the side the bass comes from', () => {
+    expect(approachChord('Dm7', 'Cmaj7', 'chromatic')).toBe('C#m7'); // rising: from below
+    expect(approachChord('Dm7', 'Fmaj7', 'chromatic')).toBe('Ebm7'); // falling: from above
+    expect(approachChord('Cmaj7', 'G7', 'chromatic')).toBe('Bmaj7'); // up a 4th: from below
+    expect(approachChord('Cmaj7', 'F#7', 'chromatic')).toBe('Dbmaj7'); // a tritone: from above
+    expect(approachChord('Cmaj7', 'Db7', 'chromatic')).toBeNull(); // already a half step away
+    expect(approachChord('Cmaj7', 'B7', 'chromatic')).toBeNull();
+  });
   it('takes the last beat before each new chord', () => {
     const c = reharm(parseChartText('| Cmaj7 | Dm7 | G7 | Cmaj7 |'), { ...OFF, approach: 'above' });
     expect(layout(c)).toEqual(['Cmaj7:3 Ebm7:1*', 'Dm7:3 Ab7:1*', 'G7:3 Dbmaj7:1*', 'Cmaj7:4']);

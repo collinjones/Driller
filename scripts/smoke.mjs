@@ -17,7 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'toolshed-smoke-'));
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -78,6 +78,7 @@ try {
     window.__toolshed.app.setLoop(null);
     if ($('stopGo').checked) $('stopGo').click();
     if ($('autoPlay').checked) $('autoPlay').click();
+    if ($('autoOctave').checked) $('autoOctave').click();
     if ($('tensionOver').checked) { $('tensionOver').checked = false; $('tensionOver').dispatchEvent(new Event('change')); }
     if ($('tension').checked) { $('tension').checked = false; $('tension').dispatchEvent(new Event('change')); }
     set('approach', 'off'); set('tensionAlt', 'alt'); set('tensionAt', 'half'); set('tensionWhich', 'resolving');
@@ -462,6 +463,36 @@ try {
       await shot('autoplay-card');
       await evaluate(`(() => { document.getElementById('secAuto').open = false; })()`);
     }
+  });
+
+  // Auto-play up an octave: the same line, sounded and lit 12 higher, still graded as written
+  await section('octave', async () => {
+    const o = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('tempo', 200);
+      if (!$('autoPlay').checked) $('autoPlay').click();
+      const play = async () => {
+        const lit = [];
+        $('startBtn').click();
+        const S = window.__toolshed.session, on = S.cfg.onAutoNote;
+        S.cfg.onAutoNote = (m, down, hand) => { if (down) lit.push(m); on(m, down, hand); };
+        while (window.__toolshed.session) await sleep(15);
+        await sleep(100);
+        return { lit, correct: S.grading.grader.stats.correct, slots: S.grading.grader.stats.slots };
+      };
+      const plain = await play();
+      $('autoOctave').click();
+      const sum = $('sumAuto').textContent;
+      const up = await play();
+      $('autoOctave').click(); $('autoPlay').click();
+      return { plain, up, sum };
+    })()`);
+    if (VERBOSE) console.log(o);
+    check(o.sum === 'on · 8va', `octave: summed up as 8va: ${o.sum}`);
+    check(o.up.lit.length > 0 && o.up.lit.length === o.plain.lit.length && o.up.lit.every((m, i) => m === o.plain.lit[i] + 12),
+      `octave: lights the same notes 12 up: ${JSON.stringify({ plain: o.plain.lit, up: o.up.lit })}`);
+    check(o.up.correct === o.up.slots && o.up.slots > 0 && o.up.correct === o.plain.correct, `octave: still graded as written: ${JSON.stringify(o)}`);
   });
 
   // Rhythms of the player's own: start one from Charleston, edit its grid (one or two bars), rename it; Auto-play
@@ -979,6 +1010,64 @@ try {
 
   // Quick setup wizard: each page drives the sidebar controls; options follow the tab
   // Practice chords (Comping): 13 → alt splits the V, Approach adds a chord before each change; both reach the grader
+  await section('rules', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id);
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const chips = (id) => [...$(id).querySelectorAll('.rchip')].map((b) => b.textContent);
+      const out = {};
+      out.linesHidden = $('exRules').hidden && $('lhRules').hidden;
+      $('tabComping').click(); $('handLeft').click();
+      set('compRange', 'full'); set('handSpan', '14');
+      set('exercise', 'lh-rootless-4');
+      out.chips = chips('exRules');
+      out.short = $('exRules').offsetHeight < 60;
+      out.closed = !$('rulesDlg').open;
+      $('exRules').querySelector('[data-sec="moves"]').click();
+      out.open = $('rulesDlg').open;
+      out.secs = [...document.querySelectorAll('#rulesBody .rx-sec')].map((x) => x.dataset.sec);
+      out.focus = document.querySelector('#rulesBody .rx-sec.focus')?.dataset.sec;
+      out.pics = document.querySelectorAll('#rulesBody svg.minikbd').length;
+      $('rulesClose').click();
+      out.closedAgain = !$('rulesDlg').open;
+      set('exercise', 'lh-shells-3'); set('compRange', 'd3-a4');
+      out.warn = $('exRules').querySelector('.rchip.warn')?.textContent ?? '';
+      $('exRules').querySelector('.rchip.warn')?.click();
+      out.exPics = document.querySelectorAll('#rulesBody .rx-sec[data-sec="exceptions"] svg').length;
+      $('rulesClose').click();
+      set('compRange', 'full');
+      out.warnGone = !$('exRules').querySelector('.rchip.warn');
+      $('handWide').click(); set('exercise', 'wide-upper');
+      $('exRules').querySelector('[data-sec="shapes"]').click();
+      out.triads = [...document.querySelectorAll('#rulesBody .rx-sec[data-sec="shapes"] .grp text')].map((t) => t.textContent);
+      $('rulesClose').click(); $('handLeft').click();
+      $('tabTogether').click();
+      out.together = $('exRules').hidden && !$('lhRules').hidden && chips('lhRules').length > 3;
+      return out;
+    })()`);
+    check(r.linesHidden, 'rules: no rule chips on Lines');
+    check(r.chips.join() === '4 notes,no root,≤ 11,smooth,examples ›' && r.short, 'rules: a compact row of chips: ' + r.chips.join(' | '));
+    check(r.closed && r.open && r.closedAgain, 'rules: the examples stay hidden until a chip opens them, and close');
+    check(r.secs.join() === 'shapes,moves,width,mud' && r.focus === 'moves' && r.pics >= 8, 'rules: the dialog shows each rule as pictures, at the chip\'s rule: ' + JSON.stringify(r));
+    check(r.warn === '1 exception' && r.exPics === 1 && r.warnGone, 'rules: an exception chip in D3–A4 opens its picture: ' + r.warn);
+    check(r.together, 'rules: Together shows the left hand\'s chips');
+    check(r.triads.join() === 'A,E♭,C♯m', 'rules: upper structures name their triads: ' + r.triads.join());
+    if (SHOTS) {
+      await evaluate(`(() => { const $ = (id) => document.getElementById(id); const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+        $('tabComping').click(); set('exercise', 'lh-rootless-alt'); })()`);
+      await shot('rules-chips');
+      await evaluate(`document.querySelector('#exRules [data-sec="shapes"]').click()`);
+      await shot('rules-dialog');
+      await evaluate(`document.querySelector('#rulesBody .rx-sec[data-sec="dominants"]').scrollIntoView()`);
+      await shot('rules-dialog-2');
+      await evaluate(`document.getElementById('rulesClose').click()`);
+      await evaluate(`(() => { const $ = (id) => document.getElementById(id); const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+        $('handWide').click(); set('exercise', 'wide-upper'); $('exRules').querySelector('[data-sec="shapes"]').click(); })()`);
+      await shot('rules-upper');
+      await evaluate(`(() => { document.getElementById('rulesClose').click(); document.getElementById('handLeft').click(); })()`);
+    }
+  });
+
   await section('practice', async () => {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));

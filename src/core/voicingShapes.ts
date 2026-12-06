@@ -2,7 +2,7 @@
 // A shape lists rels (semitones above the chord root, 0..11) from the bottom note up; each note sits above the
 // one before it, less than an octave higher.
 import type { Chord } from './chords';
-import { mod } from './notes';
+import { mod, spell } from './notes';
 
 export interface Shape {
   /** Shown to the player: "A", "drop 2", "4ths"… ('' = an unnamed inversion). */
@@ -269,10 +269,20 @@ export function bossaShapes(c: Chord): Shape[] {
 // ---------------------------------------------------------------- upper structures
 
 /** A major (or minor) triad on a degree of a dominant, and what it adds. */
-interface UpperTriad { name: string; rels: number[]; altered: boolean }
-const II: UpperTriad = { name: 'II', rels: [2, 6, 9], altered: false }; // 9 #11 13
-const bVI: UpperTriad = { name: '♭VI', rels: [8, 0, 3], altered: true }; // b13 R #9
-const sIVm: UpperTriad = { name: '♯iv', rels: [6, 9, 1], altered: true }; // #11 13 b9
+interface UpperTriad { name: string; rels: number[]; altered: boolean; deg: number; minor: boolean }
+const II: UpperTriad = { name: 'II', rels: [2, 6, 9], altered: false, deg: 2, minor: false }; // 9 #11 13
+const bVI: UpperTriad = { name: '♭VI', rels: [8, 0, 3], altered: true, deg: 6, minor: false }; // b13 R #9
+const sIVm: UpperTriad = { name: '♯iv', rels: [6, 9, 1], altered: true, deg: 4, minor: true }; // #11 13 b9
+
+/**
+ * The triad an upper-structure shape puts on top, named on this chord: "II triad" on G7 is an A triad
+ * (sym 'A', pcs A C♯ E). Null for any other shape.
+ */
+export function upperTriad(shape: string, c: Chord): { sym: string; degree: string; pcs: number[] } | null {
+  const t = [II, bVI, sIVm].find((u) => shape === `${u.name} triad`);
+  if (!t) return null;
+  return { sym: spell(c.root, t.deg, t.rels[0]) + (t.minor ? 'm' : ''), degree: t.name, pcs: t.rels.map((r) => mod(c.root.pc + r, 12)) };
+}
 
 /** Which upper-structure triads suit a dominant, from what's written on it. */
 function upperTriads(c: Chord): UpperTriad[] {
@@ -284,18 +294,19 @@ function upperTriads(c: Chord): UpperTriad[] {
 }
 
 /**
- * Upper structures: on a dominant the left hand plays the tritone (3 and 7) and the right hand a triad above it,
- * any inversion: II for 9 #11 13, ♭VI for b13 #9, ♯iv minor for 13 b9 #11. Other chords use rootless A/B.
+ * Upper structures: on a dominant the left hand plays the tritone (3 and 7), close, and the right hand a triad
+ * right on top of it (the inversion that starts on the first triad tone above the tritone): II for 9 #11 13, ♭VI for b13 #9, ♯iv minor for 13 b9 #11. Other chords use rootless A/B.
  */
 export function upperShapes(c: Chord): Shape[] {
   if (!c.dominant || c.third !== 4 || c.type !== '7') return rootlessShapes(c);
   const out: Shape[] = [];
   for (const t of upperTriads(c)) {
     for (const lh of [[c.third, c.seventh], [c.seventh, c.third]]) {
-      for (let i = 0; i < 3; i++) {
-        const tri = [...t.rels.slice(i), ...t.rels.slice(0, i)];
-        out.push({ name: `${t.name} triad`, rels: [...lh, ...tri], primary: true });
-      }
+      // the triad sits right on the tritone: the inversion whose bottom note is the first triad tone above it
+      const above = (r: number) => mod(r - lh[1], 12);
+      const i = t.rels.indexOf([...t.rels].sort((a, b) => above(a) - above(b))[0]);
+      const tri = [...t.rels.slice(i), ...t.rels.slice(0, i)];
+      out.push({ name: `${t.name} triad`, rels: [...lh, ...tri], primary: true, gaps: [0, 0, 0, 0] });
     }
   }
   return dedupe(out);
@@ -331,6 +342,33 @@ export function colourFit(rels: number[], c: Chord, next?: Chord): number {
 
 // ---------------------------------------------------------------- spreads (two hands, 5 and 6 notes)
 
+/**
+ * The widest step from the left hand's top note up to the right hand's bottom one in a spread: a perfect 5th.
+ * Wider leaves a hole in the middle of the voicing (E B D | C G G♯ on E7♯9♭13).
+ */
+export const SPREAD_GAP = 7;
+
+const stepUp = (a: number, b: number) => 1 + mod(b - a - 1, 12);
+
+/**
+ * Keep the spreads that sound as one voicing: the hands at most SPREAD_GAP apart and no half step on top (the top
+ * note is heard as the melody; ♯9 under the 3rd up there just clashes). `lh` is how many notes the left hand holds.
+ * If a chord would be left with none, the closest ones stay. When every first choice goes, the cheapest left takes over.
+ */
+function playableSpreads(all: { sh: Shape; lh: number }[]): Shape[] {
+  const gapOf = ({ sh, lh }: { sh: Shape; lh: number }) => stepUp(sh.rels[lh - 1], sh.rels[lh]);
+  const topHalf = ({ sh }: { sh: Shape }) => stepUp(sh.rels[sh.rels.length - 2], sh.rels[sh.rels.length - 1]) === 1;
+  let kept = all.filter((x) => gapOf(x) <= SPREAD_GAP && !topHalf(x));
+  if (!kept.length && all.length) {
+    const least = Math.min(...all.map(gapOf));
+    kept = all.filter((x) => gapOf(x) === least);
+  }
+  const shapes = kept.map((x) => x.sh);
+  if (!shapes.length || shapes.some((sh) => sh.primary)) return shapes;
+  const cheapest = Math.min(...shapes.map((sh) => sh.odd ?? 1));
+  return shapes.map((sh) => ((sh.odd ?? 1) === cheapest ? { ...sh, primary: true, odd: undefined } : sh));
+}
+
 /** Every shape's notes are distinct and it has `size` of them. */
 const whole = (shapes: Shape[], size: number) => shapes.filter((sh) => sh.rels.length === size && new Set(sh.rels).size === size);
 
@@ -352,13 +390,13 @@ export function spreadShapes(c: Chord): Shape[] {
       }
     }
   }
-  const shapes = dedupe(whole(out, 5));
+  const shapes = playableSpreads(dedupe(whole(out, 5)).map((sh) => ({ sh, lh: 2 })));
   return shapes.length ? shapes : fallbackShapes(c, 5);
 }
 
 /** The textbook right hands for shell + 4ths, by chord kind. */
 const SHELL_RH: Record<'minor' | 'half' | 'dominant' | 'altered' | 'major', number[][]> = {
-  minor: [[7, 0, 5]], // 5 R 11
+  minor: [[7, 0, 5], [2, 7, 0]], // 5 R 11 (over 7·3) · 9 5 R (over 3·7: Gm7 B♭ F | A D G)
   half: [[6, 0, 5]], // ♭5 R 11: the minor's 5 R 11 with its ♭5
   dominant: [[2, 7, 0], [9, 2, 7]], // 9 5 R · 13 9 5
   altered: [[3, 8, 1], [8, 1, 6]], // ♯9 ♭13 ♭9 · ♭13 ♭9 ♭5
@@ -375,8 +413,13 @@ const SHELL_STEPS: { steps: number[]; odd: number }[] = [
   ...[[6, 5], [5, 6], [5, 4], [4, 5], [5, 3], [3, 5], [5, 2], [2, 5], [6, 4], [4, 6], [6, 2], [2, 6]].map((steps) => ({ steps, odd: 3 })),
 ];
 
-/** The widest step from the left hand's top note up to the right hand's bottom one: a minor 7th (F B | A D G). */
-const SHELL_GAP = 10;
+/** The widest step from the left hand's top note up to the right hand's bottom one: a 5th (C F | A D G, not F C | A D G). */
+const SHELL_GAP = 7;
+/**
+ * When a left hand has no right hand within SHELL_GAP (G9♯5 over 7·3: F B), its closest one up to a minor 7th
+ * counts (F B | C D A♭), so both left hands stay open to the plan.
+ */
+const SHELL_GAP_MAX = 10;
 
 /** A dominant with both colour slots altered (♭9 or ♯9, and ♭13): its right hand draws on the whole altered scale. */
 const fullyAltered = (c: Chord): boolean =>
@@ -384,10 +427,11 @@ const fullyAltered = (c: Chord): boolean =>
 
 /**
  * Shell + 4ths, five notes, no root, stacked close: the left hand plays the guide tones (3·7 or 7·3), the right hand
- * three notes just above, built on 4ths. Minor: 5 R 11 (Dm11: F C | A D G); dominant: 9 5 R (G9: B F | A D G);
+ * three notes just above, built on 4ths. Minor: 5 R 11 over 7·3 (Dm11: C F | A D G) or 9 5 R over 3·7 (F C | E A D);
+ * dominant: 9 5 R (G9: B F | A D G);
  * altered ♯9 ♭13 ♭9; half-diminished ♭5 R 11. Major chords: 3·6 in the left hand and 9 5 7 on top (Cmaj7:
  * E A | D G B; C6: E A | D G C). Other right hands from the chord's scale count too, at a cost (SHELL_STEPS), so a
- * written colour always has a voicing near the last one. The right hand starts at most a minor 7th above the left.
+ * written colour always has a voicing near the last one. The right hand starts at most a 5th above the left (SHELL_GAP).
  * Diminished and augmented chords take the root under a rootless voicing.
  */
 export function shellFourthsShapes(c: Chord): Shape[] {
@@ -403,13 +447,14 @@ export function shellFourthsShapes(c: Chord): Shape[] {
   const textbook = SHELL_RH[kind].map((t) => t.join());
   const rhs = new Map<string, number>(); // right hand -> its cost (0 = textbook)
   for (const t of SHELL_RH[kind]) rhs.set(t.join(), 0);
-  // the others: any on a dominant (where a colour moves a half step at 13 → alt); elsewhere pure 4ths, for a written
-  // colour the textbook one lacks (Am9, Am13), or 9 ♯11 7 on a major chord that writes the ♯11
+  // the others: any on a dominant (where a colour moves a half step at 13 → alt); elsewhere pure 4ths on minor chords
+  // (Am9 over 7·3: G C | F♯ B E) or for a written colour the textbook one lacks, or 9 ♯11 7 on a major chord that writes the ♯11
   const f = c.flags;
   const want = [f.n9 && 2, f.n11 && 5, f.s11 && 6, f.n13 && 9].filter((r): r is number => typeof r === 'number');
   const lacking = want.some((r) => !SHELL_RH[kind].some((t) => t.includes(r)));
-  const others = kind === 'dominant' || kind === 'altered' ? SHELL_STEPS : lacking ? SHELL_STEPS.filter((x) => x.steps.join() === '5,5') : [];
+  const others = kind === 'dominant' || kind === 'altered' ? SHELL_STEPS : lacking || kind === 'minor' ? SHELL_STEPS.filter((x) => x.steps.join() === '5,5') : [];
   if (kind === 'major' && f.s11) rhs.set('2,6,11', 2);
+  if (kind === 'half') rhs.set('0,5,8', 1); // R 11 ♭13 close over 3·7 (Bm7♭5: D A | B E G), where ♭5 R 11 would sit a 6th up
   for (const { steps, odd: cost } of others) {
     for (const start of scale) {
       const t = [start, mod(start + steps[0], 12), mod(start + steps[0] + steps[1], 12)];
@@ -417,7 +462,7 @@ export function shellFourthsShapes(c: Chord): Shape[] {
       if (t.every((r) => scale.includes(r)) && (rhs.get(k) ?? Infinity) > cost) rhs.set(k, cost);
     }
   }
-  const out: Shape[] = [];
+  const byLh = new Map<string, { sh: Shape; gap: number }[]>(); // left hand -> its shapes, with the gap above it
   for (const [k, cost] of rhs) {
     const t = k.split(',').map(Number);
     if (!t.every((r) => scale.includes(r)) || t.some((r) => r === g1 || r === g2) || new Set(t).size < 3) continue;
@@ -426,9 +471,18 @@ export function shellFourthsShapes(c: Chord): Shape[] {
     const top = kind !== 'major' || !t.includes(11) ? '4ths' : t.includes(6) ? '9 ♯11 7' : '9 5 7';
     // major: 3·6 only (6·3 would leave a 7th between the hands, A E | D G B)
     for (const lh of kind === 'major' ? [[g1, g2]] : [[g1, g2], [g2, g1]]) {
-      if (1 + mod(t[0] - lh[1] - 1, 12) > SHELL_GAP) continue; // the hands close together
-      out.push({ name: `${label(lh[0])}·${label(lh[1])} + ${top}`, rels: [...lh, ...t], primary, gaps: [0, 0, 0, 0], ...(primary ? {} : { odd: plain ? Math.max(1, cost) : 4 }) });
+      const gap = 1 + mod(t[0] - lh[1] - 1, 12);
+      if (gap > SHELL_GAP_MAX || new Set([...lh, ...t]).size < 5) continue;
+      const sh: Shape = { name: `${label(lh[0])}·${label(lh[1])} + ${top}`, rels: [...lh, ...t], primary, gaps: [0, 0, 0, 0], ...(primary ? {} : { odd: plain ? Math.max(1, cost) : 4 }) };
+      byLh.set(lh.join(), [...(byLh.get(lh.join()) ?? []), { sh, gap }]);
     }
+  }
+  // the hands close together: within SHELL_GAP, or failing that the closest this left hand has
+  const out: Shape[] = [];
+  for (const list of byLh.values()) {
+    const close = list.filter((x) => x.gap <= SHELL_GAP);
+    const least = Math.min(...list.map((x) => x.gap));
+    out.push(...(close.length ? close : list.filter((x) => x.gap === least)).map((x) => x.sh));
   }
   const shapes = dedupe(whole(out, 5));
   if (!shapes.length) return fallbackShapes(c, 5);
@@ -444,12 +498,14 @@ export function shellFourthsShapes(c: Chord): Shape[] {
  */
 export function sixShapes(c: Chord): Shape[] {
   const out: Shape[] = [];
+  const lhOf = new Map<string, number>(); // shape -> how many notes the left hand holds
   const spread = (lh: number[], rh: number[], name: string, primary: boolean) => {
-    for (const inv of inversions(rh)) out.push({ name, rels: [...lh, ...inv], primary });
+    for (const inv of inversions(rh)) { out.push({ name, rels: [...lh, ...inv], primary }); lhOf.set([...lh, ...inv].join(), lh.length); }
   };
   const { ninths, fifths } = rootlessColors(c);
   if (c.type === 'm7' || c.type === 'm6' || c.type === 'mMaj7') {
     out.push({ name: 'stacked 5ths', rels: [0, 7, 2, 3, c.seventh, 5], primary: true });
+    lhOf.set([0, 7, 2, 3, c.seventh, 5].join(), 3);
     spread([0, 7], [3, c.seventh, 2, 5], 'R·5 spread', true);
     if (c.flags.n13) spread([0, 7], [3, c.seventh, 2, 9], 'R·5 spread (13)', true); // dorian: the 13 for the 11
   } else if (c.type === 'm7b5') {
@@ -457,6 +513,7 @@ export function sixShapes(c: Chord): Shape[] {
   } else if (c.type === 'maj7' && c.fifths.includes(7)) {
     spread([0, 7], [4, 11, 2, 9], 'R·5 spread', true);
     out.push({ name: 'stacked 5ths (lydian)', rels: [0, 7, 2, 4, 11, 6], primary: false });
+    lhOf.set([0, 7, 2, 4, 11, 6].join(), 3);
   } else if ((c.type === '7' || c.type === 'aug') && c.third === 5) {
     spread([0, 7, 10], [5, 2, 9], 'R·5·7 spread', true);
   } else if ((c.type === '7' || c.type === 'aug') && c.fifths.includes(7)) {
@@ -467,6 +524,6 @@ export function sixShapes(c: Chord): Shape[] {
     const rh = c.flags.alt ? [c.third, 8, 1, 3] : [c.third, ...c.fifths, ninths[0], c.fifths.includes(8) ? 6 : 9];
     spread([0, c.seventh], rh, 'R·7 spread', true);
   }
-  const shapes = dedupe(whole(out, 6));
+  const shapes = playableSpreads(dedupe(whole(out, 6)).map((sh) => ({ sh, lh: lhOf.get(sh.rels.join()) ?? 2 })));
   return shapes.length ? shapes : fallbackShapes(c, 5);
 }
