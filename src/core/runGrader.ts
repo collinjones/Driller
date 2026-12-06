@@ -6,7 +6,7 @@
 import type { Chart, Segment } from './chart';
 import { describe, type Chord, type PitchDescription } from './chords';
 import { mod } from './notes';
-import { getRunDrill, nextRun, startNote, startRun, type Dir, type RunDrill, type RunState, type Turn } from './runs';
+import { getRunDrill, nextRun, runStartNote, startRun, type Dir, type RunDrill, type RunState, type Turn } from './runs';
 import type { ScaleChoice } from './scales';
 import type { TempoMap } from './tempoMap';
 
@@ -264,7 +264,7 @@ export function createRunGrader(o: RunOptions): RunGrader {
     for (let k = resolved; k < s && st; k++) st = expectAt(st, getSlot(k));
     const exp = expectAt(st, sl);
     if (exp) return { chord: sl.chord, scale: sl.scale, next: [exp.note], started: true };
-    return { chord: sl.chord, scale: sl.scale, next: [startNote(sl.chord.root.pc, o.start, o.lo, o.hi)], started: false };
+    return { chord: sl.chord, scale: sl.scale, next: [runStartNote(sl.chord.root.pc, o.start, o.lo, o.hi, drill.group, sl.scale.pcs)], started: false };
   }
 
   function summary(): RunSummary {

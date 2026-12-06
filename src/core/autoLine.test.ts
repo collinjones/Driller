@@ -61,7 +61,7 @@ suite('auto-play lines', () => {
 
 suite('auto-play runs (hands together)', () => {
   it('plays the run the grader expects, swung eighths and all', () => {
-    for (const drillId of ['run-scale', 'run-triads', 'run-sevenths']) {
+    for (const drillId of ['run-scale', 'run-triads', 'run-triads-top', 'run-sevenths']) {
       for (const turn of ['change', 'edges'] as const) {
         const opts = { chart: RHYTHM, drillId, scales: chartScales(RHYTHM), lo: 62, hi: 86, turn, start: 1 as const, step: 0.5 as const, swing: 2 / 3, choruses: 2 };
         const line = createAutoRun(opts);

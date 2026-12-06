@@ -9,7 +9,7 @@ export interface RunDrill {
   id: string;
   name: string;
   description: string;
-  /** Scale steps of each note of a group above its first (going up; mirrored going down). */
+  /** Scale steps of each note of a group above its first (going up; mirrored going down). Negative: below it. */
   group: number[];
 }
 
@@ -25,6 +25,10 @@ export const RUN_DRILLS: RunDrill[] = [
   {
     id: 'run-triads', name: 'Broken triads', group: [0, 2, 4],
     description: 'A triad on every step of the chord\'s scale, broken upward (C E G, D F A…); coming down they break downward (G E C, F D B…). A new chord, or the edge of your range, starts the next triad a step on from the last note.',
+  },
+  {
+    id: 'run-triads-top', name: 'Broken triads, from the top', group: [0, -2, -4],
+    description: 'A triad on every step of the chord\'s scale, broken from the top down (G E C, A F D…); coming down they break upward (C E G, B D F…). A new chord, or the edge of your range, starts the next triad a step on from the last note.',
   },
   {
     id: 'run-sevenths', name: 'Broken 7th chords', group: [0, 2, 4, 6],
@@ -111,4 +115,12 @@ export function nextRun(st: RunState, x: RunStep): RunState {
 export function startNote(rootPc: number, dir: Dir, lo: number, hi: number): number {
   if (dir === 1) return lo + mod(rootPc - lo, 12);
   return hi - mod(hi - rootPc, 12);
+}
+
+/**
+ * The suggested first note of a run: the chord root at the range's edge (`startNote`), moved inward when the group
+ * reaches back past it (a triad from the top starts on the root triad's top note: G E C, not C A F).
+ */
+export function runStartNote(rootPc: number, dir: Dir, lo: number, hi: number, group: readonly number[], pcs: readonly number[]): number {
+  return scaleOffset(startNote(rootPc, dir, lo, hi), -Math.min(0, ...group) * dir, pcs);
 }

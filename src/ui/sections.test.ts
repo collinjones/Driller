@@ -13,6 +13,12 @@ describe('sectionSummaries', () => {
     expect(s.playing).toBe('all notes · targets on');
   });
 
+  it('shows a loop set on this progression only', () => {
+    expect(sectionSummaries(with_({ loop: { prog: '251-long', from: 4, to: 7 }, choruses: 'inf' })).time).toBe('100 bpm · loop 5–8 · ∞ choruses · ±100 ms');
+    expect(sectionSummaries(with_({ loop: { prog: '251-long', from: 2, to: 2 } })).time).toBe('100 bpm · loop 3 · 1 chorus · ±100 ms');
+    expect(sectionSummaries(with_({ loop: { prog: 'blues', from: 4, to: 7 } })).time).toBe('100 bpm · 1 chorus · ±100 ms');
+  });
+
   it('names the key, the split and the walking bass', () => {
     const s = sectionSummaries(with_({ key: 'Bb', split: 60, walking: true, hints: false, choruses: 'inf' }));
     expect(s.changes).toBe('ii–V–I major (4 bars) · in B♭');
@@ -31,7 +37,7 @@ describe('sectionSummaries', () => {
     const s = sectionSummaries(with_({ mode: 'together', exercise: 'run-triads', runDrill: 'run-triads' }));
     expect(s.drill).toBe('Broken triads · LH Guide-tone pairs');
     expect(s.time).toBe('100 bpm · 1 chorus · ±100 ms');
-    expect(s.playing).toBe('LH below D4 · RH to D6 · 8ths · turn at each chord · start up · targets on');
+    expect(s.playing).toBe('LH below D4 · RH D4–D6 · 8ths · turn at each chord · start up · targets on');
     expect(s.auto).toBe('off');
     expect(sectionSummaries(with_({ mode: 'together', runDrill: 'run-scale', autoTogether: true })).auto).toBe('on · Charleston');
     expect(sectionSummaries(with_({ mode: 'lines', autoLines: true, autoPlay: false })).auto).toBe('on');

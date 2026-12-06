@@ -75,6 +75,27 @@ export function artRange(lo: number, hi: number): string {
   return svg(keysBody(SPLIT_LO, SPLIT_HI, (m) => (m >= lo && m <= hi ? 'on' : 'dim')));
 }
 
+/**
+ * Hands together: the left hand's keys (below the split) and the right hand's run (split up to the top), a line
+ * at the split. With `captions` (the wizard): "LH" over the left hand's keys, and "RH" over the run with an arrow
+ * both ways, since the run turns around at both ends.
+ */
+export function artRunHands(lhLo: number, split: number, top: number, captions = true): string {
+  // zoomed to the hands: from the C at or below the left hand's lowest note to a white key just past the top
+  const lo = lhLo - (((lhLo % 12) + 12) % 12), hi = isBlack(top + 2) ? top + 3 : top + 2;
+  const { x, ww } = keyGeometry(lo, hi, ART_W);
+  const y = captions ? 12 : 0;
+  const keys = keysBody(lo, hi, (m) => (m >= lhLo && m < split ? 'lh' : m >= split && m <= top ? 'on' : 'dim'), { y, h: ART_H - y });
+  const at = r1(x(split) - ww / 2); // the split is always a white key
+  const line = `<line class="mark split" x1="${at}" y1="${y}" x2="${at}" y2="${ART_H}"/>`;
+  if (!captions) return svg(keys + line);
+  const a = r1(x(split) - ww / 2 + 1), b = r1(x(top) + ww / 2 - 1), mid = r1((a + b) / 2);
+  const lhMid = r1((x(lhLo) - ww / 2 + at) / 2);
+  const arrow = `<path class="brace" d="M${a} 6 H${r1(mid - 9)} M${r1(mid + 9)} 6 H${b} M${r1(a + 3)} 3.5 L${a} 6 L${r1(a + 3)} 8.5 M${r1(b - 3)} 3.5 L${b} 6 L${r1(b - 3)} 8.5"/>`;
+  return svg(keys + line + arrow
+    + `<text class="cap hand-cap lh" x="${lhMid}" y="9">LH</text><text class="cap hand-cap rh" x="${mid}" y="9">RH</text>`);
+}
+
 /** Hand span: the widest stretch, bottom to top note, with a bracket over it. */
 export function artSpan(semis: number): string {
   const lo = 48, hi = 67; // C3..G4

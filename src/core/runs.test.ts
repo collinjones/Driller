@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { getRunDrill, nextRun, scaleOffset, scaleStep, startNote, startRun, type RunState, type Turn } from './runs';
+import { getRunDrill, nextRun, runStartNote, scaleOffset, scaleStep, startNote, startRun, type RunState, type Turn } from './runs';
 
 const C_MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const D_DORIAN = C_MAJOR;
@@ -65,6 +65,18 @@ suite('runs', () => {
     const turn = line('run-triads', 60, [{ sym: 'Cmaj7', pcs: C_MAJOR }, { sym: 'Bm7b5', pcs: B_LOCRIAN }], 4, { turn: 'change', lo: 48, hi: 96 });
     // C E G D | (new chord, turn) a step below D: C A F, ...
     expect(turn).toEqual([60, 64, 67, 62, 60, 57, 53, 59]);
+  });
+
+  it('broken triads from the top: each triad broken downward going up, upward coming down', () => {
+    const start = runStartNote(0, 1, 60, 84, getRunDrill('run-triads-top').group, C_MAJOR);
+    expect(start).toBe(67); // the C triad's top: G E C, not C A F below the range
+    expect(line('run-triads-top', start, [{ sym: 'Cmaj7', pcs: C_MAJOR }], 9)).toEqual([67, 64, 60, 69, 65, 62, 71, 67, 64]);
+    const down = runStartNote(0, -1, 60, 84, getRunDrill('run-triads-top').group, C_MAJOR);
+    expect(down).toBe(77); // C E G would pass the top: F A C
+    expect(line('run-triads-top', down, [{ sym: 'Cmaj7', pcs: C_MAJOR }], 6, { dir: -1 })).toEqual([77, 81, 84, 76, 79, 83]);
+    // at the top of the range: G E C, A F D, B G E; C6 would pass 83, so turn a step below the E: D F A
+    expect(line('run-triads-top', 79, [{ sym: 'Cmaj7', pcs: C_MAJOR }], 12, { hi: 83 })).toEqual([79, 76, 72, 81, 77, 74, 83, 79, 76, 74, 77, 81]);
+    expect(runStartNote(0, 1, 60, 84, getRunDrill('run-triads').group, C_MAJOR)).toBe(60); // groups going up: unchanged
   });
 
   it('thirds and 7ths mirror coming down', () => {

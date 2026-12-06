@@ -2,6 +2,8 @@
 // sidebar control: picking a value sets the sidebar control and fires its own event, so the app saves and
 // reacts exactly as if the sidebar had been used. Nothing here stores settings itself.
 import type { Settings } from './settings';
+import { handHandles, handZones } from './handsZones';
+import { KeyboardView } from './keyboardView';
 import { artComping, artFeel, artHands, artLines, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -142,7 +144,6 @@ export class SetupWizard {
     $('wizArtLines').innerHTML = artLines();
     $('wizArtComping').innerHTML = artComping();
     $('wizArtTogether').innerHTML = artTogether();
-    $('wizArtHands').innerHTML = artHands('wide');
     $('wizArtLeft').innerHTML = artHands('left');
     $('wizArtWide').innerHTML = artHands('wide');
     this.mirrorTabs('wizMode', { lines: 'tabLines', comping: 'tabComping', together: 'tabTogether' });
@@ -182,8 +183,6 @@ export class SetupWizard {
     // page 3: options
     this.mirrorRange('wizTol', 'tol', (v) => '±' + v + ' ms');
     this.mirrorSelect('wizSplit', 'split');
-    this.mirrorSelect('wizRunSplit', 'runSplit');
-    this.mirrorSelect('wizRunTop', 'runTop');
     this.mirrorSelect('wizCompRange', 'compRange');
     this.mirrorSelect('wizCompLo', 'compLo');
     this.mirrorSelect('wizCompHi', 'compHi');
@@ -196,6 +195,18 @@ export class SetupWizard {
     this.followRows();
     this.art('wizArtTol', () => artTiming(s.tol));
     this.art('wizArtSplit', () => artSplit(s.split));
+    const kb = new KeyboardView($('wizKbd'));
+    const move = (id: string, m: number) => {
+      const src = $<HTMLSelectElement>(id);
+      src.value = String(m);
+      src.dispatchEvent(new Event('input'));
+      this.refresh();
+    };
+    this.syncs.push(() => {
+      if (s.mode !== 'together') return;
+      kb.showZones(handZones(s));
+      kb.setHandles($<HTMLSelectElement>('runSplit').disabled ? null : handHandles(s), { move });
+    });
     this.art('wizArtRange', () => artRange(s.compLo, s.compHi));
     this.art('wizArtSpan', () => artSpan(s.handSpan));
     this.art('wizArtHints', () => artTargets(s.mode === 'comping'));

@@ -25,6 +25,10 @@ const ICONS = {
   copy: '<rect x="5.2" y="5.2" width="8.8" height="8.8" rx="1.4"/>' + P('M10.8 5.2V3.4A1.4 1.4 0 0 0 9.4 2H3.4A1.4 1.4 0 0 0 2 3.4v6a1.4 1.4 0 0 0 1.4 1.4h1.8'),
   trash: P('M2.5 4.2h11M6 4.2V2.4h4v1.8M3.9 4.2l.8 9.8h6.6l.8-9.8M6.7 6.6v5M9.3 6.6v5'),
   plus: P('M8 3v10M3 8h10'),
+  /** Chart builder: a grid of beats. */
+  grid: '<rect x="1.5" y="3" width="13" height="10" rx="1"/>' + P('M1.5 8h13M4.75 3v10M8 3v10M11.25 3v10'),
+  /** Loop: repeat signs round a section. */
+  loop: P('M2 3v10M4.2 3v10M14 3v10M11.8 3v10') + '<circle class="fill" cx="6.4" cy="6.5" r=".9"/><circle class="fill" cx="6.4" cy="9.5" r=".9"/><circle class="fill" cx="9.6" cy="6.5" r=".9"/><circle class="fill" cx="9.6" cy="9.5" r=".9"/>',
   /** Choruses: round and round. */
   repeat: P('M2.6 7.2A5.4 5.4 0 0 1 12.3 4.4M13.4 8.8a5.4 5.4 0 0 1-9.7 2.8') + P('M12.6 1.6v3h-3M3.4 14.4v-3h3'),
   /** 13 → alt: a held note, and a note above it stepping down. */

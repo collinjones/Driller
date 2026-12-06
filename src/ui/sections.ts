@@ -42,11 +42,12 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
 
   const choruses = s.choruses === 'inf' ? '∞ choruses' : s.choruses === '1' ? '1 chorus' : `${s.choruses} choruses`;
   const feel = s.feel === 'swing' ? '' : FEELS.find((f) => f.id === s.feel)?.name.replace(/ \(.*\)$/, '') ?? '';
-  const time = [`${s.tempo} bpm`, feel, choruses, comping ? '' : `±${s.tol} ms`].filter(Boolean).join(' · ');
+  const loop = s.loop && s.loop.prog === s.preset ? `loop ${s.loop.from + 1}${s.loop.to > s.loop.from ? `–${s.loop.to + 1}` : ''}` : '';
+  const time = [`${s.tempo} bpm`, feel, loop, choruses, comping ? '' : `±${s.tol} ms`].filter(Boolean).join(' · ');
 
   const parts: string[] = [];
   if (together) {
-    parts.push(`LH below ${note(s.runSplit)}`, `RH to ${note(s.runTop)}`, s.runNotes === 'eighths' ? '8ths' : 'quarters',
+    parts.push(`LH below ${note(s.runSplit)}`, `RH ${note(s.runSplit)}–${note(s.runTop)}`, s.runNotes === 'eighths' ? '8ths' : 'quarters',
       s.runTurn === 'change' ? 'turn at each chord' : 'turn at the edges', s.runStart === 'down' ? 'start down' : 'start up');
   }
   if (comping && !wide) {

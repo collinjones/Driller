@@ -6,7 +6,7 @@
 import type { Chart, Segment } from './chart';
 import { getExercise, nearestTargets } from './exercises';
 import { mod } from './notes';
-import { getRunDrill, nextRun, startNote, startRun, type Dir, type RunState, type Turn } from './runs';
+import { getRunDrill, nextRun, runStartNote, startNote, startRun, type Dir, type RunState, type Turn } from './runs';
 import type { ScaleChoice } from './scales';
 import { GRACE_LEAD, type Solo } from './solo';
 import { swungBeat } from './soloGrader';
@@ -147,7 +147,7 @@ export function createAutoRun(o: AutoRunOptions): AutoLine {
   const group = getRunDrill(o.drillId).group;
   let st: RunState | null = null;
   return lazyLine(o.chart, o.step, o.choruses, o.swing, (prev, seg) => {
-    st = !st || prev === null ? startRun(startNote(seg.chord.root.pc, o.start, o.lo, o.hi), o.start, seg.sym)
+    st = !st || prev === null ? startRun(runStartNote(seg.chord.root.pc, o.start, o.lo, o.hi, group, o.scales[seg.index].pcs), o.start, seg.sym)
       : nextRun(st, { pcs: o.scales[seg.index].pcs, sym: seg.sym, group, turn: o.turn, lo: o.lo, hi: o.hi });
     return st.note;
   });

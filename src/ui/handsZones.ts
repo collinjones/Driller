@@ -1,0 +1,27 @@
+// Hands together on a piano: each hand's zone (a labelled band) and the two handles that set them. Pure.
+import { midiName } from '../core/notes';
+import { noteLbl } from './format';
+import { RUN_SPLITS, RUN_TOPS, togetherLhLo, type Settings } from './settings';
+
+export interface Zone { lo: number; hi: number; label: string; cls: string }
+/** A draggable boundary on the piano: on the left edge of key `at`, or its right edge. `id` names the setting it sets. */
+export interface Handle { id: 'runSplit' | 'runTop'; at: number; edge: 'left' | 'right'; allowed: readonly number[]; label: string; aria: string }
+
+const name = (m: number) => noteLbl(midiName(m));
+
+/** The left hand below the split (as far down as its range reaches), the right hand's run from the split to the top. */
+export function handZones(s: Settings): Zone[] {
+  const lo = togetherLhLo(s);
+  return [
+    { lo, hi: s.runSplit - 1, label: `LH · ${name(lo)}–${name(s.runSplit - 1)}`, cls: 'lh' },
+    { lo: s.runSplit, hi: s.runTop, label: `RH run · ${name(s.runSplit)}–${name(s.runTop)} ⇄`, cls: 'rh' },
+  ];
+}
+
+/** The split (the run's lowest note; the left hand plays below it) and the run's top. */
+export function handHandles(s: Settings): Handle[] {
+  return [
+    { id: 'runSplit', at: s.runSplit, edge: 'left', allowed: RUN_SPLITS, label: name(s.runSplit), aria: 'Split: the left hand plays below it, the right hand runs from it up' },
+    { id: 'runTop', at: s.runTop, edge: 'right', allowed: RUN_TOPS, label: name(s.runTop), aria: 'Top of the right hand\'s run' },
+  ];
+}

@@ -21,6 +21,8 @@ export class ChartView {
   onScale: ((segIndex: number, el: HTMLElement) => void) | null = null;
   /** A chord was clicked: start there (its chart-local start beat). */
   onPick: ((chartBeat: number) => void) | null = null;
+  /** A bar was shift-clicked (its index): picking a section to loop. */
+  onBarShift: ((bar: number) => void) | null = null;
 
   constructor(private el: HTMLElement) {
     // the whole tile answers for the chord label above the pointer
@@ -36,6 +38,13 @@ export class ChartView {
     el.addEventListener('click', (e) => {
       const sc = (e.target as HTMLElement).closest<HTMLElement>('button.sc');
       if (sc) { this.onScale?.(Number(sc.dataset.seg), sc); return; }
+      if (e.shiftKey && this.chart && (e.target as HTMLElement).closest('.bar')) {
+        // the bar under the chord label pointed at (a joined tile holds several)
+        const tile = (e.target as HTMLElement).closest<HTMLElement>('.bar')!;
+        const beat = this.hovered ? Number(this.hovered.dataset.beat) : null;
+        this.onBarShift?.(beat !== null ? this.chart.barAt(beat).bar.index : Number(tile.id.slice(4)));
+        return;
+      }
       // the chord label under the pointer (the whole tile answers for it, as for hover)
       if ((e.target as HTMLElement).closest('.bar') && this.hovered) this.onPick?.(Number(this.hovered.dataset.beat));
     });
@@ -59,11 +68,17 @@ export class ChartView {
     this.hover(null);
     this.barEls.clear();
     this.el.innerHTML = '';
+    let prevSym = '';
     for (const group of barGroups(chart, PER_ROW)) {
       const first = group.bars[0];
       const n = group.bars.length;
       const b = document.createElement('div');
       b.className = n > 1 ? 'bar joined' : 'bar';
+      if (first.index % PER_ROW === 0) b.classList.add('row-start'); // a lead sheet: a bar line opens each row
+      // the same chord again, written out: greyed, so the changes stand out
+      const again = group.labels.length === 1 && group.labels[0].sym === prevSym;
+      prevSym = group.labels[group.labels.length - 1]?.sym ?? '';
+      if (group.labels.length / n > 2) b.classList.add('dense'); // 3 or 4 chords a bar: smaller names
       b.id = 'bar-' + first.index;
       if (n > 1) {
         b.style.gridColumn = `span ${n}`;
@@ -76,6 +91,7 @@ export class ChartView {
         sp.style.flex = String(l.beats);
         sp.textContent = pretty(l.sym);
         sp.dataset.beat = String(l.start);
+        if (again) { sp.classList.add('again'); sp.title = 'Same chord as the bar before'; }
         if (scale) { // Hands together: the chord's scale, under it; click to pick another
           const seg = chart.segAt(l.start).index;
           const sc = scale(seg);
@@ -100,11 +116,30 @@ export class ChartView {
         tag.textContent = '13→alt';
         chords.appendChild(tag);
       }
+      const meterBefore = first.index > 0 ? chart.bars[first.index - 1].beats : 4;
+      if (first.beats !== meterBefore) {
+        const ts = document.createElement('em');
+        ts.className = 'ts';
+        ts.textContent = `${first.beats}/4`;
+        ts.title = `${first.beats} beats to the bar from here`;
+        b.classList.add('meter');
+        chords.prepend(ts);
+      }
+      // a joined tile: a full bar line between its bars, and a % in each repeated one
       if (n > 1) {
-        const tag = document.createElement('em');
-        tag.className = 'times';
-        tag.textContent = `×${n}`;
-        chords.appendChild(tag);
+        const total = group.bars.reduce((t, bar) => t + bar.beats, 0);
+        let at = group.bars[0].beats;
+        for (const bar of group.bars.slice(1)) {
+          const line = document.createElement('b');
+          line.className = 'rep-line';
+          line.style.left = (at / total) * 100 + '%';
+          const pct = document.createElement('em');
+          pct.className = 'pct';
+          pct.textContent = '%';
+          pct.style.left = ((at + bar.beats / 2) / total) * 100 + '%';
+          b.append(line, pct);
+          at += bar.beats;
+        }
       }
       // one column per beat; a thin bar line between the bars of a joined tile
       const marks = document.createElement('div');

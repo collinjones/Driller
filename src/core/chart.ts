@@ -87,38 +87,76 @@ export function buildChart(specs: BarSpec[]): Chart {
   };
 }
 
+/** A beat with no new chord in a bar: "/" (lead-sheet slash) or ".". */
+export const isHold = (tok: string): boolean => tok === '/' || tok === '.';
+
+/** Longest bar the text format takes, in quarter-note beats. */
+export const MAX_BAR_BEATS = 12;
+
 /**
  * Text chart format.
  *   | Dm7 G7 | Cmaj7 | % |       bars split by "|"; chords in a bar share it evenly
- *   3/4 | Cm7 | F7 |             a time signature applies to the bars after it
+ *   | Dm7 / G7 C7 |              "/" (or ".") holds the chord before it one more beat: 2 + 1 + 1
+ *   | / / F7 Bb7 |               a bar starting on "/" carries on the chord of the bar before
+ *   3/4 | Cm7 | F7 |             a time signature applies to its bar and the bars after it
  *   "%" repeats the previous bar.
+ * With a "/" in a bar, every token is one beat and the last chord takes any beats left over.
  */
 export function parseChartText(text: string): Chart {
   const specs: BarSpec[] = [];
   let beatsPerBar = 4;
   for (const piece of text.replace(/\n/g, ' ').split('|')) {
     const toks = piece.trim().split(/\s+/).filter(Boolean);
-    const chords: string[] = [];
+    const cells: string[] = [];
     for (const tok of toks) {
       const ts = /^(\d+)\/(\d+)$/.exec(tok);
       if (ts) {
-        if (ts[2] !== '4') throw new Error(`Only x/4 time signatures are supported (got ${tok})`);
-        beatsPerBar = +ts[1];
-      } else chords.push(tok);
+        if (ts[2] !== '4') throw new Error(`Only x/4 time signatures are supported, counted in quarter notes (got ${tok}; try ${ts[2] === '8' && +ts[1] % 2 === 0 ? `${+ts[1] / 2}/4` : 'a /4 meter'})`);
+        const n = +ts[1];
+        if (n < 1 || n > MAX_BAR_BEATS) throw new Error(`A bar can be 1 to ${MAX_BAR_BEATS} beats long (got ${tok})`);
+        beatsPerBar = n;
+      } else cells.push(tok);
     }
-    if (!chords.length) continue;
-    if (chords.length === 1 && chords[0] === '%') {
+    if (!cells.length) continue;
+    const bar = specs.length + 1;
+    if (cells.length === 1 && cells[0] === '%') {
       const prev = specs[specs.length - 1];
       if (!prev) throw new Error('"%" with no previous bar');
-      specs.push({ beats: beatsPerBar, chords: prev.chords.slice(), repeat: true });
+      const same = prev.beats === beatsPerBar;
+      specs.push({ beats: beatsPerBar, chords: prev.chords.slice(), ...(same && prev.durations && { durations: prev.durations.slice() }), repeat: true });
       continue;
     }
-    if (chords.length > beatsPerBar) {
-      throw new Error(`Bar ${specs.length + 1} has ${chords.length} chords but only ${beatsPerBar} beats`);
+    if (cells.includes('%')) throw new Error(`Bar ${bar}: "%" goes in a bar of its own`);
+    if (cells.length > beatsPerBar) {
+      throw new Error(`Bar ${bar} has ${cells.length} ${cells.some(isHold) ? 'beats written' : 'chords'} but only ${beatsPerBar} beats`);
     }
-    specs.push({ beats: beatsPerBar, chords });
+    if (!cells.some(isHold)) { specs.push({ beats: beatsPerBar, chords: cells }); continue; }
+    // one token per beat: a chord starts on its beat, a hold carries the chord before it on
+    const chords: string[] = [], durations: number[] = [];
+    cells.forEach((c, i) => {
+      if (!isHold(c)) { chords.push(c); durations.push(1); return; }
+      if (i > 0) { durations[durations.length - 1]++; return; }
+      const prev = specs[specs.length - 1];
+      if (!prev) throw new Error(`Bar ${bar} starts with "${c}": there's no chord before it to hold`);
+      chords.push(prev.chords[prev.chords.length - 1]);
+      durations.push(1);
+    });
+    durations[durations.length - 1] += beatsPerBar - cells.length;
+    specs.push({ beats: beatsPerBar, chords, durations });
   }
   return buildChart(specs);
+}
+
+/** Bars `from`–`to` (0-based, inclusive) as a chart of their own: a section to loop. */
+export function sliceChart(chart: Chart, from: number, to: number): Chart {
+  const lo = Math.max(0, Math.min(from, to)), hi = Math.min(chart.bars.length - 1, Math.max(from, to));
+  return buildChart(chart.bars.slice(lo, hi + 1).map((b, i) => ({
+    beats: b.beats,
+    chords: b.segments.map((s) => s.sym),
+    durations: b.segments.map((s) => s.beats),
+    added: b.segments.map((s) => s.added),
+    repeat: i > 0 && b.repeat,
+  })));
 }
 
 /** Bars drawn as one tile: a bar and the "%" repeats after it. */
