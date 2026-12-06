@@ -9,7 +9,8 @@ import { createRunGrader, type RunEvent, type RunGrader } from '../core/runGrade
 import type { Dir, Turn } from '../core/runs';
 import type { Mix } from '../core/licks';
 import type { ScaleChoice } from '../core/scales';
-import { createSolo, type Solo } from '../core/solo';
+import { createSolo, type Solo, type SoloNote } from '../core/solo';
+import { soloFromChoruses } from '../core/aiSolo';
 import type { SoloStyle } from '../core/soloStyles';
 import { createSoloGrader, swingFor, type SoloEvent, type SoloGrader } from '../core/soloGrader';
 import { ConstantTempoMap, PausableTempoMap, StopGoTempoMap, type TempoMap } from '../core/tempoMap';
@@ -61,7 +62,7 @@ export interface SessionConfig {
    * chord's scale, phrased in `style`'s way; the same chorus every time unless `fresh`. Graded note for note, its
    * eighths swung as players swing at this tempo (straighter when fast).
    */
-  solo?: { mix: Mix; seed: number; fresh: boolean; lo: number; hi: number; scales: ScaleChoice[]; style?: SoloStyle };
+  solo?: { mix: Mix; seed: number; fresh: boolean; lo: number; hi: number; scales: ScaleChoice[]; style?: SoloStyle; made?: SoloNote[][] };
   /** Supply a tempo map instead of a constant tempo (e.g. aligned to a recording). Receives the time of beat 0. */
   tempoMap?: (startTime: number) => TempoMap;
   /** Chart-local beat to start at (a chord clicked on the chart), after a bar's count-in. Default 0. */
@@ -134,7 +135,7 @@ export class PracticeSession {
     const swing = cfg.feel === 'brazilian' ? 0.5 : SWING;
     const so = cfg.solo;
     const soloSwing = cfg.feel === 'brazilian' ? 0.5 : swingFor(cfg.bpm);
-    const solo = so && createSolo({ chart: cfg.chart, scales: so.scales, mix: so.mix, seed: so.seed, fresh: so.fresh, lo: so.lo, hi: so.hi, style: so.style });
+    const solo = so && (so.made ? soloFromChoruses(so.made, cfg.chart.totalBeats) : createSolo({ chart: cfg.chart, scales: so.scales, mix: so.mix, seed: so.seed, fresh: so.fresh, lo: so.lo, hi: so.hi, style: so.style }));
     this.grading = solo
       ? {
         mode: 'solo', solo, swing: soloSwing,

@@ -401,6 +401,8 @@ svg.ico .fill { fill: currentColor; stroke: none; }
 .icon-actions .icon-btn { padding: 5px; background: none; border-color: transparent; color: var(--dim); border-radius: 6px; }
 .icon-actions .icon-btn:hover:not(:disabled) { color: var(--text); border-color: var(--line); background: var(--panel2); }
 .icon-actions .icon-btn.danger:hover:not(:disabled) { color: var(--bad); }
+.solo-learned { font-weight: 700; font-size: 12px; }
+.solo-learned[aria-pressed=true] { color: #0b1320; background: var(--accent); border-color: var(--accent); }
 .icon-actions .icon-btn[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
 .icon-actions .icon-btn:disabled { opacity: .35; cursor: default; }
 

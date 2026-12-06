@@ -5,7 +5,8 @@ import { EXERCISES, getExercise } from '../core/exercises';
 import { getRunDrill, isRunDrill, RUN_DRILLS } from '../core/runs';
 import { DEVICES, type Device } from '../core/licks';
 import { getSoloStyle, SOLO_STYLES } from '../core/soloStyles';
-import { getSoloDrill, isSoloDrill, SOLO_DRILLS } from '../core/solo';
+import { getSoloDrill, isSoloDrill, SOLO_DRILLS, type SoloNote } from '../core/solo';
+import { fetchLearnedSolo, learnedChoruses, learnedSoloRequest } from '../core/aiSolo';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
 import { chartScales, pickScale, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
@@ -73,6 +74,10 @@ export class App {
   /** Lessons and the practice routine (the header's Lessons button and timer). */
   lessons!: LessonsPanel;
   private sessionStartedAt = 0;
+  /** Learned solo (local model server): on/off, the last one fetched (by request), and a fetch in flight. */
+  private learnedOn = false;
+  private learned: { key: string; made: SoloNote[][] } | null = null;
+  private learnedBusy = false;
   private chart: Chart | null = null;
   /** The chart before the practice chords went in (what the 13 → alt card reports on). */
   private written: Chart | null = null;
@@ -126,6 +131,34 @@ export class App {
     if (this.calib) return;
     const chart = this.readChart();
     if (!chart) return;
+    const s0 = this.settings;
+    const learned = this.learnedOn && s0.mode === 'lines' && isSoloDrill(s0.exercise);
+    let made: SoloNote[][] | undefined;
+    if (learned) {
+      const req = learnedSoloRequest(chart, {
+        tempo: s0.tempo, choruses: chorusCount(s0), seed: s0.soloSeed, ...soloRange(s0.split), feel: s0.feel,
+      });
+      const key = JSON.stringify(req);
+      if (this.learned?.key !== key) {
+        if (this.learnedBusy) return;
+        this.learnedBusy = true;
+        this.setFeedback({ tone: 'miss', main: '', sub: 'Generating a learned solo…', log: '' });
+        const t0 = performance.now();
+        fetchLearnedSolo(req)
+          .then((notes) => {
+            this.learned = { key, made: learnedChoruses(notes, chart.totalBeats, req.choruses) };
+            this.learnedBusy = false;
+            console.info(`learned solo: ${notes.length} notes in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+            if (!this.session) this.start(startBeat);
+          })
+          .catch((e: Error) => {
+            this.learnedBusy = false;
+            this.setFeedback({ tone: 'bad', main: '', sub: e.message, log: '' });
+          });
+        return;
+      }
+      made = this.learned.made;
+    }
     this.endStep();
     $('stepper').hidden = true;
     this.chart = chart;
@@ -140,7 +173,7 @@ export class App {
       pianoOut: this.midiOut.active && s.midiOutAuto ? midiPiano(this.midiOut, this.audio, () => this.settings.midiOutVel) : undefined,
       solo: s.mode !== 'lines' || !isSoloDrill(s.exercise) ? undefined : {
         mix: s.soloMix, seed: s.soloSeed, fresh: s.soloEach === 'new', ...soloRange(s.split), scales: this.scaleChoices(chart),
-        style: getSoloStyle(s.soloStyle),
+        style: getSoloStyle(s.soloStyle), made,
       },
       together: s.mode !== 'together' ? undefined : {
         lhDrill: s.togetherLh, split: s.runSplit, top: s.runTop, scales: this.scaleChoices(chart), turn: s.runTurn,
@@ -1342,6 +1375,13 @@ export class App {
     for (const el of [mixBtn, panel]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.addEventListener('pointerdown', () => { panel.hidden = true; });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') panel.hidden = true; });
+    const learnedBtn = $('soloLearned');
+    learnedBtn.addEventListener('click', () => {
+      if (this.session) return;
+      this.learnedOn = !this.learnedOn;
+      learnedBtn.setAttribute('aria-pressed', String(this.learnedOn));
+      learnedBtn.blur();
+    });
     $('soloNew').addEventListener('click', () => {
       if (this.session) return;
       let seed = s.soloSeed;
