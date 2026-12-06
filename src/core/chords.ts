@@ -22,7 +22,8 @@ export interface Chord {
   isSixth: boolean;
   dominant: boolean;
   ninth: number; // 1 (b9), 2 or 3 (#9): used for comping
-  flags: { b9: boolean; s9: boolean; s11: boolean; b13: boolean; n13: boolean; alt: boolean };
+  /** Colours written in the symbol. n9 and n11 only off dominants (Am9, Cmaj9, Dm11): a G9 stays a plain dominant. */
+  flags: { b9: boolean; s9: boolean; s11: boolean; b13: boolean; n13: boolean; alt: boolean; n9: boolean; n11: boolean };
   members: ChordMember[];
   guide: ChordMember[];
   guidePcs: number[];
@@ -45,7 +46,7 @@ export function parseChord(sym: string): Chord {
     type = 'm7b5'; third = 3; fifth = 6; seventh = 10;
   } else if (/^(dim|o|°)/.test(q)) {
     type = 'dim7'; third = 3; fifth = 6; seventh = 9;
-  } else if (/^(maj|M|Δ|\^|ma(?!j))/.test(q)) {
+  } else if (/^(maj|M|Δ|\^|ma(?![jd]))/.test(q)) { // not "madd9": that's minor
     type = 'maj7'; seventh = 11;
     if (has('#5') || has('+')) fifth = 8;
   } else if (/^(m|-|min|mi)/.test(q)) {
@@ -69,7 +70,7 @@ export function parseChord(sym: string): Chord {
     type = '6'; seventh = 9; isSixth = true;
   } else if (/^sus/.test(q)) {
     type = '7'; third = 5; seventh = 10;
-  } else if (q === '') {
+  } else if (q === '' || /^add9/.test(q)) {
     type = '6'; seventh = 9; isSixth = true; // a plain triad in a jazz chart is read as a 6 chord
   } else {
     throw new Error(`Unknown chord quality "${q}" in "${sym}"`);
@@ -95,7 +96,12 @@ export function parseChord(sym: string): Chord {
   return {
     sym: raw, root, type, third, fifths, seventh, isSixth, dominant,
     ninth: has('b9') || has('alt') ? 1 : has('#9') ? 3 : 2,
-    flags: { b9: has('b9'), s9: has('#9'), s11: has('#11'), b13: has('b13'), n13: /(^|[^b])13/.test(q), alt: has('alt') },
+    flags: {
+      b9: has('b9'), s9: has('#9'), s11: has('#11'), b13: has('b13'), n13: /(^|[^b])13/.test(q), alt: has('alt'),
+      // a written 11 or 13 off a dominant carries the 9 under it (Dm11 = 9 and 11)
+      n9: !dominant && /(^|[^b#])(9|11|13)/.test(q.replace(/^(m|-|min|mi)?(maj|ma|M|Δ|\^)?7/, '')),
+      n11: !dominant && /(^|[^b#])11/.test(q),
+    },
     members,
     guide,
     guidePcs: guide.map((g) => mod(root.pc + g.semis, 12)),

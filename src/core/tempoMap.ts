@@ -62,3 +62,165 @@ export class AnchoredTempoMap implements TempoMap {
     return (b.time - a.time) / (b.beat - a.beat);
   }
 }
+
+/**
+ * Stop & go: a constant tempo that can stop on a beat and wait. `hold(beat)` arms a stop: once the clock reaches
+ * that beat, time keeps passing but the beat stays put. `release()` goes on from there: the held beat sounds
+ * `lead` seconds after the release (so the scheduler can still get it out), at the same tempo. Released before the
+ * clock reaches it, a hold never happens at all.
+ *
+ * While a hold is waiting, beats after it are placed as if it were released now: provisional, but never in the past.
+ */
+export class StopGoTempoMap implements TempoMap {
+  readonly spb: number;
+  /** Where the clock started again: each run plays at tempo from its anchor until the next anchor's beat. */
+  private anchors: TempoAnchor[];
+  private holdAt: number | null = null;
+
+  /** `now` is the clock the map's times are on; `lead` is how far ahead of a release the held beat sounds. */
+  constructor(startTime: number, readonly bpm: number, private now: () => number, readonly lead = 0.12) {
+    if (!(bpm > 0)) throw new Error('bpm must be positive');
+    this.spb = 60 / bpm;
+    this.anchors = [{ beat: 0, time: startTime }];
+  }
+
+  /** The beat a hold is armed at (whether or not the clock has reached it yet). */
+  get holdBeat(): number | null { return this.holdAt; }
+
+  /** Stop the clock when it reaches `beat` (no earlier than where it last started again). */
+  hold(beat: number): void {
+    const last = this.anchors[this.anchors.length - 1];
+    if (beat < last.beat) throw new Error('Cannot hold in the past');
+    this.holdAt = beat;
+  }
+
+  /** Time the armed hold starts (its beat, at tempo from the last anchor), or null. */
+  private holdTime(): number | null {
+    if (this.holdAt === null) return null;
+    const last = this.anchors[this.anchors.length - 1];
+    return last.time + (this.holdAt - last.beat) * this.spb;
+  }
+
+  /** Is the clock stopped (at the armed beat) at this time? */
+  stoppedAt(time: number): boolean {
+    const t = this.holdTime();
+    return t !== null && time >= t;
+  }
+
+  /** Go on: from now (plus the lead) if the clock had reached the hold, else as if it never was armed. */
+  release(): void {
+    const t = this.holdTime();
+    if (t === null) return;
+    const go = this.now() + this.lead;
+    if (go > t) this.anchors.push({ beat: this.holdAt!, time: go });
+    this.holdAt = null;
+  }
+
+  private anchorIndex(key: 'beat' | 'time', v: number): number {
+    const A = this.anchors;
+    let i = A.length - 1;
+    while (i > 0 && A[i][key] > v) i--;
+    return i;
+  }
+
+  beatToTime(beat: number): number {
+    const i = this.anchorIndex('beat', beat);
+    const a = this.anchors[i];
+    const last = i === this.anchors.length - 1;
+    if (last && this.holdAt !== null && beat > this.holdAt) {
+      // after a hold still waiting: as if released now
+      const from = Math.max(this.holdTime()!, this.now() + this.lead);
+      return from + (beat - this.holdAt) * this.spb;
+    }
+    return a.time + (beat - a.beat) * this.spb;
+  }
+
+  timeToBeat(time: number): number {
+    const i = this.anchorIndex('time', time);
+    const a = this.anchors[i];
+    const end = i + 1 < this.anchors.length ? this.anchors[i + 1].beat : this.holdAt ?? Infinity;
+    return Math.min(a.beat + (time - a.time) / this.spb, end);
+  }
+
+  secondsPerBeatAt(): number { return this.spb; }
+}
+
+/** A pause: from `from` the clock holds on `beat`; at `to` (null while still paused) `beat` sounds and time runs on. */
+interface Gap { beat: number; from: number; to: number | null; prevShift: number; shift: number }
+
+/**
+ * Pause and resume over any map. `pause(time)` lets the clock run out the beat it is in and hold on the next whole
+ * beat; `resume(delay)` has that beat sound `lead + delay` seconds from now (room for a count-in). Every beat from
+ * the held one on moves later by the time paused; earlier beats keep their times.
+ *
+ * The inner map runs on its own clock, with the pauses taken out: `toInner()`. While paused, beats from the held one
+ * on are placed as if resumed now: provisional, but never in the past.
+ */
+export class PausableTempoMap implements TempoMap {
+  private gaps: Gap[] = [];
+
+  /** `from`: the first beat played (a pause in the count-in holds there). */
+  constructor(readonly inner: TempoMap, private now: () => number, readonly lead = 0.12, readonly from = 0) {}
+
+  private get last(): Gap | undefined { return this.gaps[this.gaps.length - 1]; }
+  get paused(): boolean { return this.last?.to === null; }
+  /** The beat the clock holds on while paused (null when running). */
+  get heldBeat(): number | null { return this.paused ? this.last!.beat : null; }
+
+  /** Hold at the next whole beat from `time` (the first beat, `from`, if still counting in). Returns the held beat. */
+  pause(time: number): number {
+    const last = this.last;
+    if (last && (last.to === null || time < last.to)) { last.to = null; return last.beat; } // paused again before it went on
+    const prevShift = last?.shift ?? 0;
+    const beat = Math.max(this.from, Math.ceil(this.timeToBeat(time) - 1e-9));
+    this.gaps.push({ beat, from: this.inner.beatToTime(beat) + prevShift, to: null, prevShift, shift: prevShift });
+    return beat;
+  }
+
+  /** Go on: the held beat sounds `lead + delay` seconds from now (no earlier than it would have). Returns that time. */
+  resume(delay = 0): number {
+    const g = this.last;
+    if (!g || g.to !== null) throw new Error('Not paused');
+    g.to = Math.max(g.from, this.now() + this.lead + delay);
+    g.shift = g.to - this.inner.beatToTime(g.beat);
+    return g.to;
+  }
+
+  /** Seconds until the held beat sounds, between a resume and that beat (null otherwise). */
+  untilResumed(time: number): number | null {
+    const g = this.last;
+    return g && g.to !== null && time >= g.from && time < g.to ? g.to - time : null;
+  }
+
+  /** The inner map's time for a time on this map's clock: stands still through a pause. */
+  toInner(time: number): number {
+    for (let i = this.gaps.length - 1; i >= 0; i--) {
+      const g = this.gaps[i];
+      if (time < g.from) continue;
+      return time < (g.to ?? Infinity) ? g.from - g.prevShift : time - g.shift;
+    }
+    return time;
+  }
+
+  beatToTime(beat: number): number {
+    for (let i = this.gaps.length - 1; i >= 0; i--) {
+      const g = this.gaps[i];
+      if (beat < g.beat) continue;
+      if (g.to !== null) return this.inner.beatToTime(beat) + g.shift;
+      const go = Math.max(g.from, this.now() + this.lead); // still paused: as if resumed now
+      return go + this.inner.beatToTime(beat) - this.inner.beatToTime(g.beat);
+    }
+    return this.inner.beatToTime(beat);
+  }
+
+  timeToBeat(time: number): number {
+    for (let i = this.gaps.length - 1; i >= 0; i--) {
+      const g = this.gaps[i];
+      if (time < g.from) continue;
+      return time < (g.to ?? Infinity) ? g.beat : this.inner.timeToBeat(time - g.shift);
+    }
+    return this.inner.timeToBeat(time);
+  }
+
+  secondsPerBeatAt(beat: number): number { return this.inner.secondsPerBeatAt(beat); }
+}

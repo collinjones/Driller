@@ -6,7 +6,9 @@ export interface NoteInputHandlers {
   noteOff(midi: number): void;
 }
 
-export interface MidiStatus { state: 'ok' | 'none' | 'unsupported' | 'blocked'; devices: { id: string; name: string }[] }
+export interface MidiDevice { id: string; name: string }
+/** `devices` are the inputs; `outputs` what notes can be sent to. */
+export interface MidiStatus { state: 'ok' | 'none' | 'unsupported' | 'blocked'; devices: MidiDevice[]; outputs: MidiDevice[] }
 
 export class MidiInput {
   private access: MIDIAccess | null = null;
@@ -16,11 +18,11 @@ export class MidiInput {
   constructor(private handlers: NoteInputHandlers, private onStatus: (s: MidiStatus) => void) {}
 
   async init(): Promise<void> {
-    if (!navigator.requestMIDIAccess) { this.onStatus({ state: 'unsupported', devices: [] }); return; }
+    if (!navigator.requestMIDIAccess) { this.onStatus({ state: 'unsupported', devices: [], outputs: [] }); return; }
     try {
       this.access = await navigator.requestMIDIAccess();
     } catch {
-      this.onStatus({ state: 'blocked', devices: [] });
+      this.onStatus({ state: 'blocked', devices: [], outputs: [] });
       return;
     }
     this.access.onstatechange = () => this.refresh();
@@ -29,7 +31,7 @@ export class MidiInput {
 
   private refresh(): void {
     if (!this.access) return;
-    const devices: { id: string; name: string }[] = [];
+    const devices: MidiDevice[] = [];
     this.access.inputs.forEach((inp) => {
       devices.push({ id: inp.id, name: inp.name ?? inp.id });
       inp.onmidimessage = (e: MIDIMessageEvent) => {
@@ -41,7 +43,14 @@ export class MidiInput {
         else if (type === 0x80 || (type === 0x90 && d2 === 0)) this.handlers.noteOff(d1);
       };
     });
-    this.onStatus({ state: devices.length ? 'ok' : 'none', devices });
+    const outputs: MidiDevice[] = [];
+    this.access.outputs.forEach((o) => outputs.push({ id: o.id, name: o.name ?? o.id }));
+    this.onStatus({ state: devices.length ? 'ok' : 'none', devices, outputs });
+  }
+
+  /** A MIDI output by id (null if it isn't connected). */
+  output(id: string): MIDIOutput | null {
+    return (id && this.access?.outputs.get(id)) || null;
   }
 }
 

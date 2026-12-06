@@ -129,6 +129,25 @@ suite('backing', () => {
     expect(bass[0] % 12).toBe(2); // D
     expect(Math.abs(bass[3] - 43)).toBe(1); // half step into G2
   });
+  it('leaves the comping out when the player comps', () => {
+    const ev = backingEvents(C251, 0, 16, { walking: false, countInBeats: 4, endBeat: 16, comp: false });
+    expect(ev.some((e) => e.instrument === 'comp')).toBe(false);
+    expect(ev.filter((e) => e.instrument === 'bass')).toHaveLength(8);
+  });
+  it('plays a straight-eighth Brazilian groove on a two-bar clave', () => {
+    const ev = backingEvents(C251, 0, 8, { walking: true, countInBeats: 0, endBeat: 16, feel: 'brazilian' });
+    const at = (inst: string) => ev.filter((e) => e.instrument === inst).map((e) => e.beat);
+    expect(at('ride')).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5]); // straight, not swung
+    expect(at('rim')).toEqual([0, 1.5, 3, 5, 6.5]); // 1, 2&, 4 | 2, 3&
+    expect(at('kick')).toEqual([0, 1.5, 2, 3.5, 4, 5.5, 6, 7.5]);
+    expect(at('bass')).toEqual([0, 1.5, 2, 3.5, 4, 5.5, 6, 7.5]); // two-feel with pickups: walking is ignored
+    expect(ev.filter((e) => e.instrument === 'comp' && e.beat % 1 === 0.5).length).toBeGreaterThan(0); // straight anticipations
+  });
+  it('keeps the clave going across a bar of 3', () => {
+    const waltz = parseChartText('3/4 | Dm7 | G7 |');
+    const ev = backingEvents(waltz, 0, 6, { walking: false, countInBeats: 0, endBeat: 6, feel: 'brazilian' });
+    expect(ev.filter((e) => e.instrument === 'rim').map((e) => e.beat)).toEqual([0, 1.5, 4, 5.5]);
+  });
   it('only emits events in the requested window', () => {
     const a = backingEvents(C251, 0, 2, { walking: false, countInBeats: 4, endBeat: 16 });
     const b = backingEvents(C251, 2, 4, { walking: false, countInBeats: 4, endBeat: 16 });

@@ -10,10 +10,18 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm run dev`: Vite dev server on http://127.0.0.1:8765 (reloads as files change)
 - `npm test`: Vitest unit tests (Node; core + pure engine/ui helpers)
 - `npm run typecheck`: `tsc --noEmit`, strict
-- `npm run smoke`: headless-Chrome end-to-end check; needs `npm run dev` running. `SMOKE_SHOTS=dir` saves screenshots.
+- `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
+  one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, ui, sections, repeats, feel, tap,
+  progressions, keys, comping, report, stopgo, pause, hover, autoplay, rhythms, midiout, tips, practice, tension, together, autolines, solo, startat, levels, wizard); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots.
 - `npm run build`: typecheck + production build to `dist/`
 
-Before calling a change done: `npm test && npm run typecheck`, plus `npm run smoke` if the engine or UI changed.
+## Testing: targeted while working, full once at the end
+- While iterating, run only what the change touches: `npx vitest run <file>` and `SMOKE_ONLY=<section>`.
+- Before calling a change done, once: `npm test && npm run typecheck`, plus the full `npm run smoke` if the engine
+  or UI changed. Don't re-run a suite that just passed to re-read its output.
+- Screenshots only when a layout or visual changed, and look only at the ones that matter.
+- A new UI feature gets its own smoke section, self-contained (each section starts from `__smokeBase()`: ii–V–I in C,
+  120 bpm, swing, Lines), so it can run alone.
 
 ## Architecture: three layers, dependencies point down only
 ```
@@ -22,15 +30,37 @@ src/engine/  Web Audio, Web MIDI, transport.  imports core
 src/core/    pure TypeScript, no browser APIs, fully unit-tested
 ```
 - **core/**: `notes` (spelling) · `chords` (parse symbols, describe pitches) · `chart` (Chart model + text importer)
-  · `presets` · `tempoMap` · `exercises` · `grader` · `backing` (backing track as note events)
+  · `presets` · `keys` (a chart's written key, guessed from its last chord; transposing by scale degree; play key) · `tapTempo` · `progressions` (the player's saved charts: pure list ops; stored by `ui/settings`) · `tempoMap` · `exercises` · `grader` (line drills) · `voicingShapes` (each style's vocabulary: rootless,
+  shells, 4ths, So What, drop 2/3, upper structures, 5- and 6-note spreads; colours by resolution) · `voicings` (drills, taste costs, movement,
+  look-ahead plans) · `voicingGrader` (comping: chord capture, one voicing per change; every bar
+  is a change, a repeated chord may be held or re-voiced freely) · `autoComp` (Auto-play: the suggested voicings chained
+  change by change, as the hints would show them, struck in a `compRhythms` rhythm: Charleston, reverse, push…, or one of the player's `customRhythms`: an eighth-note grid, stored by `ui/settings`) · `autoLine` (Auto-play for single-note lines: Lines' guide-tone/chord-tone line, as the targets point; Hands
+  together's run, exactly as `runGrader` expects it from the suggested start; an invented solo as written, swung, with bebop articulation: accents, ghost notes, phrase dynamics, laid back) · `reharm` (Comping's practice chords, a chart transform: 13 → alt splits each resolving plain dominant (options: the altered half's colours, where it starts, resolving or every dominant; `tensionReport` says what happened to each dominant and why, listed in the 13 → alt card), approach chords take the last beat before each change; added segments carry `added` and the chart draws them apart) · `backing` (backing track as note events; feels: swing, Brazilian)
+  · `scales` (chord scales/modes: which fit a chord, the one suggested from its quality, where it resolves and the
+  local key; the player's picks per chart position, kept with the chord's quality) · `runs` (right-hand run patterns:
+  scale, 3rds, triads, 7ths, as groups on scale steps; the line generator) · `runGrader` (Hands together's right hand:
+  one expected note per eighth/quarter slot, anchored on the first scale tone played) · `licks` (the invented solo's vocabulary, all
+  relative to the chord, its scale and the target: approach cells into a target (enclosures, chromatic) and flow figures between
+  targets (scale, bebop scale, arpeggio, 1-2-3-5, dominant ♭9, blues, pentatonic), and rhythm devices (triplets, grace notes,
+  space, syncopation); the player's `Mix` gives each a strength 0-1, 0 = off) · `solo` (Lines' invented solo: target first, a chord tone on the beat at every
+  chord change and bar line, then an approach cell and a flow figure before each, chosen by cost; phrases with pickups, held
+  ends and rests; then each phrase reshaped by the rhythm devices (triplet turns, grace notes, quarter notes, anticipated
+  ends, breaths, syncopated bar cells), never breaking an approach cell; strength weights figure choice and how often each
+  rhythm device fires; seeded, made chorus by chorus) · `soloStyles` (players' manners: Parker, Powell, Kelly, Coltrane,
+  Barry Harris: a full mix, phrase lengths, "bop" endings; idioms, not transcriptions)
+  · `soloGrader` (the solo played back note for note: right, other octave, wrong; misses; notes in its rests; grace notes
+  welcome, not graded; `swingFor(bpm)`: lines swing straighter as the tempo rises)
 - **engine/**: `audio` (context, buses, synth voices, clock mapping) · `transport` (lookahead scheduler over a TempoMap)
-  · `backingPlayer` (events -> sound) · `input` (MIDI + computer keys) · `session` (ties it all together) · `calibration`
-- **ui/**: `app` (controller) · `chartView` · `keyboardView` · `messages` (GradeEvent -> text, pure) · `format` · `settings`
+  · `backingPlayer` (events -> sound) · `input` (MIDI + computer keys) · `midiOut` (the player's notes and Auto-play to a keyboard, timestamped as heard) · `session` (ties it all together) · `calibration`
+- **ui/**: `app` (controller) · `chartView` · `keyboardView` · `messages` (GradeEvent -> text, pure) · `runMessages` (the run's words and both hands' stats, pure) · `soloMessages` (the solo's words: each note named for what it does, pure) · `sections` (one-line summaries of the folded sidebar sections, pure) · `format` · `settings` · `wizard` (Quick setup dialog: its controls mirror the sidebar's and fire their events) · `wizardArt` (its pictures, pure SVG; the sidebar draws them small beside its rows) · `icons` (line icons, filled into `[data-icon]`) · `tips` (hover help: `data-tip` text, `data-tip-from` a hidden `.tip-src` element's text). The sidebar favours pictures and icons over words: explanations are hover tips on a row's picture or icon, not paragraphs
 
 ## Rules
 - **Time is musical.** Store and compute in beats (beat 0 = first beat of the chart, count-in negative).
   Only a `TempoMap` converts to seconds. Never assume a fixed seconds-per-beat outside `ConstantTempoMap`;
   `AnchoredTempoMap` (piecewise, e.g. a chart aligned to a recording) must keep working.
+  `StopGoTempoMap` (Comping's Stop & go) holds on a beat while time passes; `PracticeSession` releases it on a valid voicing.
+  Every session's map is a `PausableTempoMap` over the chosen one: Pause holds on the next whole beat, Resume counts in
+  a bar and shifts later beats; the inner map's clock (`toInner()`) stands still through a pause.
 - **One clock.** Grading compares times on the audio clock *as heard*: `AudioEngine.perfToHeard()` maps
   MIDI event timestamps onto it; the player's calibration offset is subtracted in `PracticeSession`.
 - **Bars have their own length** (`Bar.beats`). Don't hard-code 4/4: use `chart.barAt()`.
@@ -43,4 +73,29 @@ src/core/    pure TypeScript, no browser APIs, fully unit-tested
 - Spell notes from the chord root (Db7 has a 7th of Cb, not B). Use `spell()` / `describe()` / `spellIn()`.
 - Guide tones = 3rd and 7th (6th on 6 chords, 4th on sus chords). "Nearest" = smallest semitone move from
   the previous target note; a common tone (0) counts as nearest; ties accept either note.
+- Voicing movement = semitones moved, voices matched bottom to top. Never grade "strict minimum" alone: a
+  voicing must first be valid and in range (low-interval limits), then within the drill's leeway of the
+  smoothest move *or* of the best look-ahead plan. Keys held through a change are part of the voicing.
+- A written colour is played: shape drills keep only the shapes holding the most of a symbol's written colours (`writtenColours`: b9 9 #9 11 #11 b13 13), so B7#9 always carries the #9 and Am9 its 9. A written 9 or 11 counts only off dominants (`flags.n9`/`n11`): G9 stays a plain dominant. A written 11, #11 (maj7) or 13 (minor) takes the 5th's slot in `rootlessColors` and drop 2's section sets (Am11 rootless: C D G B).
+- Suggestions weigh *sound* as well as movement: each drill's `Taste` (register centre, top-note leap, roughness,
+  colour fit) adds semitone-equivalent costs. Grading still accepts anything within leeway of the smoothest move,
+  so taste only widens what counts. Plain dominants (nothing written) may be altered; `colourFit` prefers
+  ♭9/♭13 into a minor chord. Stacked shapes on a dominant must hold the tritone.
+- Hands together (`settings.mode = 'together'`, the Together tab): the right hand runs (`runGrader`) and the left hand
+  voices a left-hand Comping drill (`voicingGrader`), in one session (`Grading.mode = 'together'`). Notes below
+  `runSplit` are the left hand's. A run turns around where its next group would leave `runSplit`–`runTop`, and (Turn:
+  Each chord) at every new chord, in the new chord's scale, unless it already turned at an edge during that chord (no
+  bounce). A new chord always starts a new group one scale step on from the last note. A slip within the scale is
+  "off" and the run carries on from it.
+- Invented solo (Lines, `solo-bebop`, `Grading.mode = 'solo'`): every note is fixed, so it is graded note for note, not
+  by target pitch classes. Approach notes are spelled from their target (D♯ into E, E♭ into D). Same seed, chart and
+  devices: the same solo (`soloEach: 'same'` repeats it every chorus, to learn it).
+- Auto-play works on every tab, with its own switch per tab (`autoPlay` Comping, `autoLines`, `autoTogether`;
+  `settings.autoOn()`). The session runs one lane per hand (left: `autoComp` voicings; right: an `autoLine`), sounds
+  each strike and feeds it to that hand's grader as it is heard, so hints and messages carry on; the player's keys
+  aren't graded and there's no summary.
+- Comping has two sub-tabs, Left hand and Two hands (`settings.compHands`), each with its own drills and remembered
+  drill. Drills with `reach: 'wide'` live under Two hands and are graded in `WIDE_RANGE`, not the left-hand range.
+- Rule of the player's hand: the left-hand `Range` carries `reach` (the Hand span setting, default a 9th). No
+  left-hand voicing wider than it is suggested, shown in a recipe, or accepted (`tooWide` grades as out of range).
 - Labels use ASCII internally (`b9`, `#11`, `bb7`); `ui/format.pretty()` adds ♭ ♯ 𝄫 for display.

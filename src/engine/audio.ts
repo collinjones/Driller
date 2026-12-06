@@ -72,6 +72,15 @@ export class AudioEngine {
     return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) + (perfMs - performance.now()) / 1000;
   }
   heardNow(): number { return this.perfToHeard(performance.now()); }
+  /** The performance.now() time (ms) at which audio-clock time t is heard: the inverse of perfToHeard. */
+  heardToPerf(t: number): number {
+    const ctx = this.ctx;
+    const ts = ctx.getOutputTimestamp?.();
+    if (ts && ts.performanceTime && ts.performanceTime > 0 && ts.contextTime !== undefined) {
+      return ts.performanceTime + (t - ts.contextTime) * 1000;
+    }
+    return performance.now() + (t - ctx.currentTime + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000;
+  }
 
   createSessionOutput(): SessionOutput {
     const ctx = this.ctx;
@@ -140,7 +149,34 @@ export class AudioEngine {
     s.stop(t + o.decay + 0.05);
   }
   ride(t: number, vel: number, dest: AudioNode): void { this.noise(t, { hp: 5000, peak: 0.13 * vel, decay: 0.35, dest }); }
-  hat(t: number, dest: AudioNode): void { this.noise(t, { hp: 7000, bp: 9000, peak: 0.18, decay: 0.05, dest }); }
+  hat(t: number, dest: AudioNode, vel = 1): void { this.noise(t, { hp: 7000, bp: 9000, peak: 0.18 * vel, decay: 0.05, dest }); }
+
+  /** Kick: a sine swept down from 140 Hz, soft enough to sit under a light Latin groove. */
+  kick(t: number, vel: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(140, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+    g.gain.setValueAtTime(0.55 * vel, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g).connect(dest);
+    o.start(t); o.stop(t + 0.32);
+  }
+
+  /** Cross-stick: a woody click (short tone plus a burst of band-passed noise). */
+  rim(t: number, vel: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(1750, t);
+    o.frequency.exponentialRampToValueAtTime(900, t + 0.03);
+    g.gain.setValueAtTime(0.16 * vel, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    o.connect(g).connect(dest);
+    o.start(t); o.stop(t + 0.05);
+    this.noise(t, { hp: 1200, bp: 2600, peak: 0.22 * vel, decay: 0.03, dest });
+  }
 
   click(t: number, accent: boolean, dest: AudioNode): void {
     const ctx = this.ctx;

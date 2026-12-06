@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { parseChartText } from '../core/chart';
 import { createGrader } from '../core/grader';
 import { ConstantTempoMap } from '../core/tempoMap';
-import { messageFor, statBlocks, summaryParagraphs } from './messages';
+import { createVoicingGrader } from '../core/voicingGrader';
+import { getVoicingDrill, LH_RANGE } from '../core/voicings';
+import { messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs } from './messages';
 
 const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
 const map = new ConstantTempoMap(0, 120);
@@ -43,5 +45,68 @@ describe('messages', () => {
     const s = g.summary();
     expect(summaryParagraphs(s).paragraphs[0]).toContain('rushing');
     expect(statBlocks(s)[0].value).toBe('50%'); // 4 played of 8 targets
+  });
+});
+
+describe('voicing messages', () => {
+  const four = getVoicingDrill('lh-rootless-4');
+  const vmap = new ConstantTempoMap(0, 60);
+  const vg = () => createVoicingGrader({ chart, drillId: 'lh-rootless-4', tempoMap: vmap, range: LH_RANGE });
+  const strike = (g: ReturnType<typeof vg>, notes: number[], t: number) => {
+    notes.forEach((n) => g.noteOn(n, t));
+    const evs = g.tick(t + 0.2);
+    notes.forEach((n) => g.noteOff(n));
+    return evs[0];
+  };
+  const msg = (e: Parameters<typeof voicingMessage>[0]) => voicingMessage(e, chart, four, LH_RANGE);
+
+  it('spells out the recipe for a chord', () => {
+    expect(voicingRecipe(chart.segments[1].chord, four)).toBe('4 notes. A: 3 · 13 · ♭7 · 9 (<b>B E F A</b>). B: ♭7 · 9 · 3 · 13 (<b>F A B E</b>). 5 also fits.');
+    expect(voicingRecipe(chart.segments[1].chord, getVoicingDrill('lh-rootless-alt'))).toBe('4 notes. A: 3 · 13 · ♭7 · 9 (<b>B E F A</b>). B: ♭7 · 9 · 3 · 13 (<b>F A B E</b>). ♭9, ♯9, 5 and ♭13 also fit.');
+    expect(voicingRecipe(chart.segments[1].chord, getVoicingDrill('lh-guide-pairs'))).toBe('Use the 3 and ♭7: <b>B</b> and <b>F</b>.');
+    // shells, with a hand that reaches a 9th: the R·7·10 isn't offered
+    const shells = getVoicingDrill('lh-shells-3');
+    expect(voicingRecipe(chart.segments[1].chord, shells, { ...LH_RANGE, reach: 14 })).toBe('3 notes. R·3·7: R · 3 · ♭7 (<b>G B F</b>).');
+    // two-note shells: R·10 is named as a 10th, and only offered to a hand that reaches one
+    const two = getVoicingDrill('lh-shells-2');
+    expect(voicingRecipe(chart.segments[1].chord, two, { ...LH_RANGE, reach: 16 })).toBe('2 notes. R·7: R · ♭7 (<b>G F</b>). R·10: R · 10 (<b>G B</b>). R·3: R · 3 (<b>G B</b>).');
+    expect(voicingRecipe(chart.segments[1].chord, two, { ...LH_RANGE, reach: 14 })).toBe('2 notes. R·7: R · ♭7 (<b>G F</b>). R·3: R · 3 (<b>G B</b>).');
+    expect(voicingRecipe(chart.segments[1].chord, shells)).toContain('R·7·10');
+  });
+  it('praises the smoothest move and follows the top note', () => {
+    const g = vg();
+    expect(msg(strike(g, [53, 57, 60, 64], 0)).main).toBe('✓ Dm7 · shape A');
+    const m = msg(strike(g, [53, 57, 59, 64], 3.5)); // anticipated
+    expect(m.tone).toBe('good');
+    expect(m.sub).toBe('Smoothest move: 1 semitone in total, 3 notes held. Top note stays on E4.');
+    expect(m.log).toContain('bar 1, beat 4&');
+  });
+  it('names a wrong note and a big move', () => {
+    const g = vg();
+    strike(g, [53, 57, 60, 64], 0);
+    const big = msg(strike(g, [59, 64, 65, 69], 4));
+    expect(big.tone).toBe('warn');
+    expect(big.sub).toContain('Smoothest: <b>F3 A3 B3 E4</b> (1 semitone)');
+    const wrong = msg(strike(g, [52, 55, 59, 60], 8));
+    expect(wrong.main).toBe('✗ C is the root of Cmaj7');
+    expect(msg(strike(g, [52, 55, 62, 71], 12)).main).toBe('✗ Right notes, but not an A or B shape'); // E G D B, spread; bar 4 (Cmaj7 again)
+  });
+  it('says when a voicing is wider than the hand', () => {
+    const ninth = { ...LH_RANGE, reach: 14 };
+    const shells = getVoicingDrill('lh-shells-3');
+    const g = createVoicingGrader({ chart, drillId: 'lh-shells-3', tempoMap: vmap, range: ninth });
+    const m = voicingMessage(strike(g, [50, 60, 65], 0), chart, shells, ninth); // D3 C4 F4: R·7·10 of Dm7, a 10th
+    expect(m.main).toBe('~ Right notes, but wider than your hand');
+    expect(m.sub).toContain('spans 15 semitones; your hand span is set to a 9th (14)');
+  });
+  it('summarises smoothness and the top line', () => {
+    const g = vg();
+    strike(g, [53, 57, 60, 64], 0);
+    strike(g, [53, 57, 59, 64], 4);
+    strike(g, [52, 57, 59, 62], 8);
+    g.tick(100);
+    const sum = g.summary();
+    expect(voicingStatBlocks(sum)[0].value).toBe('100%');
+    expect(voicingSummaryParagraphs(sum).paragraphs[0]).toBe('You found the smoothest move <b>2/2</b> times, and within 2 semitones of it <b>2/2</b>.');
   });
 });

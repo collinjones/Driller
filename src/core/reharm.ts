@@ -1,0 +1,251 @@
+// Practice reharmonisations: a chart with chords added for the player to voice. Both are chart transforms, so the
+// backing, the chart view and the grader see the added chords as ordinary changes.
+//   Tension on the V: a dominant that resolves is split in two, natural (13) then altered: the same shape with one
+//     or two inner voices moving to the alterations (G13 -> G7alt -> Cmaj7: E to Eb, A to Ab/Bb). A plain dominant
+//     becomes 13 then the altered colour picked (7alt, 7b9b13, 7#9b13 or 13b9); one written altered (E7#9) becomes
+//     13 then the chord as written (E13 -> E7#9). Where the split falls and which dominants split are options too.
+//   Approach chords: the last beat before each new chord borrows a chord that leads into it: the same chord a half
+//     step above or below (side-slipping), or its dominant.
+import { buildChart, type BarSpec, type Chart } from './chart';
+import { parseChord, type Chord } from './chords';
+import { mod, simpleName } from './notes';
+import type { VoicingDrill } from './voicings';
+import { plainDominant, resolvesTo } from './voicingShapes';
+
+export type Approach = 'off' | 'above' | 'below' | 'dominant';
+
+export const APPROACHES: { id: Approach; name: string; tip: string }[] = [
+  { id: 'off', name: 'Off', tip: 'No approach chords: the chart as written.' },
+  { id: 'above', name: '½ step above', tip: 'The same chord a half step above, on the last beat before it (E♭m7 → Dm7).' },
+  { id: 'below', name: '½ step below', tip: 'The same chord a half step below, on the last beat before it (C♯m7 → Dm7).' },
+  { id: 'dominant', name: 'Its dominant', tip: 'The dominant of the next chord, on the last beat before it (A7 → Dm7).' },
+];
+
+export const isApproach = (x: unknown): x is Approach => APPROACHES.some((a) => a.id === x);
+
+/** What the altered half of a plain dominant is called: the colours the natural 9 and 13 move to. */
+export type AltColour = 'alt' | 'b9b13' | 's9b13' | 'b9' | 's5';
+
+export const ALT_COLOURS: { id: AltColour; name: string; suffix: string; tip: string }[] = [
+  { id: 'alt', name: 'Alt', suffix: '7alt', tip: 'Any alterations, your pick: ♭9 or ♯9, ♭5 or ♭13 (G13 → G7alt). Suggested as ♯9 ♭13; any altered voicing counts.' },
+  { id: 'b9b13', name: '♭9♭13', suffix: '7b9b13', tip: 'Both colours down a half step: 9 → ♭9, 13 → ♭13 (G13 → G7♭9♭13).' },
+  { id: 's9b13', name: '♯9♭13', suffix: '7#9b13', tip: 'The 9 up to ♯9, the 13 down to ♭13 (G13 → G7♯9♭13).' },
+  { id: 'b9', name: '13♭9', suffix: '13b9', tip: 'Only the 9 moves, down to ♭9; the 13 stays (G13 → G13♭9).' },
+  { id: 's5', name: '9♯5', suffix: '9#5', tip: 'Only the 13 moves, down to ♯5 (♭13); the 9 stays: the whole-tone sound (G13 → G9♯5).' },
+];
+export const isAltColour = (x: unknown): x is AltColour => ALT_COLOURS.some((a) => a.id === x);
+
+/** Where the altered half starts: halfway through the dominant, or on its last two beats or last beat. */
+export type SplitAt = 'half' | 'last2' | 'last';
+export const SPLIT_ATS: { id: SplitAt; name: string; tip: string }[] = [
+  { id: 'half', name: 'Half', tip: 'Natural for the first half of the dominant, altered for the second.' },
+  { id: 'last2', name: 'Last 2', tip: 'Altered on the last two beats only (the last beat of a two-beat dominant).' },
+  { id: 'last', name: 'Last 1', tip: 'Altered on the last beat only: the tension right before it resolves.' },
+];
+export const isSplitAt = (x: unknown): x is SplitAt => SPLIT_ATS.some((a) => a.id === x);
+
+/** Which dominants split: those that resolve (down a 5th, or a half step), or every one. */
+export type TensionWhich = 'resolving' | 'all';
+export const isTensionWhich = (x: unknown): x is TensionWhich => x === 'resolving' || x === 'all';
+
+/** Why a chord is in the chart: written there, or added by a practice option. */
+export type Added = 'tension' | 'approach';
+
+export interface ReharmOptions {
+  /** Split resolving dominants: natural, then altered. */
+  tension: boolean;
+  /** What a plain dominant's altered half is called (default 7alt). */
+  alt?: AltColour;
+  /** Where the altered half starts (default halfway). */
+  at?: SplitAt;
+  /** Which dominants split (default those that resolve). */
+  which?: TensionWhich;
+  approach: Approach;
+  /** The chart loops (more than one chorus): the end approaches the top. */
+  loop: boolean;
+}
+
+interface Cell { bar: number; sym: string; beats: number; added?: Added }
+interface Run { from: number; to: number; bar: number; sym: string; beats: number; added?: Added } // cells [from, to)
+
+const rootName = (sym: string): string => /^[A-G](b|#)?/.exec(sym)![0];
+/** The symbol after the root, without a slash bass: "m7" of "Dm7/C". */
+const quality = (sym: string): string => sym.replace(/^[A-G](b|#)?/, '').replace(/\/.*$/, '');
+
+function runs(cells: Cell[]): Run[] {
+  const out: Run[] = [];
+  cells.forEach((c, i) => {
+    const last = out[out.length - 1];
+    if (last && last.sym === c.sym && last.added === c.added) { last.to = i + 1; last.beats += c.beats; }
+    else out.push({ from: i, to: i + 1, bar: c.bar, sym: c.sym, beats: c.beats, added: c.added });
+  });
+  return out;
+}
+
+/**
+ * Split a run at `at` beats from its start: the cells before keep their symbol, the ones after take `after`.
+ * Returns the new cell list.
+ */
+function splitRun(cells: Cell[], run: Run, at: number, after: (c: Cell) => Cell): Cell[] {
+  const out = cells.slice(0, run.from);
+  let pos = 0;
+  for (let i = run.from; i < run.to; i++) {
+    const c = cells[i];
+    if (pos + c.beats <= at) out.push(c);
+    else if (pos >= at) out.push(after(c));
+    else out.push({ ...c, beats: at - pos }, after({ ...c, beats: pos + c.beats - at }));
+    pos += c.beats;
+  }
+  return [...out, ...cells.slice(run.to)];
+}
+
+/** Each run's next chord: the run after it, or (looping) the first. */
+const nextRun = (rs: Run[], i: number, loop: boolean): Run | undefined => rs[i + 1] ?? (loop && rs.length > 1 ? rs[0] : undefined);
+
+/**
+ * A dominant written with altered colours only (b9, #9, b5, #5/b13, alt; no natural 13): E7#9, G7b9b13, G7alt,
+ * G7#5 / G+7 (the #5 is the b13: whole-tone), G7b5 (the b5 is the #11, the tritone sub's sound).
+ */
+function writtenAltered(c: Chord): boolean {
+  const f = c.flags;
+  const fifth = c.fifths.some((x) => x !== 7); // b5 or #5
+  return (c.type === '7' || c.type === '7#5') && c.third === 4 && !f.n13 && !f.s11 && (f.b9 || f.s9 || f.b13 || f.alt || fifth);
+}
+
+/** Why a dominant was split or left alone (see tensionReport). */
+export type TensionWhy = 'split' | 'noResolve' | 'end' | 'short' | 'slash' | 'sus' | 'written';
+
+/** Whether (and how) a dominant splits; `why` says what stopped it. Non-dominants give null. */
+function tensionVerdict(sym: string, beats: number, next: string | undefined, o: Pick<ReharmOptions, 'alt' | 'which'>): { why: TensionWhy; halves?: [string, string] } | null {
+  const c = parseChord(sym);
+  if (!c.dominant) return null;
+  const r = rootName(sym);
+  if (sym.includes('/')) return { why: 'slash' };
+  if (c.third !== 4) return { why: 'sus' };
+  const halves: [string, string] | null = plainDominant(c) ? [r + '13', r + (ALT_COLOURS.find((a) => a.id === (o.alt ?? 'alt'))!.suffix)]
+    : writtenAltered(c) ? [r + '13', sym] : null;
+  if (!halves) return { why: 'written' };
+  if ((o.which ?? 'resolving') === 'resolving' && !resolvesTo(c, next ? parseChord(next) : undefined)) return { why: next ? 'noResolve' : 'end' };
+  if (beats < 2) return { why: 'short' };
+  return { why: 'split', halves };
+}
+
+/** The dominant that gets split, and what its halves are called: G13 then G7alt (or then E7#9, as written). */
+export function tensionSplit(sym: string, next?: Chord, o: Pick<ReharmOptions, 'alt' | 'which'> = {}): [string, string] | null {
+  return tensionVerdict(sym, 2, next?.sym, o)?.halves ?? null;
+}
+
+/** Beats into a dominant of `beats` where its altered half starts. */
+export function splitPoint(beats: number, at: SplitAt = 'half'): number {
+  return at === 'half' ? Math.ceil(beats / 2) : Math.max(1, beats - (at === 'last2' ? 2 : 1));
+}
+
+/** One dominant in the chart as written, and what 13 → alt did with it. */
+export interface TensionNote {
+  /** Bar index (0-based) where it starts. */
+  bar: number;
+  sym: string;
+  beats: number;
+  /** The chord after it (the top, when the chart loops). */
+  next?: string;
+  why: TensionWhy;
+  /** Split: its two halves, and how many beats each gets. */
+  halves?: [string, string];
+  lengths?: [number, number];
+}
+
+/** Every dominant in the chart, and whether it was split (and if not, why not): what the 13 → alt card lists. */
+export function tensionReport(chart: Chart, opts: Omit<ReharmOptions, 'tension' | 'approach'>): TensionNote[] {
+  const rs = runs(chart.segments.filter((s) => !s.added).map((s) => ({ bar: s.bar, sym: s.sym, beats: s.beats })));
+  const out: TensionNote[] = [];
+  rs.forEach((r, i) => {
+    const next = nextRun(rs, i, opts.loop)?.sym;
+    const v = tensionVerdict(r.sym, r.beats, next, opts);
+    if (!v) return;
+    const at = splitPoint(r.beats, opts.at);
+    out.push({ bar: rs[i].bar, sym: r.sym, beats: r.beats, ...(next && { next }), why: v.why,
+      ...(v.halves && { halves: v.halves, lengths: [at, r.beats - at] as [number, number] }) });
+  });
+  return out;
+}
+
+/**
+ * What to do on a split dominant's halves (ASCII labels; the UI prettifies): on the natural half, what's coming;
+ * on the altered half, what moves. Null for any other chord.
+ */
+export function tensionCue(sym: string, added: Added | undefined, next?: string): string | null {
+  if (added !== 'tension') return null;
+  const natural = sym === rootName(sym) + '13';
+  if (natural) {
+    if (!next || rootName(next) !== rootName(sym)) return null;
+    return `13 -> alt: natural now, ${next} next. Keep the shape; then ${moves(parseChord(next))}.`;
+  }
+  return `13 -> alt: same shape, ${moves(parseChord(sym))}.`;
+}
+
+/** What the natural 9 and 13 move to on an altered half, from its symbol. */
+function moves(c: Chord): string {
+  const f = c.flags;
+  if (f.alt) return 'the 13 down to b13 and the 9 to b9 or #9';
+  const nine = f.b9 && f.s9 ? 'the 9 to b9 and #9' : f.b9 ? 'the 9 down to b9' : f.s9 ? 'the 9 up to #9' : '';
+  const thirteen = f.b13 || c.fifths.includes(8) ? 'the 13 down to b13' : f.n13 ? 'the 13 stays' : '';
+  if (!nine && thirteen && !f.n13) return `${thirteen}, the 9 stays`; // whole-tone: G9#5
+  return [nine, thirteen].filter(Boolean).join(', ') || 'the colours alter';
+}
+
+/** The chord that approaches `target` from `prev` (null when it would add nothing). */
+export function approachChord(target: string, prev: string, kind: Approach): string | null {
+  if (kind === 'off') return null;
+  const t = parseChord(target), p = parseChord(prev);
+  const pc = kind === 'dominant' ? t.root.pc + 7 : t.root.pc + (kind === 'above' ? 1 : -1);
+  const sym = simpleName(pc, kind !== 'below') + (kind === 'dominant' ? '7' : quality(target));
+  if (sym === target || sym === prev || mod(p.root.pc - pc, 12) === 0) return null; // already there (a V, a tritone sub)
+  return sym;
+}
+
+/** The chart with the practice chords added. The bars keep their lengths; a bar that changes stops being a "%". */
+export function reharm(chart: Chart, opts: ReharmOptions): Chart {
+  let cells: Cell[] = chart.segments.map((s) => ({ bar: s.bar, sym: s.sym, beats: s.beats, ...(s.added && { added: s.added }) }));
+  if (opts.tension) {
+    // right to left, so splitting a run doesn't move the ones still to do
+    const rs = runs(cells);
+    for (let i = rs.length - 1; i >= 0; i--) {
+      const r = rs[i], next = nextRun(rs, i, opts.loop);
+      const v = r.added ? null : tensionVerdict(r.sym, r.beats, next?.sym, opts);
+      if (v?.why !== 'split') continue;
+      const split = v.halves!;
+      cells = splitRun(cells, r, splitPoint(r.beats, opts.at), (c) => ({ ...c, sym: split[1], added: 'tension' }));
+      // the first half (still unmarked: an altered half written as the chart has it keeps the same symbol)
+      for (let k = r.from; k < cells.length && cells[k].sym === r.sym && !cells[k].added; k++) cells[k] = { ...cells[k], sym: split[0], added: 'tension' };
+    }
+  }
+  if (opts.approach !== 'off') {
+    const rs = runs(cells);
+    for (let i = rs.length - 1; i >= 0; i--) {
+      const r = rs[i], next = nextRun(rs, i, opts.loop);
+      if (!next || r.added || r.beats < 2) continue;
+      const sym = approachChord(next.sym, r.sym, opts.approach);
+      if (sym) cells = splitRun(cells, r, r.beats - 1, (c) => ({ ...c, sym, added: 'approach' }));
+    }
+  }
+  return rebuild(chart, cells);
+}
+
+function rebuild(chart: Chart, cells: Cell[]): Chart {
+  const specs: BarSpec[] = chart.bars.map((b) => {
+    const mine = cells.filter((c) => c.bar === b.index);
+    return { beats: b.beats, chords: mine.map((c) => c.sym), durations: mine.map((c) => c.beats), added: mine.map((c) => c.added) };
+  });
+  specs.forEach((s, i) => {
+    const prev = specs[i - 1];
+    s.repeat = chart.bars[i].repeat && !!prev && s.chords.join() === prev.chords.join() && s.durations!.join() === prev.durations!.join();
+  });
+  return buildChart(specs);
+}
+
+/** Whether splitting a dominant changes what the drill plays (guide tones and shells sound the same either way). */
+export function tensionMatters(drill: VoicingDrill): boolean {
+  const c = parseChord('C');
+  const set = (sym: string) => [...drill.required(parseChord(sym), c), ...drill.colors(parseChord(sym), c)].sort((a, b) => a - b).join();
+  return set('G13') !== set('G7alt');
+}

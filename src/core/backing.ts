@@ -4,7 +4,18 @@ import type { Chart, Segment } from './chart';
 import type { Chord } from './chords';
 import { mod } from './notes';
 
-export type Instrument = 'bass' | 'comp' | 'ride' | 'hat' | 'click';
+export type Instrument = 'bass' | 'comp' | 'ride' | 'hat' | 'kick' | 'rim' | 'click';
+
+/** The groove the band plays. */
+export type Feel = 'swing' | 'brazilian';
+
+export const FEELS: { id: Feel; name: string; description: string }[] = [
+  { id: 'swing', name: 'Swing', description: 'Swung ride, hi-hat on 2 and 4, two-feel or walking bass, Charleston comping.' },
+  {
+    id: 'brazilian', name: 'Brazilian (straight 8ths)',
+    description: 'Even eighths on the cymbal, cross-stick on a bossa clave, kick on 1 and 3 with pickups, two-feel Latin bass. The light Brazilian feel of tunes like 500 Miles High or Spain.',
+  },
+];
 
 export interface BackingEvent {
   beat: number; // global beat (negative = count-in)
@@ -20,9 +31,11 @@ export interface BackingOptions {
   countInBeats: number; // beats of count-in before beat 0
   endBeat: number; // stop generating at this global beat (Infinity = loop)
   swing?: number; // position of the swung eighth within a beat (0.5 straight, 2/3 triplet swing)
+  feel?: Feel; // default 'swing'
+  comp?: boolean; // include the comping piano (default true); off when the player is the one comping
 }
 
-const SWING = 2 / 3;
+export const SWING = 2 / 3;
 
 /** Put a pitch class at or above `lo`, within one octave. */
 export const fitRange = (pc: number, lo: number): number => lo + mod(pc - lo, 12);
@@ -41,8 +54,8 @@ export function voicing(chord: Chord): number[] {
   return [...new Set(rels)].map((r) => fitRange(chord.root.pc + r, 52)).sort((a, b) => a - b);
 }
 
-/** Bass and comping for one chord segment that starts at global beat `g`. */
-export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: boolean): BackingEvent[] {
+/** Bass and comping for one chord segment that starts at global beat `g`. Walking bass is a swing thing: other feels ignore it. */
+export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: boolean, comp = true, feel: Feel = 'swing'): BackingEvent[] {
   const ev: BackingEvent[] = [];
   const c = seg.chord;
   const n = seg.beats;
@@ -51,7 +64,12 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
   const nextRoot = fitRange(chart.segAt(g + n).chord.root.pc, 33);
   const bass = (off: number, midi: number, dur: number) => ev.push({ beat: g + off, dur, instrument: 'bass', midi, vel: 1 });
 
-  if (walking) {
+  if (feel === 'brazilian') {
+    // two-feel with a pickup into each half: root (1, 2&), fifth (3, 4&)
+    if (n >= 4) { bass(0, root, 1.4); bass(1.5, root, 0.45); bass(2, fifth, n - 2 - 0.6); bass(n - 0.5, fifth, 0.45); }
+    else if (n >= 2) { bass(0, root, 1.4); bass(1.5, fifth, n - 1.5 - 0.05); }
+    else bass(0, root, n * 0.95);
+  } else if (walking) {
     const approach = (from: number) => (Math.abs(nextRoot + 1 - from) < Math.abs(nextRoot - 1 - from) ? nextRoot + 1 : nextRoot - 1);
     let line: number[];
     if (n >= 4) line = [root, root + c.third, fifth, approach(fifth), ...Array(n - 4).fill(fifth)];
@@ -66,11 +84,38 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
     bass(0, root, n * 0.95);
   }
 
+  if (!comp) return ev;
   const v = voicing(c);
   const hit = (off: number, dur: number, vel: number) => v.forEach((midi) => ev.push({ beat: g + off, dur, instrument: 'comp', midi, vel }));
-  if (n >= 4) { hit(0, 0.8, 1); hit(1 + SWING, 1.2, 0.85); } // Charleston
+  if (feel === 'brazilian') {
+    // straight-eighth anticipations on the clave's first bar: 1, 2&, 4
+    if (n >= 4) { hit(0, 1.2, 1); hit(1.5, 0.4, 0.8); hit(3, 0.9, 0.85); }
+    else if (n >= 2) { hit(0, 1.2, 1); hit(1.5, 0.4, 0.8); }
+    else hit(0, 0.7, 0.9);
+  } else if (n >= 4) { hit(0, 0.8, 1); hit(1 + SWING, 1.2, 0.85); } // Charleston
   else if (n >= 2) hit(0, 1.3, 1);
   else hit(0, 0.7, 0.9);
+  return ev;
+}
+
+/** Cross-stick on a 3-2 bossa clave over two bars of 4: beats 1, 2&, 4 | 2, 3&. */
+const CLAVE: [number[], number[]] = [[0, 1.5, 3], [1, 2.5]];
+
+/**
+ * Brazilian drums for one beat: even eighths on the cymbal, hi-hat foot on 2 and 4, kick on 1 and 3 with a
+ * pickup on the "and" before each (the surdo's "ba-boom"), cross-stick on the clave. `barIndex` picks the clave bar.
+ */
+export function brazilianDrumEvents(g: number, beatInBar: number, barIndex: number): BackingEvent[] {
+  const ev: BackingEvent[] = [
+    { beat: g, dur: 0.5, instrument: 'ride', vel: 0.7 },
+    { beat: g + 0.5, dur: 0.5, instrument: 'ride', vel: 0.45 },
+  ];
+  if (beatInBar % 2 === 1) ev.push({ beat: g, dur: 0.25, instrument: 'hat', vel: 0.6 });
+  if (beatInBar % 2 === 0) ev.push({ beat: g, dur: 0.5, instrument: 'kick', vel: 0.9 });
+  else ev.push({ beat: g + 0.5, dur: 0.5, instrument: 'kick', vel: 0.55 });
+  for (const at of CLAVE[barIndex % 2]) {
+    if (at >= beatInBar && at < beatInBar + 1) ev.push({ beat: g + at - beatInBar, dur: 0.25, instrument: 'rim', vel: 0.8 });
+  }
   return ev;
 }
 
@@ -98,10 +143,11 @@ export function backingEvents(chart: Chart, from: number, to: number, o: Backing
       if (k % 2 === 1) out.push({ beat: b, dur: 0.25, instrument: 'hat', vel: 1 });
       continue;
     }
-    const { beatInBar } = chart.barAt(b);
-    out.push(...drumEvents(b, beatInBar, o.swing));
+    const { bar, beatInBar } = chart.barAt(b);
+    const feel = o.feel ?? 'swing';
+    out.push(...(feel === 'brazilian' ? brazilianDrumEvents(b, beatInBar, bar.index) : drumEvents(b, beatInBar, o.swing)));
     const seg = chart.segAt(b);
-    if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking));
+    if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking, o.comp ?? true, feel));
   }
   return out;
 }
