@@ -144,7 +144,7 @@ export class App {
       if (this.learned?.key !== key) {
         if (this.learnedBusy) return;
         this.learnedBusy = true;
-        this.setFeedback({ tone: 'miss', main: '', sub: 'Generating a learned solo…', log: '' });
+        this.setFeedback({ tone: 'miss', main: '', sub: 'Building a solo from real jazz bars…', log: '' });
         const t0 = performance.now();
         fetchLearnedSolo(req)
           .then((notes) => {

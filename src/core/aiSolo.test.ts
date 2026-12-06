@@ -11,7 +11,7 @@ suite('learned solo', () => {
       { beats: 4, chords: [{ sym: 'Dm7', start: 0, beats: 2 }, { sym: 'G7', start: 2, beats: 2 }] },
       { beats: 4, chords: [{ sym: 'Cmaj7', start: 4, beats: 4 }] },
     ]);
-    expect(r.choruses).toBe(4);
+    expect(r.choruses).toBe(2);
   });
 
   it('splits the reply into choruses and loops them as a Solo', () => {

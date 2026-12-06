@@ -1,5 +1,6 @@
-// Learned solos: a solo made by the jazz-solo model (a transformer trained on the Weimar Jazz Database, its phrases
-// picked by a learned scorer), served by a local Python server (JazzSoloGenerator: `python -m src.server`).
+// Stitched solos: a solo built from real bars of the Weimar Jazz Database (each chart bar gets a real bar played over
+// the same harmony, transposed, joined smoothly, shared jazz vocabulary favoured), served by a local Python server
+// (JazzSoloGenerator: `python -m src.server`).
 // This module is pure: it builds the request from a chart and turns the reply into a `Solo`, so the rest of the app
 // (auto-play, swing, grading, hints) treats it like an invented solo. Fetching lives in `fetchLearnedSolo`.
 import type { Chart } from './chart';
@@ -8,7 +9,7 @@ import type { Solo, SoloNote } from './solo';
 export const LEARNED_SOLO_URL = 'http://127.0.0.1:8770';
 
 /** Choruses asked for at most; longer sessions loop them. */
-export const LEARNED_MAX_CHORUSES = 4;
+export const LEARNED_MAX_CHORUSES = 2;
 
 export interface LearnedSoloRequest {
   bars: { beats: number; chords: { sym: string; start: number; beats: number }[] }[];
@@ -52,7 +53,7 @@ export function learnedChoruses(notes: readonly LearnedNote[], totalBeats: numbe
     if (k < 0 || k >= choruses) continue;
     out[k].push({
       beat: n.beat - k * totalBeats, len: n.len, midi: n.midi,
-      // the model doesn't name its figures: a chord tone on the beat reads as a target, the rest as line
+      // the server doesn't name figures: a chord tone on the beat reads as a target, the rest as line
       fig: n.onChordTone ? 'target' : 'scale',
       group: n.phrase, ...(n.end && { end: true }),
     });
@@ -99,9 +100,9 @@ export async function fetchLearnedSolo(req: LearnedSoloRequest, url = LEARNED_SO
   try {
     res = await fetch(url + '/solo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
   } catch {
-    throw new Error(`The learned-solo server isn't running at ${url}. Start it in JazzSoloGenerator: python -m src.server`);
+    throw new Error(`The stitched-solo server isn't running at ${url}. Start it in JazzSoloGenerator: python -m src.server`);
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `The learned-solo server answered ${res.status}`);
+  if (!res.ok) throw new Error(body.error ?? `The stitched-solo server answered ${res.status}`);
   return body.notes as LearnedNote[];
 }
