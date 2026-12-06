@@ -10,6 +10,8 @@ export interface Segment {
   startBeat: number; // chart-local beat where this chord starts
   beats: number;
   bar: number;
+  /** Added by a practice option (core/reharm), not written in the chart. */
+  added?: 'tension' | 'approach';
 }
 
 export interface Bar {
@@ -40,6 +42,7 @@ export interface BarSpec {
   chords: string[];
   durations?: number[]; // beats per chord; defaults to an even split
   repeat?: boolean; // a repeat of the previous bar ("%")
+  added?: ('tension' | 'approach' | undefined)[]; // per chord: added by a practice option
 }
 
 /** Split `beats` over `n` chords: even when possible, otherwise extra beats go to the earlier chords. */
@@ -59,7 +62,8 @@ export function buildChart(specs: BarSpec[]): Chart {
     const durs = spec.durations ?? splitBeats(spec.beats, spec.chords.length);
     const bar: Bar = { index: bi, startBeat: beat, beats: spec.beats, segments: [], repeat: !!spec.repeat && bi > 0 };
     spec.chords.forEach((sym, ci) => {
-      const seg: Segment = { index: segments.length, sym, chord: parseChord(sym), startBeat: beat, beats: durs[ci], bar: bi };
+      const added = spec.added?.[ci];
+      const seg: Segment = { index: segments.length, sym, chord: parseChord(sym), startBeat: beat, beats: durs[ci], bar: bi, ...(added && { added }) };
       segments.push(seg);
       bar.segments.push(seg);
       beat += durs[ci];
@@ -121,7 +125,7 @@ export function parseChartText(text: string): Chart {
 export interface BarGroup {
   bars: Bar[];
   /** Chord labels across the tile: a chord held over the bar line is one label. */
-  labels: { sym: string; beats: number }[];
+  labels: { sym: string; beats: number; start: number; added?: Segment['added'] }[]; // start: chart-local beat
 }
 
 /**
@@ -139,7 +143,7 @@ export function barGroups(chart: Chart, perRow = 4): BarGroup[] {
     for (const seg of g.bars.flatMap((b) => b.segments)) {
       const prev = g.labels[g.labels.length - 1];
       if (prev && prev.sym === seg.sym) prev.beats += seg.beats;
-      else g.labels.push({ sym: seg.sym, beats: seg.beats });
+      else g.labels.push({ sym: seg.sym, beats: seg.beats, start: seg.startBeat, ...(seg.added && { added: seg.added }) });
     }
   }
   return groups;

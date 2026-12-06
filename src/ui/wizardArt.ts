@@ -86,11 +86,14 @@ export function artSpan(semis: number): string {
   );
 }
 
-/** Show targets: the chord's notes striped, the suggested ones filled and labelled (Cmaj7 guide tones here). */
+/** Show targets: the chord's notes dotted, the suggested ones filled and labelled (Cmaj7 guide tones here), as the keyboard draws them. */
 export function artTargets(comping: boolean): string {
   const lo = 48, hi = 71;
   const labels: Record<number, string> = comping ? { 52: '3', 55: '5', 59: '7', 62: '9' } : { 64: '3', 71: '7' };
-  return svg(keysBody(lo, hi, (m) => (labels[m] ? 'rose' : [48, 52, 55, 59, 60, 64, 67, 71].includes(m) ? 'hint' : ''), { labels }));
+  const { x } = keyGeometry(lo, hi, ART_W);
+  const dots = [48, 52, 55, 59, 60, 64, 67, 71].filter((m) => !labels[m])
+    .map((m) => `<circle class="tgt" cx="${r1(x(m))}" cy="${ART_H - 6}" r="2"/>`).join('');
+  return svg(keysBody(lo, hi, (m) => (labels[m] ? 'rose' : ''), { labels }) + dots);
 }
 
 /** Suggest: three chords' voicings; the smoothest move looks one chord ahead, the plan several (dashed). */
@@ -149,7 +152,51 @@ export function artComping(): string {
   return svg(stacks.map((ys, i) => ys.map((y) => `<rect class="note" x="${10 + i * 28}" y="${y}" width="18" height="6" rx="2"/>`).join('')).join(''));
 }
 
-/** Hands: the keys one hand covers, or both. */
-export function artHands(hands: 'left' | 'wide'): string {
-  return svg(keysBody(SPLIT_LO, SPLIT_HI, (m) => (hands === 'wide' ? (m >= 45 && m <= 84 ? 'on' : 'dim') : m >= 46 && m <= 72 ? 'on' : 'dim')));
+/** Hands together: a run climbing and falling over a voicing per chord. */
+export function artTogether(): string {
+  const pts = [[8, 18], [20, 14], [32, 10], [44, 6], [56, 10], [68, 14], [80, 18], [92, 14], [104, 10], [114, 6]];
+  const stacks = [[34, 28], [33, 27], [34, 28], [32, 26]];
+  return svg(`<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>`
+    + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="2.6"/>`).join('')
+    + stacks.map((ys, i) => ys.map((y) => `<rect class="note" x="${8 + i * 28}" y="${y}" width="18" height="5" rx="2"/>`).join('')).join(''));
+}
+
+/** A right hand seen from above, palm down (thumb on the left), in a 36×40 box; `mirror` makes it a left hand. */
+function hand(x: number, mirror: boolean, cls: string): string {
+  const fingers = [[9, 8], [14.4, 4], [19.8, 5.5], [25.2, 10]] // index, middle, ring, pinky: x, top
+    .map(([fx, top]) => `<rect x="${fx}" y="${top}" width="4.6" height="${22 - top}" rx="2.3"/>`).join('');
+  const body = `<rect x="8.6" y="16" width="21.4" height="21" rx="6"/>${fingers}`
+    + '<rect x="6" y="16" width="5.2" height="17" rx="2.6" transform="rotate(-32 8.6 32)"/>';
+  const t = mirror ? `translate(${x + 36} 0) scale(-1 1)` : `translate(${x} 0)`;
+  return `<g class="hand ${cls}" transform="${t}">${body}</g>`;
+}
+
+export const HANDS_W = 84;
+
+/** Hands: the left hand lit with the right greyed out, or both lit. */
+export function artHands(hands: 'left' | 'wide' | 'right'): string {
+  return svg(hand(2, true, hands === 'right' ? 'off' : 'on') + hand(46, false, hands === 'left' ? 'off' : 'on'), HANDS_W, ART_H);
+}
+
+/**
+ * A comping rhythm, bar by bar on an eighth-note grid: a short block for a stab, a long one for a held chord
+ * (it rings to the next strike or the bar's end), with the beat numbers underneath.
+ */
+export function artRhythm(bars: readonly (readonly (0 | 1 | 2)[])[]): string {
+  const cell = 16, gap = 8, barW = 8 * cell;
+  const w = bars.length * barW + (bars.length - 1) * gap, h = 28;
+  const out: string[] = [];
+  bars.forEach((bar, b) => {
+    const x0 = b * (barW + gap);
+    out.push(`<rect class="track" x="${x0}" y="4" width="${barW}" height="12" rx="3"/>`);
+    for (let k = 0; k < 8; k += 2) out.push(`<text class="cap" x="${r1(x0 + k * cell + cell / 2)}" y="${h - 1}">${k / 2 + 1}</text>`);
+    bar.forEach((st, k) => {
+      if (!st) return;
+      let len = 1;
+      if (st === 2) while (k + len < 8 && !bar[k + len]) len++;
+      const x = x0 + k * cell + 1.5;
+      out.push(`<rect class="note${st === 2 ? ' held' : ''}" x="${r1(x)}" y="5.5" width="${r1(len * cell - (st === 2 ? 3 : 5))}" height="9" rx="2.5"/>`);
+    });
+  });
+  return svg(out.join(''), w, h);
 }

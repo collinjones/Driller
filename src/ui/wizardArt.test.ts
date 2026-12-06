@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artRange, artSpan, artSplit, artSuggest, artTiming, artWalking, keyGeometry, keysBody } from './wizardArt';
+import { artHands, artRange, artRhythm, artSpan, artSplit, artSuggest, artTiming, artWalking, keyGeometry, keysBody } from './wizardArt';
 
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 
@@ -45,5 +45,23 @@ describe('wizard pictures', () => {
   it('walks four to the bar, two-feel otherwise', () => {
     expect(count(artWalking(true), /class="note"/g)).toBe(4);
     expect(count(artWalking(false), /class="note"/g)).toBe(2);
+  });
+
+  it('draws a rhythm: a stab short, a held chord ringing to the next strike', () => {
+    const one = artRhythm([[1, 0, 0, 2, 0, 0, 0, 0]]); // Charleston
+    expect(count(one, /class="note"/g)).toBe(1);
+    expect(count(one, /class="note held"/g)).toBe(1);
+    const held = +one.match(/class="note held"[^>]*width="([\d.]+)"/)![1];
+    const stab = +one.match(/class="note"[^>]*width="([\d.]+)"/)![1];
+    expect(held).toBeGreaterThan(4 * stab); // from the "and" of 2 to the bar's end
+    expect(count(artRhythm([[1, 0, 0, 0, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0, 0, 0]]), /class="track"/g)).toBe(2);
+  });
+
+  it('draws the left hand lit, the right hand lit only for two hands', () => {
+    const left = artHands('left'), both = artHands('wide');
+    expect(count(left, /class="hand on"/g)).toBe(1);
+    expect(count(left, /class="hand off"/g)).toBe(1);
+    expect(count(both, /class="hand on"/g)).toBe(2);
+    expect(left).toMatch(/class="hand on" transform="translate\(38 0\) scale\(-1 1\)"/); // the left hand is the mirrored one, on the left
   });
 });

@@ -1,9 +1,16 @@
 // User settings, persisted in localStorage.
 import { FEELS, type Feel } from '../core/backing';
+import { DEFAULT_RHYTHM, isRhythm } from '../core/compRhythms';
+import { customId, parseRhythms, type CustomRhythm } from '../core/customRhythms';
+import { ALL_DEVICES, evenMix, mixOf, type Mix } from '../core/licks';
+import { getSoloStyle, isStyle, type StyleId } from '../core/soloStyles';
+import { isAltColour, isApproach, isSplitAt, isTensionWhich, type AltColour, type Approach, type SplitAt, type TensionWhich } from '../core/reharm';
 import { parseProgressions, type SavedProgression } from '../core/progressions';
+import { isRunDrill, type Turn } from '../core/runs';
+import { parsePicks, type ScalePicks } from '../core/scales';
 import { getVoicingDrill, isVoicingDrill, type Reach } from '../core/voicings';
 
-export type Mode = 'lines' | 'comping';
+export type Mode = 'lines' | 'comping' | 'together';
 
 export interface Settings {
   mode: Mode; // which tab is open
@@ -12,6 +19,19 @@ export interface Settings {
   compDrill: string; // Comping · left hand
   wideDrill: string; // Comping · two hands
   compHands: Reach; // which Comping sub-tab is open
+  runDrill: string; // Hands together: the right hand's run
+  togetherLh: string; // Hands together: the left hand's voicing drill (a left-hand Comping drill)
+  runTurn: Turn; // the run turns at the range's edges only, or at every new chord too
+  runStart: 'up' | 'down'; // which way the run sets off
+  runNotes: 'eighths' | 'quarters';
+  runSplit: number; // Hands together: the left hand plays below this note, the right hand runs from it up
+  runTop: number; // ...up to this note, where it turns around
+  soloMix: Mix; // Lines · Invented solo: how strongly it uses each device of its vocabulary (0 = off)
+  soloSeed: number; // which solo (the dice pick another)
+  soloStyle: StyleId; // whose manner it's in: picking one sets soloMix to its mix
+  soloEach: 'same' | 'new'; // every chorus the same solo (to learn it), or a new one
+  /** Hands together: the player's own scale for a chart position, by progression ('251-long', 'saved:…', 'custom'). */
+  scalePicks: Record<string, ScalePicks>;
   preset: string; // built-in preset id, 'saved:<id>' (the player's own) or 'custom'
   key: string; // 'all' | 'default' | key name
   customChart: string;
@@ -29,7 +49,21 @@ export interface Settings {
   suggest: 'smoothest' | 'plan'; // Comping: the best-sounding plan a few chords ahead, or the smoothest move (what's graded)
   walking: boolean; // swing only
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
+  tension: boolean; // Comping: resolving dominants split in two, natural (13) then altered
+  tensionAlt: AltColour; // 13 → alt: what a plain dominant's altered half is called
+  tensionAt: SplitAt; // 13 → alt: where the altered half starts
+  tensionWhich: TensionWhich; // 13 → alt: resolving dominants only, or every one
+  approach: Approach; // Comping: an approach chord on the last beat before each new chord
+  autoPlay: boolean; // Comping: the app plays the suggested voicings and the player listens
+  autoLines: boolean; // Lines: the app plays the line
+  autoTogether: boolean; // Hands together: the app plays the run and the voicings
+  autoRhythm: string; // the rhythm auto-play comps in: a built-in id, or 'custom:<id>' (the player's own)
   feel: Feel; // the band's groove
+  spaceKey: 'pause' | 'stop'; // what Space does while playing (it always starts)
+  midiOut: string; // MIDI output id to play on ('' = none: the built-in synth plays)
+  midiOutMine: boolean; // send the player's own notes there (instead of "My notes")
+  midiOutAuto: boolean; // send Auto-play's voicings there (instead of the built-in piano)
+  midiOutVel: number; // Auto-play's MIDI velocity at full strength (1-127); its accents scale it
   openSecs: string[]; // sidebar sections left open
   vBass: number;
   vComp: number;
@@ -38,8 +72,8 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1',
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, feel: 'swing', openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1',
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, tension: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -61,7 +95,36 @@ export function loadSettings(): Settings {
     if (!isVoicingDrill(s.compDrill) || getVoicingDrill(s.compDrill).reach !== 'left') s.compDrill = DEFAULTS.compDrill;
     if (!isVoicingDrill(s.wideDrill) || getVoicingDrill(s.wideDrill).reach !== 'wide') s.wideDrill = DEFAULTS.wideDrill;
     if (s.compHands !== 'wide') s.compHands = 'left';
+    if (s.mode !== 'comping' && s.mode !== 'together') s.mode = 'lines';
+    if (!isRunDrill(s.runDrill)) s.runDrill = DEFAULTS.runDrill;
+    if (!isVoicingDrill(s.togetherLh) || getVoicingDrill(s.togetherLh).reach !== 'left') s.togetherLh = DEFAULTS.togetherLh;
+    if (s.runTurn !== 'edges') s.runTurn = 'change';
+    if (s.runStart !== 'down') s.runStart = 'up';
+    if (s.runNotes !== 'quarters') s.runNotes = 'eighths';
+    if (!RUN_SPLITS.includes(+s.runSplit)) s.runSplit = DEFAULTS.runSplit;
+    if (!RUN_TOPS.includes(+s.runTop)) s.runTop = DEFAULTS.runTop;
+    s.scalePicks = parsePicks(s.scalePicks);
+    // the mix, each strength 0-1 (from before strengths: the devices that were on, at half strength)
+    const old = (raw as { soloDevices?: unknown }).soloDevices;
+    const given = raw.soloMix && typeof raw.soloMix === 'object' ? raw.soloMix as Partial<Record<string, unknown>> : null;
+    s.soloMix = given ? mixOf(Object.fromEntries(ALL_DEVICES.map((d) => [d, +(given[d] as number) || 0])))
+      : Array.isArray(old) ? evenMix(ALL_DEVICES.filter((d) => old.includes(d))) : getSoloStyle('mix').mix;
+    delete (s as { soloDevices?: unknown }).soloDevices;
+    s.soloSeed = Number.isInteger(s.soloSeed) && s.soloSeed > 0 ? s.soloSeed : 1;
+    if (s.soloEach !== 'new') s.soloEach = 'same';
+    if (!isStyle(s.soloStyle)) s.soloStyle = 'mix';
     if (!FEELS.some((f) => f.id === s.feel)) s.feel = DEFAULTS.feel;
+    if (typeof s.autoRhythm !== 'string' || (!isRhythm(s.autoRhythm) && customId(s.autoRhythm) === null)) s.autoRhythm = DEFAULT_RHYTHM;
+    if (s.spaceKey !== 'stop') s.spaceKey = 'pause';
+    s.tension = s.tension === true;
+    if (!isAltColour(s.tensionAlt)) s.tensionAlt = 'alt';
+    if (!isSplitAt(s.tensionAt)) s.tensionAt = 'half';
+    if (!isTensionWhich(s.tensionWhich)) s.tensionWhich = 'resolving';
+    s.autoLines = s.autoLines === true;
+    s.autoTogether = s.autoTogether === true;
+    if (!isApproach(s.approach)) s.approach = 'off';
+    if (typeof s.midiOut !== 'string') s.midiOut = '';
+    s.midiOutVel = Math.max(1, Math.min(127, Math.round(+s.midiOutVel) || DEFAULTS.midiOutVel));
     if (!Array.isArray(s.openSecs)) s.openSecs = [...DEFAULTS.openSecs];
     s.exercise = activeDrill(s);
     return s;
@@ -70,10 +133,23 @@ export function loadSettings(): Settings {
   }
 }
 
-/** The drill of the open tab (and, in Comping, the open sub-tab). */
+/** The drill of the open tab (and, in Comping, the open sub-tab). Hands together: the right hand's run. */
 export function activeDrill(s: Settings): string {
+  if (s.mode === 'together') return s.runDrill;
   return s.mode !== 'comping' ? s.lineDrill : s.compHands === 'wide' ? s.wideDrill : s.compDrill;
 }
+
+/** Auto-play is set for each tab apart: is it on in the open one? */
+export function autoOn(s: Settings): boolean {
+  return s.mode === 'lines' ? s.autoLines : s.mode === 'together' ? s.autoTogether : s.autoPlay;
+}
+export function setAutoOn(s: Settings, on: boolean): void {
+  if (s.mode === 'lines') s.autoLines = on; else if (s.mode === 'together') s.autoTogether = on; else s.autoPlay = on;
+}
+
+/** Hands together: where the left hand stops and the right hand's run starts (MIDI), and the run's top. */
+export const RUN_SPLITS = [55, 57, 59, 60, 62, 64, 65, 67];
+export const RUN_TOPS = [79, 81, 84, 86, 88, 91, 96];
 
 export function saveSettings(s: Settings): void {
   localStorage.setItem(KEY, JSON.stringify(s));
@@ -94,4 +170,19 @@ export function loadProgressions(): SavedProgression[] {
 
 export function saveProgressions(list: readonly SavedProgression[]): void {
   localStorage.setItem(PROG_KEY, JSON.stringify(list));
+}
+
+const RHYTHM_KEY = 'toolshed-rhythms';
+
+/** The player's own Auto-play rhythms, kept apart from the settings like the progressions. */
+export function loadRhythms(): CustomRhythm[] {
+  try {
+    return parseRhythms(JSON.parse(localStorage.getItem(RHYTHM_KEY) ?? '[]'));
+  } catch {
+    return [];
+  }
+}
+
+export function saveRhythms(list: readonly CustomRhythm[]): void {
+  localStorage.setItem(RHYTHM_KEY, JSON.stringify(list));
 }

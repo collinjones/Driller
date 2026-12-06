@@ -144,3 +144,83 @@ export class StopGoTempoMap implements TempoMap {
 
   secondsPerBeatAt(): number { return this.spb; }
 }
+
+/** A pause: from `from` the clock holds on `beat`; at `to` (null while still paused) `beat` sounds and time runs on. */
+interface Gap { beat: number; from: number; to: number | null; prevShift: number; shift: number }
+
+/**
+ * Pause and resume over any map. `pause(time)` lets the clock run out the beat it is in and hold on the next whole
+ * beat; `resume(delay)` has that beat sound `lead + delay` seconds from now (room for a count-in). Every beat from
+ * the held one on moves later by the time paused; earlier beats keep their times.
+ *
+ * The inner map runs on its own clock, with the pauses taken out: `toInner()`. While paused, beats from the held one
+ * on are placed as if resumed now: provisional, but never in the past.
+ */
+export class PausableTempoMap implements TempoMap {
+  private gaps: Gap[] = [];
+
+  /** `from`: the first beat played (a pause in the count-in holds there). */
+  constructor(readonly inner: TempoMap, private now: () => number, readonly lead = 0.12, readonly from = 0) {}
+
+  private get last(): Gap | undefined { return this.gaps[this.gaps.length - 1]; }
+  get paused(): boolean { return this.last?.to === null; }
+  /** The beat the clock holds on while paused (null when running). */
+  get heldBeat(): number | null { return this.paused ? this.last!.beat : null; }
+
+  /** Hold at the next whole beat from `time` (the first beat, `from`, if still counting in). Returns the held beat. */
+  pause(time: number): number {
+    const last = this.last;
+    if (last && (last.to === null || time < last.to)) { last.to = null; return last.beat; } // paused again before it went on
+    const prevShift = last?.shift ?? 0;
+    const beat = Math.max(this.from, Math.ceil(this.timeToBeat(time) - 1e-9));
+    this.gaps.push({ beat, from: this.inner.beatToTime(beat) + prevShift, to: null, prevShift, shift: prevShift });
+    return beat;
+  }
+
+  /** Go on: the held beat sounds `lead + delay` seconds from now (no earlier than it would have). Returns that time. */
+  resume(delay = 0): number {
+    const g = this.last;
+    if (!g || g.to !== null) throw new Error('Not paused');
+    g.to = Math.max(g.from, this.now() + this.lead + delay);
+    g.shift = g.to - this.inner.beatToTime(g.beat);
+    return g.to;
+  }
+
+  /** Seconds until the held beat sounds, between a resume and that beat (null otherwise). */
+  untilResumed(time: number): number | null {
+    const g = this.last;
+    return g && g.to !== null && time >= g.from && time < g.to ? g.to - time : null;
+  }
+
+  /** The inner map's time for a time on this map's clock: stands still through a pause. */
+  toInner(time: number): number {
+    for (let i = this.gaps.length - 1; i >= 0; i--) {
+      const g = this.gaps[i];
+      if (time < g.from) continue;
+      return time < (g.to ?? Infinity) ? g.from - g.prevShift : time - g.shift;
+    }
+    return time;
+  }
+
+  beatToTime(beat: number): number {
+    for (let i = this.gaps.length - 1; i >= 0; i--) {
+      const g = this.gaps[i];
+      if (beat < g.beat) continue;
+      if (g.to !== null) return this.inner.beatToTime(beat) + g.shift;
+      const go = Math.max(g.from, this.now() + this.lead); // still paused: as if resumed now
+      return go + this.inner.beatToTime(beat) - this.inner.beatToTime(g.beat);
+    }
+    return this.inner.beatToTime(beat);
+  }
+
+  timeToBeat(time: number): number {
+    for (let i = this.gaps.length - 1; i >= 0; i--) {
+      const g = this.gaps[i];
+      if (time < g.from) continue;
+      return time < (g.to ?? Infinity) ? g.beat : this.inner.timeToBeat(time - g.shift);
+    }
+    return this.inner.timeToBeat(time);
+  }
+
+  secondsPerBeatAt(beat: number): number { return this.inner.secondsPerBeatAt(beat); }
+}

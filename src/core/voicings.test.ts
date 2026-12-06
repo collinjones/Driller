@@ -163,6 +163,14 @@ suite('voicing grader', () => {
     expect(re.summary()).toMatchObject({ played: 4, correct: 4, vlChecked: 2, held: 0 });
   });
 
+  it('marks a hint for the next chord, once this one is voiced, as ahead', () => {
+    const g = make();
+    expect(g.hintFor(1)).toMatchObject({ chord: { sym: 'Dm7' }, ahead: false }); // nothing played: this chord
+    strike(g, [53, 57, 60, 64], 0);
+    expect(g.hintFor(1)).toMatchObject({ chord: { sym: 'G7' }, ahead: true }); // Dm7 voiced: G7 is next
+    expect(g.hintFor(5)).toMatchObject({ chord: { sym: 'G7' }, ahead: false }); // G7 sounding, not yet voiced
+  });
+
   it('grades a smooth ii-V-I with held common tones', () => {
     const g = make();
     const a = only(strike(g, [53, 57, 60, 64], 0.05));

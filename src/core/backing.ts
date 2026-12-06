@@ -35,7 +35,7 @@ export interface BackingOptions {
   comp?: boolean; // include the comping piano (default true); off when the player is the one comping
 }
 
-const SWING = 2 / 3;
+export const SWING = 2 / 3;
 
 /** Put a pitch class at or above `lo`, within one octave. */
 export const fitRange = (pc: number, lo: number): number => lo + mod(pc - lo, 12);

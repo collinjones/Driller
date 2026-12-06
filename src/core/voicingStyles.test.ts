@@ -7,7 +7,7 @@ import {
   candidateVoicings, checkVoicing, drillRange, hintWindow, getVoicingDrill, lookahead, LH_RANGE, LH_RANGE_PRESETS, plannedVoicing, roughness,
   shapesInReach, smoothest, soundCost, startingVoicing, VOICING_DRILLS, voicingSize, WIDE_RANGE,
 } from './voicings';
-import { bossaShapes, chordScale, colourFit, drop2Shapes, stackShapes, QUARTAL_3, SO_WHAT, upperShapes } from './voicingShapes';
+import { bossaShapes, chordScale, colourFit, drop2Shapes, stackShapes, QUARTAL_3, sixShapes, SO_WHAT, spreadShapes, upperShapes } from './voicingShapes';
 
 const ch = parseChord;
 const drill = getVoicingDrill;
@@ -99,6 +99,37 @@ suite('style vocabularies', () => {
   });
 });
 
+suite('spreads: five and six notes', () => {
+  it('five-note spreads: root and 7th (or 3rd) below, three notes above', () => {
+    expect(spreadShapes(ch('Cmaj7')).map((s) => s.rels.join())).toContain('0,11,4,9,2'); // C B | E A D
+    expect(spreadShapes(ch('Dm7')).map((s) => s.rels.join())).toContain('0,3,10,2,7'); // D F | C E A
+    const d = drill('wide-spread');
+    expect(checkVoicing([48, 59, 64, 69, 74], ch('Cmaj7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: 'R·7 spread' });
+    expect(checkVoicing([59, 64, 69, 74, 79], ch('Cmaj7'), d, WIDE_RANGE)).toMatchObject({ ok: false }); // no root
+    for (const sym of SYMS) expect(voicingSize(d, ch(sym)), sym).toBe(5);
+  });
+  it('six notes: Kenny Barron on minor chords, root and 5th (and 7th) below elsewhere', () => {
+    expect(sixShapes(ch('Dm7'))).toContainEqual({ name: 'stacked 5ths', rels: [0, 7, 2, 3, 10, 5], primary: true });
+    expect(sixShapes(ch('G7')).map((s) => s.rels.join())).toContain('0,7,10,4,9,2'); // G D F | B E A
+    expect(sixShapes(ch('G7alt')).map((s) => s.rels.join())).toContain('0,10,4,8,1,3'); // G F | B Eb Ab Bb
+    const d = drill('wide-six');
+    expect(checkVoicing([50, 57, 64, 65, 72, 79], ch('Dm7'), d, WIDE_RANGE)).toMatchObject({ ok: true, inRange: true, shape: 'stacked 5ths' });
+    expect(voicingSize(d, ch('Cmaj7'))).toBe(6);
+    expect(voicingSize(d, ch('C6'))).toBe(5); // only five notes to give
+    expect(voicingSize(d, ch('Cdim7'))).toBe(5);
+  });
+  it('plans a ii–V–I in six notes without leaving the range', () => {
+    const d = drill('wide-six');
+    const chords = ['Dm7', 'G7', 'Cmaj7'].map(ch);
+    let prev: number[] | null = null;
+    for (let i = 0; i < chords.length; i++) {
+      const v: number[] = plannedVoicing(prev, chords.slice(i), d, WIDE_RANGE)!;
+      expect(checkVoicing(v, chords[i], d, WIDE_RANGE, chords[i + 1])).toMatchObject({ ok: true, inRange: true });
+      prev = v;
+    }
+  });
+});
+
 suite('levels', () => {
   const ALTERED = [1, 3, 6, 8];
   const fundamentals = Object.values(VOICING_DRILLS).filter((d) => d.level === 'fundamentals');
@@ -138,11 +169,33 @@ suite('taste', () => {
     const toMinor = lookahead(fromDm, ch('G7'), [ch('Cm7')], four, LH_RANGE).suggestion!;
     expect(rels(toMinor, 7).some((r) => r === 1 || r === 8)).toBe(true);
     const toMajor = lookahead(fromDm, ch('G7'), [ch('Cmaj7')], four, LH_RANGE).suggestion!;
-    expect(rels(toMajor, 7)).toEqual(expect.arrayContaining([9, 2]));
+    expect(rels(toMajor, 7).some((r) => [1, 3, 8].includes(r))).toBe(true); // this drill always alters a V
+    const plain = lookahead(fromDm, ch('G7'), [ch('Cmaj7')], drill('lh-rootless-4'), LH_RANGE).suggestion!;
+    expect(rels(plain, 7)).toEqual(expect.arrayContaining([9, 2]));
   });
   it('the plain smoothest move prefers suitable colours among equal moves', () => {
     const s = smoothest([53, 57, 60, 64], ch('G7'), four, LH_RANGE, ch('Cmaj7'))!;
-    expect(s.voicings[0]).toEqual([53, 57, 59, 64]);
+    expect(s.voicings[0]).toEqual([53, 57, 59, 63]); // F A B Eb: 7 9 3 b13, one alteration into major
+  });
+  it('altered drill: a V held two bars is resolving in its first bar too', () => {
+    const g = createVoicingGrader({ chart: parseChartText('| G7 | G7 | Cmaj7 |'), drillId: 'lh-rootless-alt', tempoMap: new ConstantTempoMap(0, 60), range: LH_RANGE });
+    [53, 57, 59, 64].forEach((n) => g.noteOn(n, 0));
+    const ev = g.tick(0.2).find((e) => e.kind === 'voicing') as Extract<VoicingEvent, { kind: 'voicing' }>;
+    expect(ev.check.unaltered).toBe(true);
+    expect(ev.next?.sym).toBe('Cmaj7');
+  });
+  it('altered drill: a resolving plain dominant must be altered; one that does not resolve is free', () => {
+    const natural = [53, 57, 59, 64]; // F A B E: 7 9 3 13
+    const altered = [53, 56, 59, 63]; // F Ab B Eb: 7 b9 3 b13
+    const toC = checkVoicing(natural, ch('G7'), four, LH_RANGE, ch('Cmaj7'));
+    expect(toC.ok).toBe(false);
+    expect(toC.unaltered).toBe(true);
+    expect(checkVoicing(altered, ch('G7'), four, LH_RANGE, ch('Cmaj7')).ok).toBe(true);
+    expect(checkVoicing(natural, ch('G7'), four, LH_RANGE, ch('Am7')).ok).toBe(true); // deceptive: no resolution
+    expect(checkVoicing([53, 58, 59, 63], ch('Db7'), four, LH_RANGE, ch('Cmaj7')).unaltered).toBe(true); // tritone sub resolves too
+    expect(checkVoicing(natural, ch('G7'), four, LH_RANGE).ok).toBe(true); // nothing after it
+    expect(checkVoicing(natural, ch('G7'), drill('lh-rootless-4'), LH_RANGE, ch('Cmaj7')).ok).toBe(true);
+    expect(checkVoicing(altered, ch('G7'), drill('lh-rootless-4'), LH_RANGE, ch('Cmaj7')).ok).toBe(false);
   });
   it('roughness: a half step on top is worst', () => {
     expect(roughness([60, 64, 67, 71])).toBe(0);

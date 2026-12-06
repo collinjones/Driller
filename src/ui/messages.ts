@@ -100,17 +100,17 @@ const andList = (xs: string[]) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1
 export const rangeText = (r: Range) => `${noteLbl(midiName(r.lo, false))}–${noteLbl(midiName(r.hi, false))}`;
 
 /** What a voicing of `chord` should contain, in words: only shapes that fit the hand, when `range` has a reach. */
-export function voicingRecipe(chord: Chord, drill: VoicingDrill, range?: Range): string {
+export function voicingRecipe(chord: Chord, drill: VoicingDrill, range?: Range, next?: Chord): string {
   if (drill.shapes) {
-    const shapes = shapesInReach(drill, chord, range);
+    const shapes = shapesInReach(drill, chord, range, next);
     return `${shapes[0].rels.length} notes. ` + shapeRecipe(chord, shapes);
   }
-  const req = drill.required(chord).map((r) => tone(r, chord));
+  const req = drill.required(chord, next).map((r) => tone(r, chord));
   const base = `the ${andList(req.map((d) => pretty(d.label)))}`;
   const reqNames = req.map((d) => `<b>${noteLbl(d.name)}</b>`);
   const extra = drill.size - req.length;
   if (extra <= 0) return `Use ${base}: ${andList(reqNames)}.`;
-  const colors = drill.colors(chord).map((r) => tone(r, chord)).map((d) => `${pretty(d.label)} <b>${noteLbl(d.name)}</b>`);
+  const colors = drill.colors(chord, next).map((r) => tone(r, chord)).map((d) => `${pretty(d.label)} <b>${noteLbl(d.name)}</b>`);
   return `Use ${base} (${reqNames.join(', ')}) plus ${extra === 1 ? 'one' : extra === 2 ? 'two' : extra} of ${colors.join(' · ')}.`;
 }
 
@@ -155,13 +155,15 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   const again = r.first ? '' : ' (re-voiced)';
   const m = r.move;
   const top = r.top ? ' ' + topText(r.top.from, r.top.to, c) : '';
-  const moveLog = !m ? '' : m.sameChord ? ` · re-voiced, moved ${m.moved}` : ` · moved ${m.moved} (smoothest ${m.best})`;
+  const moveLog = !m ? '' : m.sameChord ? (m.moved ? ` · re-voiced, moved ${m.moved}` : " · same voicing") : ` · moved ${m.moved} (smoothest ${m.best})`;
   const log = `<b>${sym}</b> ${loc}: ${names(r.notes, c)}${moveLog}${again}`;
   const ck = r.check;
 
   if (r.verdict === 'wrong') {
     let main: string;
-    if (ck.wrong.length === 1) {
+    if (ck.unaltered) {
+      main = `✗ Alter ${sym}: it resolves to ${pretty(r.next!.sym)}, so use ${pretty('b9')}, ${pretty('#9')} or ${pretty('b13')}`;
+    } else if (ck.wrong.length === 1) {
       const d = describe(ck.wrong[0], c);
       main = `✗ ${noteLbl(d.name)} is the ${fn(d.label)} of ${sym}`;
     } else if (ck.wrong.length > 1) {
@@ -172,11 +174,11 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
     } else if (ck.count !== ck.size) {
       main = `✗ Play ${ck.size} notes (you played ${ck.count})`;
     } else if (ck.badShape) {
-      main = `✗ Right notes, but not ${drill.shapes!(c).some((sh) => sh.name) ? drill.shapeWord : 'in close position'}`;
+      main = `✗ Right notes, but not ${drill.shapes!(c, r.next).some((sh) => sh.name) ? drill.shapeWord : 'in close position'}`;
     } else {
       main = `✗ Use ${ck.size} different notes`;
     }
-    return { tone: 'bad', main: main + again, sub: voicingRecipe(c, drill, range), log: log + ' · wrong notes' };
+    return { tone: 'bad', main: main + again, sub: voicingRecipe(c, drill, range, r.next), log: log + (ck.unaltered ? ' · not altered' : ' · wrong notes') };
   }
 
   if (r.verdict === 'range') {

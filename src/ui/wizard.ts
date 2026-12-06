@@ -2,7 +2,7 @@
 // sidebar control: picking a value sets the sidebar control and fires its own event, so the app saves and
 // reacts exactly as if the sidebar had been used. Nothing here stores settings itself.
 import type { Settings } from './settings';
-import { artComping, artFeel, artHands, artLines, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
+import { artComping, artFeel, artHands, artLines, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const PAGES = 3;
@@ -141,13 +141,22 @@ export class SetupWizard {
     // page 1: what
     $('wizArtLines').innerHTML = artLines();
     $('wizArtComping').innerHTML = artComping();
+    $('wizArtTogether').innerHTML = artTogether();
+    $('wizArtHands').innerHTML = artHands('wide');
     $('wizArtLeft').innerHTML = artHands('left');
     $('wizArtWide').innerHTML = artHands('wide');
-    this.mirrorTabs('wizMode', { lines: 'tabLines', comping: 'tabComping' });
+    this.mirrorTabs('wizMode', { lines: 'tabLines', comping: 'tabComping', together: 'tabTogether' });
     this.mirrorTabs('wizHands', { left: 'handLeft', wide: 'handWide' });
-    this.syncs.push(() => { $('wizHandsBox').hidden = s.mode !== 'comping'; });
+    this.syncs.push(() => { $('wizHandsBox').hidden = s.mode !== 'comping'; $('wizCompLevel').hidden = s.mode !== 'comping'; });
+    this.mirrorChoice('wizCompLevel', 'compLevel');
     this.mirrorSelect('wizExercise', 'exercise');
     this.syncs.push(() => { $('wizExDesc').textContent = $('exDesc').textContent; });
+    this.mirrorChoice('wizLhLevel', 'lhLevel');
+    this.mirrorSelect('wizTogetherLh', 'togetherLh');
+    this.syncs.push(() => {
+      $('wizLhBox').hidden = s.mode !== 'together';
+      $('wizDrillHead').textContent = s.mode === 'together' ? 'Right hand' : 'Drill';
+    });
 
     // page 2: the changes
     this.mirrorSelect('wizPreset', 'preset');
@@ -173,6 +182,8 @@ export class SetupWizard {
     // page 3: options
     this.mirrorRange('wizTol', 'tol', (v) => '±' + v + ' ms');
     this.mirrorSelect('wizSplit', 'split');
+    this.mirrorSelect('wizRunSplit', 'runSplit');
+    this.mirrorSelect('wizRunTop', 'runTop');
     this.mirrorSelect('wizCompRange', 'compRange');
     this.mirrorSelect('wizCompLo', 'compLo');
     this.mirrorSelect('wizCompHi', 'compHi');

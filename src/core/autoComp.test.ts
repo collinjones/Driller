@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { createAutoComper, suggestedVoicings, type AutoVoicing } from './autoComp';
+import { barHits, COMP_RHYTHMS, type Rhythm } from './compRhythms';
+import type { CustomRhythm } from './customRhythms';
+import { parseChartText } from './chart';
+import { ConstantTempoMap } from './tempoMap';
+import { chartChanges, createVoicingGrader, type Suggest, type VoicingEvent } from './voicingGrader';
+import { getVoicingDrill, LH_RANGE, plannedVoicing } from './voicings';
+
+const AUTUMN = '| Am7b5 | D7 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 G7 |';
+
+describe('auto-play', () => {
+  for (const suggest of ['plan', 'smoothest'] as Suggest[]) {
+    it(`plays the voicing the hints suggest (${suggest}), and every one grades as good`, () => {
+      const chart = parseChartText(AUTUMN);
+      const drillId = 'lh-rootless-4';
+      const map = new ConstantTempoMap(0, 60); // 1 beat = 1 s
+      const auto = createAutoComper({ chart, drill: getVoicingDrill(drillId), range: LH_RANGE, choruses: 2, suggest });
+      const g = createVoicingGrader({ chart, drillId, tempoMap: map, range: LH_RANGE, choruses: 2 });
+      const played = auto.between(0, chart.totalBeats * 2);
+      expect(played.map((v) => v.beat).slice(0, 9)).toEqual([0, 4, 8, 12, 16, 20, 24, 28, 30]);
+      const events: VoicingEvent[] = [];
+      let compared = 0;
+      for (const v of played) {
+        const t = map.beatToTime(v.beat);
+        // just before a new chord, the hint is for it (on a held bar the hints already look past it)
+        const hint = g.hintFor(t - 0.7, suggest);
+        if (v.c > 0 && hint.chord.sym === chart.segAt(v.beat % chart.totalBeats).sym && hint.chord !== chart.segAt((v.beat - 1) % chart.totalBeats).chord) {
+          expect(hint.best, `change ${v.c}`).toEqual(v.notes);
+          compared++;
+        }
+        v.notes.forEach((n) => events.push(...g.noteOn(n, t)));
+        events.push(...g.tick(t + 0.2));
+        v.notes.forEach((n) => g.noteOff(n));
+      }
+      expect(compared).toBe(15); // every new chord after the first, both choruses
+      events.push(...g.tick(1e6));
+      const verdicts = events.filter((e) => e.kind === 'voicing').map((e) => e.kind === 'voicing' && e.verdict);
+      expect(verdicts.length).toBe(played.length);
+      expect(verdicts.every((v) => v === 'good')).toBe(true);
+      expect(events.some((e) => e.kind === 'voicingMissed')).toBe(false);
+    });
+  }
+
+  it('keeps the voicing on a chord held over a bar line, and stops before the next change', () => {
+    const auto = createAutoComper({ chart: parseChartText(AUTUMN), drill: getVoicingDrill('lh-shells-3'), range: LH_RANGE, choruses: 1, suggest: 'plan' });
+    const [, , gm, gm2] = auto.between(0, 16);
+    expect(gm2.notes).toEqual(gm.notes);
+    expect(gm.beat + gm.dur).toBeLessThan(gm2.beat);
+    expect(auto.at(13.5)).toEqual(gm2);
+    expect(auto.at(15.95)).toBeNull(); // let go before the next change
+    expect(auto.between(0, 1e9).length).toBe(9); // one chorus: it ends
+  });
+
+  it('loops forever without running out', () => {
+    const auto = createAutoComper({ chart: parseChartText('| Dm7 | G7 | Cmaj7 |'), drill: getVoicingDrill('lh-guide-pairs'), range: LH_RANGE, choruses: Infinity, suggest: 'smoothest' });
+    const far = auto.between(1200, 1212);
+    expect(far.map((v) => v.beat)).toEqual([1200, 1204, 1208]);
+    expect(far.every((v) => v.notes.length === 2)).toBe(true);
+  });
+
+  // the built-ins, and a busy one of the player's own (every eighth, held chords across the bar line)
+  const busy: CustomRhythm = { id: 'busy', name: 'Busy', bars: [[1, 1, 1, 1, 1, 1, 1, 2], [2, 1, 0, 2, 1, 1, 0, 2]] };
+  for (const { id, rhythm } of [...COMP_RHYTHMS.map((r) => ({ id: r.id as string, rhythm: r.id as Rhythm })), { id: 'custom', rhythm: busy as Rhythm }]) {
+    it(`strikes in the ${id} rhythm: no overlaps, every change voiced, all good`, () => {
+      const chart = parseChartText(AUTUMN);
+      const drillId = 'lh-rootless-4';
+      const map = new ConstantTempoMap(0, 120);
+      const auto = createAutoComper({ chart, drill: getVoicingDrill(drillId), range: LH_RANGE, choruses: 2, suggest: 'plan', rhythm: () => rhythm });
+      const g = createVoicingGrader({ chart, drillId, tempoMap: map, range: LH_RANGE, choruses: 2 });
+      // asked for in windows, as the transport does
+      const hits: AutoVoicing[] = [];
+      for (let b = 0; b < chart.totalBeats * 2; b += 0.5) hits.push(...auto.between(b, b + 0.5));
+      hits.forEach((h, i) => { if (i) expect(h.beat, `${id} strike ${i}`).toBeGreaterThan(hits[i - 1].beat + hits[i - 1].dur); });
+      expect(new Set(hits.map((h) => h.c)).size).toBe(18);
+      const events: VoicingEvent[] = [];
+      for (const h of hits) {
+        const t = map.beatToTime(h.beat);
+        h.notes.forEach((n) => events.push(...g.noteOn(n, t)));
+        events.push(...g.tick(t + 0.09));
+        events.push(...g.tick(map.beatToTime(h.beat + h.dur)));
+        h.notes.forEach((n) => g.noteOff(n));
+      }
+      events.push(...g.tick(1e6));
+      const firsts = events.filter((e) => e.kind === 'voicing' && e.first);
+      expect(firsts.length).toBe(18);
+      const bad = events.filter((e) => e.kind !== 'voicing' || e.verdict !== 'good')
+        .map((e) => `${e.kind} ${e.change.c} ${e.change.chord.sym} ${e.kind === 'voicing' ? `${e.verdict} ${e.notes} @${e.beat.toFixed(2)} first=${e.first}` : ''}`);
+      expect(bad).toEqual([]);
+      expect(auto.at(hits[3].beat + 0.05)).toEqual(hits[3]);
+    });
+  }
+
+  it('pushes a chord onto the "and" of 4 before it (swung, or straight in Brazilian)', () => {
+    expect(barHits('push', 0, 4).map((h) => h.at)).toEqual([2, 3 + 2 / 3]);
+    expect(barHits('push', 0, 4, 'brazilian')[1].at).toBe(3.5);
+    const auto = createAutoComper({ chart: parseChartText('| Dm7 | G7 |'), drill: getVoicingDrill('lh-shells-3'), range: LH_RANGE, choruses: 1, suggest: 'plan', rhythm: () => 'push' });
+    // Dm7 has nothing before it: struck on 1, then 3; G7 pushed onto the "and" of 4 of bar 1, then its 3
+    expect(auto.between(0, 8).map((v) => [v.c, +v.beat.toFixed(2)])).toEqual([[0, 0], [0, 2], [1, 3.67], [1, 6]]);
+  });
+
+  it('pushes into the next chord when a strike lands just before it (two chords to a bar)', () => {
+    const auto = createAutoComper({ chart: parseChartText('| Dm7 G7 | Cmaj7 |'), drill: getVoicingDrill('lh-shells-3'), range: LH_RANGE, choruses: 1, suggest: 'plan', rhythm: () => 'charleston' });
+    expect(auto.between(0, 8).map((v) => [v.c, +v.beat.toFixed(2)])).toEqual([[0, 0], [1, 1.67], [2, 4], [2, 5.67]]);
+  });
+
+  describe('bossa: two bars, straight eighths, 1 &2 4 | 2 &3', () => {
+    const run = (text: string) => createAutoComper({
+      chart: parseChartText(text), drill: getVoicingDrill('lh-shells-3'), range: LH_RANGE, choruses: 1, suggest: 'plan', rhythm: () => 'bossa', feel: 'brazilian',
+    }).between(0, 16).map((v) => [v.c, v.beat]);
+
+    it('runs the whole pattern over a chord held for two bars', () => {
+      expect(run('| Dm7 | Dm7 | G7 | G7 |')).toEqual([[0, 0], [0, 1.5], [0, 3], [1, 5], [1, 6.5], [2, 8], [2, 9.5], [2, 11], [3, 13], [3, 14.5]]);
+    });
+
+    it('keeps its place across a chord a bar: the second bar\'s chord comes in on 2', () => {
+      expect(run('| Dm7 | G7 | Cmaj7 | A7 |')).toEqual([[0, 0], [0, 1.5], [0, 3], [1, 5], [1, 6.5], [2, 8], [2, 9.5], [2, 11], [3, 13], [3, 14.5]]);
+    });
+
+    it('lines up with the drums\' clave', () => {
+      expect([0, 1].map((b) => barHits('bossa', b, 4).map((h) => h.at))).toEqual([[0, 1.5, 3], [1, 2.5]]);
+    });
+  });
+});
+
+describe('suggested voicings (the chart\'s hover)', () => {
+  const chart = parseChartText(AUTUMN);
+  const drill = getVoicingDrill('lh-rootless-4');
+  it('with nothing played, are what auto-play plays in the first chorus', () => {
+    for (const suggest of ['plan', 'smoothest'] as Suggest[]) {
+      const auto = createAutoComper({ chart, drill, range: LH_RANGE, choruses: Infinity, suggest });
+      const changes = chartChanges(chart);
+      const want = changes.map((ch) => auto.between(ch.start, ch.start + 0.01)[0]?.notes ?? auto.at(ch.start)!.notes);
+      expect(suggestedVoicings(chart, drill, LH_RANGE, suggest)).toEqual(want);
+    }
+  });
+  it('lead on from what was played, and hold it over a repeated chord', () => {
+    const first = suggestedVoicings(chart, drill, LH_RANGE, 'plan');
+    const mine = first[1].map((n) => n - 5); // the hand somewhere else
+    const other = suggestedVoicings(chart, drill, LH_RANGE, 'plan', (i) => (i === 1 ? mine : undefined));
+    expect(other[2]).toEqual(plannedVoicing(mine, chartChanges(chart).slice(2, 7).map((c) => c.seg.chord), drill, LH_RANGE));
+    expect(other[3]).toEqual(other[2]); // Gm7 held over the bar line
+    const gm = other[2];
+    const fromRepeat = suggestedVoicings(chart, drill, LH_RANGE, 'plan', (i) => (i === 2 ? [gm[0] + 1, ...gm.slice(1)] : undefined));
+    expect(fromRepeat[3]).toEqual([gm[0] + 1, ...gm.slice(1)]); // a repeat keeps what you played
+  });
+});

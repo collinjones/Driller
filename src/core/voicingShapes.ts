@@ -27,9 +27,11 @@ export function plainDominant(c: Chord): boolean {
 /** The colour tones for the 9th slot and the 5th/13th slot of a rootless voicing; the first of each is the usual one. */
 export function rootlessColors(c: Chord): { ninths: number[]; fifths: number[] } {
   switch (c.type) {
-    case 'maj7': return { ninths: [2], fifths: c.fifths.includes(8) ? [8] : [7, 9] };
+    // a written 11, #11 or 13 takes the 5th's place (Am11: C D G B; Cmaj7#11: E F# B D; Am13: C F# G B)
+    case 'maj7': return { ninths: [2], fifths: c.fifths.includes(8) ? [8] : c.flags.s11 ? [6, 7, 9] : [7, 9] };
     case 'mMaj7': return { ninths: [2], fifths: [7, 9] };
-    case '6': case 'm6': case 'm7': return { ninths: [2], fifths: [7] };
+    case 'm7': return { ninths: [2], fifths: [...(c.flags.n11 ? [5] : []), ...(c.flags.n13 ? [9] : []), 7] };
+    case '6': case 'm6': return { ninths: [2], fifths: [7] };
     case 'm7b5': return { ninths: [0, 2], fifths: [6] }; // b3 b5 b7 R, or the 9 (locrian #2)
     case 'dim7': return { ninths: [0], fifths: [6] };
     case 'aug': return { ninths: [2], fifths: [8] };
@@ -128,7 +130,7 @@ export function chordScale(c: Chord): ChordScale {
       if (f.s9) t.add(3);
       if (!f.b9 && !f.s9) t.add(2);
       if (f.s11) t.add(6);
-      t.add(f.b13 ? 8 : 9);
+      t.add(f.b13 || c.fifths.includes(8) ? 8 : 9); // a #5 is the b13: no natural 13 beside it
       return { tones: [...t].sort((a, b) => a - b), odd: f.b9 && !f.n13 && !f.b13 ? [8] : [] };
     }
   }
@@ -233,6 +235,11 @@ function sectionSets(c: Chord): { rels: number[]; primary: boolean }[] {
     { rels: [ninths[0], c.third, fifth, c.seventh], primary: true },
   ];
   if (c.dominant && fifths.includes(9)) sets.push({ rels: [ninths[0], c.third, 9, c.seventh], primary: false });
+  // a written 11, #11 or 13 in the 5th's place (Am11: 9 b3 11 b7)
+  const f = c.flags;
+  for (const x of [f.n11 && 5, !c.dominant && f.s11 && 6, !c.dominant && f.n13 && 9]) {
+    if (typeof x === 'number' && fifths.includes(x)) sets.push({ rels: [ninths[0], c.third, x, c.seventh], primary: false });
+  }
   return sets;
 }
 
@@ -297,7 +304,8 @@ export function upperShapes(c: Chord): Shape[] {
 // ---------------------------------------------------------------- colours in context
 
 /** A dominant resolving down a 5th (V–I) or down a half step (tritone sub). */
-function resolvesTo(c: Chord, next?: Chord): Chord | null {
+/** The chord a dominant resolves to: `next`, when its root is a 5th down (or a half step down, the tritone sub's way). */
+export function resolvesTo(c: Chord, next?: Chord): Chord | null {
   if (!next || !c.dominant) return null;
   const d = mod(next.root.pc - c.root.pc, 12);
   return d === 5 || d === 11 ? next : null;
@@ -319,4 +327,67 @@ export function colourFit(rels: number[], c: Chord, next?: Chord): number {
     if (!minor && (r === 1 || r === 3 || r === 8)) cost += 0.5;
   }
   return cost;
+}
+
+// ---------------------------------------------------------------- spreads (two hands, 5 and 6 notes)
+
+/** Every shape's notes are distinct and it has `size` of them. */
+const whole = (shapes: Shape[], size: number) => shapes.filter((sh) => sh.rels.length === size && new Set(sh.rels).size === size);
+
+/**
+ * Bill Evans spreads, five notes: the left hand plays the root and 7th (or root and 3rd), the right hand the other
+ * guide tone with a 9 and a 5 or 13, close together, any inversion (Cmaj7: C B | E A D). Half-diminished chords
+ * take the 11 or ♭13 in place of the 9; diminished ones the whole-half five.
+ */
+export function spreadShapes(c: Chord): Shape[] {
+  if (c.type === 'dim7') return fallbackShapes(c, 5);
+  const { ninths: n9, fifths } = rootlessColors(c);
+  const ninths = c.type === 'm7b5' ? [5, 8, 2] : n9.filter((n) => n !== 0);
+  const out: Shape[] = [];
+  for (const n of ninths) {
+    for (const f of fifths) {
+      const primary = n === ninths[0] && f === fifths[0];
+      for (const [low, other, name] of [[c.seventh, c.third, 'R·7 spread'], [c.third, c.seventh, 'R·3 spread']] as const) {
+        for (const rh of inversions([other, n, f])) out.push({ name, rels: [0, low, ...rh], primary });
+      }
+    }
+  }
+  const shapes = dedupe(whole(out, 5));
+  return shapes.length ? shapes : fallbackShapes(c, 5);
+}
+
+/**
+ * Six notes, root on the bottom. Minor chords: Kenny Barron's two stacks of 5ths a half step apart, R 5 9 | ♭3 7 11
+ * (Dm11: D A E | F C G), or the root and 5th under a close right hand. Major: the root and 5th under 3 7 9 13
+ * (the lydian Barron, R 5 9 | 3 7 ♯11, an occasional choice). Dominants: the root, 5th and 7th under the 3rd and
+ * two colours; with no natural 5th (altered, ♯5, ♭5) the root and 7th under four. Sixth, augmented-major and
+ * diminished chords have only five notes to give: the root under a rootless voicing.
+ */
+export function sixShapes(c: Chord): Shape[] {
+  const out: Shape[] = [];
+  const spread = (lh: number[], rh: number[], name: string, primary: boolean) => {
+    for (const inv of inversions(rh)) out.push({ name, rels: [...lh, ...inv], primary });
+  };
+  const { ninths, fifths } = rootlessColors(c);
+  if (c.type === 'm7' || c.type === 'm6' || c.type === 'mMaj7') {
+    out.push({ name: 'stacked 5ths', rels: [0, 7, 2, 3, c.seventh, 5], primary: true });
+    spread([0, 7], [3, c.seventh, 2, 5], 'R·5 spread', true);
+    if (c.flags.n13) spread([0, 7], [3, c.seventh, 2, 9], 'R·5 spread (13)', true); // dorian: the 13 for the 11
+  } else if (c.type === 'm7b5') {
+    spread([0, 6, 10], [3, 5, 8], 'R·♭5·7 spread', true);
+  } else if (c.type === 'maj7' && c.fifths.includes(7)) {
+    spread([0, 7], [4, 11, 2, 9], 'R·5 spread', true);
+    out.push({ name: 'stacked 5ths (lydian)', rels: [0, 7, 2, 4, 11, 6], primary: false });
+  } else if ((c.type === '7' || c.type === 'aug') && c.third === 5) {
+    spread([0, 7, 10], [5, 2, 9], 'R·5·7 spread', true);
+  } else if ((c.type === '7' || c.type === 'aug') && c.fifths.includes(7)) {
+    const colours = fifths.filter((f) => f !== 7);
+    for (const n of ninths) for (const f of colours) spread([0, 7, 10], [c.third, f, n], 'R·5·7 spread', n === ninths[0] && f === colours[0]);
+  } else if (c.type === '7' || c.type === 'aug') {
+    // altered: 3 ♭13 ♭9 ♯9; ♯5: whole tone (the ♯11 joins); ♭5: the 13 joins
+    const rh = c.flags.alt ? [c.third, 8, 1, 3] : [c.third, ...c.fifths, ninths[0], c.fifths.includes(8) ? 6 : 9];
+    spread([0, c.seventh], rh, 'R·7 spread', true);
+  }
+  const shapes = dedupe(whole(out, 6));
+  return shapes.length ? shapes : fallbackShapes(c, 5);
 }

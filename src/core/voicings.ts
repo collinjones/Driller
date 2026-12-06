@@ -3,8 +3,8 @@
 import { type Chord } from './chords';
 import { mod } from './notes';
 import {
-  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, QUARTAL_3, rootlessShapes, SO_WHAT, stackShapes, upperShapes,
-  closeShapes, plainDominant, type Shape,
+  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, QUARTAL_3, rootlessShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
+  closeShapes, plainDominant, resolvesTo, type Shape,
 } from './voicingShapes';
 
 export { rootlessColors, rootlessShapes, type Shape } from './voicingShapes';
@@ -43,6 +43,12 @@ export const LEVELS: { id: Level; name: string; blurb: string }[] = [
 
 /** Colours a fundamentals drill leaves off a dominant with nothing written: b9, #9, #11, b13. */
 const ALTERED = [1, 3, 6, 8];
+/** The alterations an altered-dominant drill asks for: b9, #9, b13. */
+const ALTERATIONS = [1, 3, 8];
+
+/** A dominant with nothing written that resolves to `next`: an `alterResolving` drill wants it altered. */
+export const mustAlter = (drill: VoicingDrill, c: Chord, next?: Chord): boolean =>
+  !!drill.alterResolving && plainDominant(c) && !!resolvesTo(c, next);
 
 export const DEFAULT_TASTE: Taste = { centre: 57, register: 0.4, top: 0.5, rough: 2, colour: 1.5 };
 
@@ -55,12 +61,14 @@ export interface VoicingDrill {
   reach: Reach;
   /** The most notes in a voicing (a drill's chords may use fewer: see voicingSize). */
   size: number;
-  /** Rels every voicing must contain. */
-  required(chord: Chord): number[];
+  /** Rels every voicing must contain. `next` is the chord after: some drills colour a chord by where it goes. */
+  required(chord: Chord, next?: Chord): number[];
   /** Rels a voicing may add on top of the required ones. */
-  colors(chord: Chord): number[];
+  colors(chord: Chord, next?: Chord): number[];
   /** If set, the voicing must be one of these shapes, spanning at most maxSpan. */
-  shapes?(chord: Chord): Shape[];
+  shapes?(chord: Chord, next?: Chord): Shape[];
+  /** A plain dominant that resolves (a 5th down, or a half step down) must take b9, #9 or b13. */
+  alterResolving?: boolean;
   /** Widest voicing (semitones, bottom to top) the drill allows and suggests. */
   maxSpan: number;
   /** "an A or B shape": what a shape is called when the notes are right but the shape isn't. */
@@ -132,18 +140,48 @@ export function colorTones(c: Chord): number[] {
   return [...out].sort((a, b) => a - b);
 }
 
+/**
+ * The colours a chord symbol spells out (b9, 9, #9, 11, #11, b13, 13): G7#9 asks for the #9, G13b9 for the 13 and the
+ * b9, Am9 for the 9 (a plain Am7 may leave it out).
+ */
+export function writtenColours(c: Chord): number[] {
+  const f = c.flags;
+  return [f.b9 && 1, f.n9 && 2, f.s9 && 3, f.n11 && 5, f.s11 && 6, f.b13 && 8, f.n13 && 9].filter((r): r is number => typeof r === 'number');
+}
+
+/**
+ * A written colour is played: of a style's shapes, keep those holding the most of what the symbol spells out
+ * (drop 2's R 3 5 7 isn't a B7#9). A style with no shape holding any of them keeps them all.
+ */
+function withWritten(all: Shape[], c: Chord): Shape[] {
+  const want = writtenColours(c);
+  if (!want.length) return all;
+  const score = (sh: Shape) => want.filter((r) => sh.rels.includes(r)).length;
+  const best = Math.max(0, ...all.map(score));
+  if (!best) return all;
+  const kept = all.filter((sh) => score(sh) === best);
+  // the textbook choice among what's left is primary, even if the style's first choice was dropped
+  return kept.some((sh) => sh.primary) ? kept : kept.map((sh) => ({ ...sh, primary: true, odd: undefined }));
+}
+
 /** A drill defined by its shapes: required = the rels every shape has, colours = the rest. */
 function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'taste'> & { leeway?: number; taste?: Partial<Taste> }): VoicingDrill {
   const own = d.shapes!;
-  // fundamentals: a plain dominant keeps its natural colours (if the style has any shape without alterations)
-  const shapes = d.level === 'beyond' ? own : (c: Chord) => {
+  const shapes = (c: Chord, next?: Chord): Shape[] => {
     const all = own(c);
-    if (!plainDominant(c)) return all;
+    if (!plainDominant(c)) return withWritten(all, c);
+    // altered drills: a dominant that resolves takes at least one alteration
+    if (d.alterResolving && resolvesTo(c, next)) {
+      const altered = all.filter((sh) => sh.rels.some((r) => ALTERATIONS.includes(r)));
+      return altered.length ? altered : all;
+    }
+    if (d.level === 'beyond') return all;
+    // fundamentals: a plain dominant keeps its natural colours (if the style has any shape without alterations)
     const natural = all.filter((sh) => !sh.rels.some((r) => ALTERED.includes(r)));
     return natural.length ? natural : all;
   };
-  const required = (c: Chord) => {
-    const all = shapes(c);
+  const required = (c: Chord, next?: Chord) => {
+    const all = shapes(c, next);
     return all.length ? all[0].rels.filter((r) => all.every((sh) => sh.rels.includes(r))).sort((a, b) => a - b) : [];
   };
   return {
@@ -152,9 +190,9 @@ function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'ta
     leeway: d.leeway ?? 2,
     taste: { ...DEFAULT_TASTE, ...d.taste },
     required,
-    colors: (c) => {
-      const req = new Set(required(c));
-      return [...new Set(shapes(c).flatMap((sh) => sh.rels))].filter((r) => !req.has(r)).sort((a, b) => a - b);
+    colors: (c, next) => {
+      const req = new Set(required(c, next));
+      return [...new Set(shapes(c, next).flatMap((sh) => sh.rels))].filter((r) => !req.has(r)).sort((a, b) => a - b);
     },
   };
 }
@@ -230,10 +268,11 @@ const DRILL_LIST: VoicingDrill[] = [
     id: 'lh-rootless-alt',
     name: 'Rootless A/B, altered dominants',
     level: 'beyond',
-    description: 'The same A and B shapes, but a dominant with nothing written is yours to colour: ♭9 or ♯9 for the 9, ♭13 for the 13. Into a minor chord, reach for ♭9 and ♭13 (the plan does); into major, the natural 9 and 13 still sound best, altered is the spicier choice.',
+    description: 'The same A and B shapes, but every dominant that resolves (V to I, or a tritone sub) must be altered: at least one of ♭9, ♯9 or ♭13. Into a minor chord, ♭9 with ♭13 is the classic sound; into major, try ♭9 with the 13, or the 9 with ♭13. A dominant that doesn\'t resolve is yours to colour either way.',
     reach: 'left',
     size: 4,
     shapes: rootlessShapes,
+    alterResolving: true,
     maxSpan: 11,
     shapeWord: 'an A or B shape',
   }),
@@ -323,6 +362,32 @@ const DRILL_LIST: VoicingDrill[] = [
     taste: { centre: 62 },
   }),
   shapeDrill({
+    id: 'wide-spread',
+    name: 'Spreads, 5 notes · Bill Evans',
+    level: 'fundamentals',
+    description: 'Two hands, five notes. Left hand: the root and 7th (or the root and 3rd). Right hand: the other guide tone with the 9 and the 5 or 13, close together, any inversion (Cmaj7: C B | E A D). Half-diminished chords take the 11 or ♭13 for the 9. Keep the top note moving smoothly.',
+    reach: 'wide',
+    size: 5,
+    shapes: spreadShapes,
+    maxSpan: 28,
+    shapeWord: 'a spread (R·7 or R·3 below, three notes above)',
+    leeway: 3,
+    taste: { centre: 60, top: 0.7 },
+  }),
+  shapeDrill({
+    id: 'wide-six',
+    name: 'Six notes · Kenny Barron',
+    level: 'beyond',
+    description: 'Two hands, six notes, root on the bottom. Minor chords: Kenny Barron\'s stacked 5ths, R 5 9 | ♭3 ♭7 11 (Dm11: D A E | F C G), or the root and 5th under a close right hand. Major: C G | B D E A. Dominants: root, 5th and 7th under the 3rd and two colours (G D F | B E A), or the root and 7th under four when the 5th is altered (G F | B E♭ A♭ B♭). Sixth and diminished chords take five.',
+    reach: 'wide',
+    size: 6,
+    shapes: sixShapes,
+    maxSpan: 32,
+    shapeWord: 'a six-note spread',
+    leeway: 4,
+    taste: { centre: 60, top: 0.7 },
+  }),
+  shapeDrill({
     id: 'wide-upper',
     name: 'Upper-structure triads',
     level: 'beyond',
@@ -348,8 +413,8 @@ export function getVoicingDrill(id: string): VoicingDrill {
 }
 
 /** How many notes a drill wants over a chord (upper structures use five on dominants, four elsewhere). */
-export function voicingSize(drill: VoicingDrill, chord: Chord): number {
-  const shapes = drill.shapes?.(chord);
+export function voicingSize(drill: VoicingDrill, chord: Chord, next?: Chord): number {
+  const shapes = drill.shapes?.(chord, next);
   return shapes?.length ? shapes[0].rels.length : drill.size;
 }
 
@@ -379,8 +444,8 @@ export function hintWindow(best: number[], range: Range): Range {
 }
 
 /** The drill's shapes over a chord that fit the hand (all of them if none would). */
-export function shapesInReach(drill: VoicingDrill, chord: Chord, range?: Range): Shape[] {
-  const all = drill.shapes?.(chord) ?? [];
+export function shapesInReach(drill: VoicingDrill, chord: Chord, range?: Range, next?: Chord): Shape[] {
+  const all = drill.shapes?.(chord, next) ?? [];
   if (range?.reach === undefined) return all;
   const fit = all.filter((sh) => shapeSpan(sh) <= range.reach!);
   return fit.length ? fit : all;
@@ -409,37 +474,40 @@ export interface VoicingCheck {
   muddy: boolean;
   /** Wider than the player's hand span. */
   tooWide: boolean;
+  /** A right voicing in itself, but the drill wants this dominant altered (see mustAlter). */
+  unaltered: boolean;
   inRange: boolean;
 }
 
-export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill, range: Range): VoicingCheck {
-  const req = drill.required(chord);
-  const size = voicingSize(drill, chord);
-  const allowed = new Set([...req, ...drill.colors(chord)]);
+export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): VoicingCheck {
+  const req = drill.required(chord, next);
+  const size = voicingSize(drill, chord, next);
+  const allowed = new Set([...req, ...drill.colors(chord, next)]);
   const rels = notes.map((n) => relOf(n, chord));
   const wrong = notes.filter((_, i) => !allowed.has(rels[i]));
   const missing = req.filter((r) => !rels.includes(r));
   const doubled = new Set(rels).size !== rels.length;
   const notesOk = wrong.length === 0 && missing.length === 0 && !doubled && notes.length === size;
-  const shape = drill.shapes ? matchShape(notes, chord, drill) : null;
+  const shape = drill.shapes ? matchShape(notes, chord, drill, next) : null;
   const badShape = notesOk && !!drill.shapes && !shape;
   const ok = notesOk && !badShape;
+  const unaltered = !ok && mustAlter(drill, chord, next) && checkVoicing(notes, chord, drill, range).ok;
   const below = notes.filter((n) => n < range.lo);
   const above = notes.filter((n) => n > range.hi);
   const muddy = isMuddy(notes);
   const tooWide = range.reach !== undefined && notes.length > 1 && notes[notes.length - 1] - notes[0] > range.reach;
   return {
     wrong, missing, doubled, count: notes.length, size, ok, shape: shape?.name ?? null, badShape,
-    below, above, muddy, tooWide, inRange: !below.length && !above.length && !muddy && !tooWide,
+    below, above, muddy, tooWide, unaltered, inRange: !below.length && !above.length && !muddy && !tooWide,
   };
 }
 
 /** The shape a voicing (sorted low to high) is in, if it's one of the drill's shapes within its span. */
-function matchShape(sorted: number[], chord: Chord, drill: VoicingDrill): Shape | null {
+function matchShape(sorted: number[], chord: Chord, drill: VoicingDrill, next?: Chord): Shape | null {
   if (!sorted.length || !drill.shapes || sorted[sorted.length - 1] - sorted[0] > drill.maxSpan) return null;
   const rels = sorted.map((n) => relOf(n, chord));
   const steps = sorted.slice(1).map((n, i) => n - sorted[i]);
-  return drill.shapes(chord).find((sh) => sh.rels.length === rels.length && sh.rels.every((r, i) => r === rels[i])
+  return drill.shapes(chord, next).find((sh) => sh.rels.length === rels.length && sh.rels.every((r, i) => r === rels[i])
     && (!sh.gaps || shapeSteps(sh).every((s, i) => s === steps[i]))) ?? null;
 }
 
@@ -519,7 +587,7 @@ export function roughness(v: number[]): number {
  */
 export function soundCost(v: number[], chord: Chord, drill: VoicingDrill, range: Range, next?: Chord, shape?: Shape | null): number {
   const t = drill.taste;
-  const sh = shape === undefined ? matchShape(v, chord, drill) : shape;
+  const sh = shape === undefined ? matchShape(v, chord, drill, next) : shape;
   const colour = sh ? (sh.odd ?? (sh.primary ? 0 : 1)) + colourFit(sh.rels, chord, next) : 0;
   return t.register * Math.max(0, Math.abs(meanOf(v) - centreIn(drill, range)) - 3) + t.rough * roughness(v) + t.colour * colour;
 }
@@ -547,7 +615,7 @@ function candidates(chord: Chord, drill: VoicingDrill, range: Range, next?: Chor
     }
   };
   if (drill.shapes) {
-    for (const sh of drill.shapes(chord)) {
+    for (const sh of drill.shapes(chord, next)) {
       const pcs = sh.rels.map((r) => mod(chord.root.pc + r, 12));
       for (let m = range.lo + mod(pcs[0] - range.lo, 12); m <= range.hi; m += 12) {
         const v = [m];
@@ -556,8 +624,8 @@ function candidates(chord: Chord, drill: VoicingDrill, range: Range, next?: Chor
       }
     }
   } else {
-    const req = drill.required(chord);
-    for (const extra of combinations(drill.colors(chord), drill.size - req.length)) {
+    const req = drill.required(chord, next);
+    for (const extra of combinations(drill.colors(chord, next), drill.size - req.length)) {
       const pcs = [...req, ...extra].map((r) => mod(chord.root.pc + r, 12));
       const place = (i: number, acc: number[]) => {
         if (i === pcs.length) { keep([...acc].sort((x, y) => x - y), null); return; }
@@ -572,8 +640,8 @@ function candidates(chord: Chord, drill: VoicingDrill, range: Range, next?: Chor
 }
 
 /** Every valid voicing of `chord` for the drill, in range and within its span (and the hand's). */
-export function candidateVoicings(chord: Chord, drill: VoicingDrill, range: Range): number[][] {
-  return candidates(chord, drill, range).map((c) => c.v);
+export function candidateVoicings(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): number[][] {
+  return candidates(chord, drill, range, next).map((c) => c.v);
 }
 
 export interface Smoothest { moved: number; voicings: number[][] }
@@ -608,6 +676,9 @@ export function startingVoicing(chord: Chord, drill: VoicingDrill, range: Range,
   return best;
 }
 
+/** The first of `ahead` that isn't `chord` again: where a chord held for several bars goes. */
+const nextDifferent = (chord: Chord, ahead: Chord[]): Chord | undefined => ahead.find((c) => c.sym !== chord.sym);
+
 /** How many changes after the current one a plan looks at. */
 export const LOOKAHEAD = 4;
 
@@ -617,7 +688,7 @@ export const LOOKAHEAD = 4;
  */
 function costToGo(ahead: Chord[], drill: VoicingDrill, range: Range): (v: number[]) => number {
   if (!ahead.length) return () => 0;
-  const layers = ahead.map((c, i) => candidates(c, drill, range, ahead[i + 1]));
+  const layers = ahead.map((c, i) => candidates(c, drill, range, nextDifferent(c, ahead.slice(i + 1))));
   let cost = layers[layers.length - 1].map((c) => c.cost);
   for (let i = layers.length - 2; i >= 0; i--) {
     const next = layers[i + 1];
@@ -645,7 +716,7 @@ export interface Lookahead {
  */
 export function lookahead(prev: number[], chord: Chord, ahead: Chord[], drill: VoicingDrill, range: Range): Lookahead {
   const togo = costToGo(ahead, drill, range);
-  const next = ahead[0];
+  const next = nextDifferent(chord, ahead);
   const scoreOf = (v: number[]) => stepCost(prev, v, drill) + soundCost(v, chord, drill, range, next) + togo(v);
   let bestScore = Infinity;
   let pick: { v: number[]; now: number } | null = null;
@@ -663,6 +734,6 @@ export function lookahead(prev: number[], chord: Chord, ahead: Chord[], drill: V
 /** The voicing to suggest for `chords[0]`, planning through the rest of `chords`; a starting voicing if there's no `prev`. */
 export function plannedVoicing(prev: number[] | null, chords: Chord[], drill: VoicingDrill, range: Range): number[] | null {
   if (!chords.length) return null;
-  if (!prev) return startingVoicing(chords[0], drill, range, chords[1]);
+  if (!prev) return startingVoicing(chords[0], drill, range, nextDifferent(chords[0], chords.slice(1)));
   return lookahead(prev, chords[0], chords.slice(1), drill, range).suggestion;
 }

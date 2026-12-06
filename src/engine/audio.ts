@@ -72,6 +72,15 @@ export class AudioEngine {
     return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) + (perfMs - performance.now()) / 1000;
   }
   heardNow(): number { return this.perfToHeard(performance.now()); }
+  /** The performance.now() time (ms) at which audio-clock time t is heard: the inverse of perfToHeard. */
+  heardToPerf(t: number): number {
+    const ctx = this.ctx;
+    const ts = ctx.getOutputTimestamp?.();
+    if (ts && ts.performanceTime && ts.performanceTime > 0 && ts.contextTime !== undefined) {
+      return ts.performanceTime + (t - ts.contextTime) * 1000;
+    }
+    return performance.now() + (t - ctx.currentTime + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000;
+  }
 
   createSessionOutput(): SessionOutput {
     const ctx = this.ctx;

@@ -241,3 +241,34 @@ export function liveVoicingFigure(e: VoicingEvent, range: Range): string {
 
 /** A function label short enough for a key: "♭7", "Δ7". */
 const fnLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
+
+/**
+ * The chart's hover card for one change: what you last played there (if anything), and the suggested voicing,
+ * leading from `from` (the voicing of the change before: yours if you played it). Keys carry their function.
+ */
+export function changeTip(o: { chord: Chord; bar: number; played?: VoicingEvent; suggested: number[]; from: number[]; held: boolean }): string {
+  const { chord, played, suggested, from } = o;
+  const mine = played && played.kind !== 'voicingMissed' ? played.notes : [];
+  const shown = [mine, suggested, from].filter((v) => v.length);
+  const span = keyboardSpan(shown.length ? shown : [[48, 60]]);
+  const kbd = (notes: number[], cls: 'you' | 'best', bad: number[] = []) => {
+    const labels: Record<number, string> = {};
+    for (const n of notes) labels[n] = fnLabel(describe(n, chord).label);
+    return miniKeyboard(notes, from, span, cls, { labels, bad });
+  };
+  const names = (notes: number[]) => notes.map((n) => noteLbl(spellIn(n, chord))).join(' ');
+  let html = `<div class="ct-head"><b>${esc(pretty(chord.sym))}</b> · bar ${o.bar + 1}</div>`;
+  if (played) {
+    const verdict = tooltipText(played).split('<br>')[1] ?? '';
+    const chorus = played.change.chorus ? ` <span>chorus ${played.change.chorus + 1}</span>` : '';
+    html += mine.length
+      ? `<figure><figcaption>You played${chorus} · ${verdict}</figcaption>${kbd(mine, 'you', played.kind === 'voicing' ? played.check.wrong : [])}<div class="ct-notes">${names(mine)}</div></figure>`
+      : `<p class="ct-none">You played nothing here${chorus}.</p>`;
+  }
+  if (suggested.length && suggested.join() !== mine.join()) {
+    const cap = o.held ? 'Suggested: hold the voicing from the bar before' : from.length ? 'Suggested' : 'Suggested to start';
+    html += `<figure><figcaption>${cap}</figcaption>${kbd(suggested, 'best')}<div class="ct-notes">${names(suggested)}</div></figure>`;
+  } else if (suggested.length) html += '<p class="ct-none">That was the suggested voicing.</p>';
+  if (from.length) html += '<p class="rd-key"><i class="from-dot"></i> the voicing before it</p>';
+  return html;
+}

@@ -68,6 +68,8 @@ export type VoicingEvent =
     time: number;
     beat: number; // global beat of the first key
     change: Change;
+    /** The chord after this change, if any. */
+    next?: Chord;
     /** False when this re-voices a change that already had a voicing. */
     first: boolean;
     verdict: VoicingVerdict;
@@ -102,12 +104,16 @@ export type Suggest = 'smoothest' | 'plan';
 
 export interface VoicingHint {
   chord: Chord;
+  /** The chord after it, which some drills colour by (an altered dominant resolving). */
+  next?: Chord;
   /** Pitch classes the voicing may use. */
   targets: number[];
   /** The suggested voicing: a smooth move from your last one that also sets up the next changes, or a starting voicing. */
   best: number[];
   /** True when `best` leads from your last voicing; false for a starting suggestion. */
   fromPrev: boolean;
+  /** True when this is the next chord's hint: the chord sounding now is voiced already. */
+  ahead?: boolean;
 }
 
 export interface VoicingGraderOptions {
@@ -121,6 +127,8 @@ export interface VoicingGraderOptions {
    * it has one (a wrong voicing doesn't move them on).
    */
   stopGo?: boolean;
+  /** Chart-local beat the session starts at: nothing before it is graded. Default 0. */
+  startBeat?: number;
 }
 
 export interface VoicingGrader {
@@ -183,9 +191,11 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   const voicedOk = new Set<number>();
   /** Last valid voicing, and the change it was played in. */
   let ref: { notes: number[]; c: number } | null = null;
-  let nextToFinalize = 0;
+  /** The first change graded: the first starting at or after the start beat. */
+  const firstC = Math.max(0, local.findIndex((l) => l.start >= (opts.startBeat ?? 0) - 1e-9));
+  let nextToFinalize = firstC;
 
-  const inRange = (c: number) => c >= 0 && c < total;
+  const inRange = (c: number) => c >= firstC && c < total;
   function change(c: number): Change {
     const chorus = Math.floor(c / perChorus);
     const lc = local[mod(c, perChorus)];
@@ -211,8 +221,11 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     for (let k = c + 1; k <= c + LOOKAHEAD && inRange(k); k++) out.push(change(k).chord);
     return out;
   };
-  /** The chord after change c, if any: the colours of c depend on where it goes. */
-  const nextOf = (c: number): Chord | undefined => (inRange(c + 1) ? change(c + 1).chord : undefined);
+  /** The next different chord after change c, if any (past repeats of this one): the colours of c depend on where it goes. */
+  const nextOf = (c: number): Chord | undefined => {
+    for (let k = c + 1; inRange(k) && k <= c + 32; k++) if (!change(k).repeat) return change(k).chord;
+    return undefined;
+  };
   /** For a repeat change with nothing new played: the voicing played on this chord earlier (right or wrong). */
   const heldFrom = (c: number): number[] | null => {
     for (let k = c - 1; k >= 0 && c - k <= 32; k--) {
@@ -233,7 +246,8 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   };
 
   /** Pitch classes a voicing of `chord` may use in this drill. */
-  const targetsOf = (chord: Chord): number[] => [...drill.required(chord), ...drill.colors(chord)].map((r) => mod(chord.root.pc + r, 12));
+  const targetsOf = (chord: Chord, next?: Chord): number[] =>
+    [...drill.required(chord, next), ...drill.colors(chord, next)].map((r) => mod(chord.root.pc + r, 12));
 
   function closeGroup(now: number): VoicingEvent[] {
     if (!group || (now <= group.last + CHORD_GAP && now <= group.start + MAX_ROLL)) return [];
@@ -253,7 +267,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     played.set(c, notes);
     played.delete(c - 40);
 
-    const check = checkVoicing(notes, ch.chord, drill, range);
+    const check = checkVoicing(notes, ch.chord, drill, range, nextOf(c));
     const prev = first ? refFor(c) : null;
     let move: VoiceMove | null = null;
     if (prev && check.ok) {
@@ -301,7 +315,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
       stats.revoiced++;
       if (!check.ok) stats.revoicedWrong++;
     }
-    const ev: VoicingEvent = { kind: 'voicing', notes, time: g.start, beat, change: ch, first, verdict, check, move, top };
+    const ev: VoicingEvent = { kind: 'voicing', notes, time: g.start, beat, change: ch, next: nextOf(c), first, verdict, check, move, top };
     if (first) record(ev);
     return [ev];
   }
@@ -341,10 +355,11 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   }
 
   function hintFor(t: number, suggest: Suggest = 'smoothest'): VoicingHint {
-    let c = Math.max(0, changeAt(map.timeToBeat(t) + ANTICIPATE));
+    let c = Math.max(firstC, changeAt(map.timeToBeat(t) + ANTICIPATE));
     // Once this chord is voiced (played here, or held from its first bar), look ahead to the next chord:
     // past the rest of a chord held for several bars, which needs nothing new.
     const voiced = (opts.stopGo && !voicedOk.has(c) ? undefined : played.get(c)) ?? (change(c).repeat ? heldFrom(c) : null);
+    let ahead = false;
     if (voiced) {
       let k = c + 1;
       while (inRange(k) && change(k).repeat) k++;
@@ -353,14 +368,16 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
         return { chord: ch.chord, targets: targetsOf(ch.chord), best: voiced, fromPrev: true };
       }
       c = k;
+      ahead = true;
     }
     const ch = change(c);
-    const targets = targetsOf(ch.chord);
+    const next = nextOf(c);
+    const targets = targetsOf(ch.chord, next);
     const prev = refFor(c);
     const best = (!prev ? startingVoicing(ch.chord, drill, range, nextOf(c))
       : suggest === 'plan' ? plannedVoicing(prev, [ch.chord, ...aheadOf(c)], drill, range)
       : smoothest(prev, ch.chord, drill, range, nextOf(c))?.voicings[0]) ?? [];
-    return { chord: ch.chord, targets, best, fromPrev: !!prev };
+    return { chord: ch.chord, next, targets, best, fromPrev: !!prev, ahead };
   }
 
   function summary(): VoicingSummary {
@@ -374,7 +391,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   }
 
   function nextStop(c: number | null): Change | null {
-    const from = c === null ? 0 : c + 1;
+    const from = c === null ? firstC : c + 1;
     // a chart of one chord, looping, never changes: look no further than a chorus ahead
     for (let k = from; inRange(k) && k <= from + perChorus; k++) if (!change(k).repeat) return change(k);
     return null;

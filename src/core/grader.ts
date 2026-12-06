@@ -57,6 +57,8 @@ export interface GraderOptions {
   tolerance: number;
   /** Number of passes through the chart; Infinity loops forever. */
   choruses?: number;
+  /** Chart-local beat the session starts at: nothing before it is graded. Default 0. */
+  startBeat?: number;
 }
 
 export interface Hint { chord: Chord; targets: number[]; nearest: number[] }
@@ -86,7 +88,9 @@ export function createGrader(opts: GraderOptions): Grader {
   const totalSlots = perChorus * choruses;
 
   const slots = new Map<number, Slot>();
-  let nextToFinalize = 0;
+  /** The first slot graded: the first at or after the start beat. */
+  const first = Math.max(0, slotBeats.findIndex((b) => b >= (opts.startBeat ?? 0) - 1e-9));
+  let nextToFinalize = first;
   const stats: GraderStats = {
     slots: 0, played: 0, correct: 0, wrongPitch: 0, vlChecked: 0, vlOk: 0,
     missed: 0, extras: 0, offbeat: 0, timing: [], byChord: {},
@@ -94,7 +98,7 @@ export function createGrader(opts: GraderOptions): Grader {
 
   const slotBeat = (s: number) => Math.floor(s / perChorus) * chart.totalBeats + slotBeats[mod(s, perChorus)];
   const slotTime = (s: number) => map.beatToTime(slotBeat(s));
-  const inRange = (s: number) => s >= 0 && s < totalSlots;
+  const inRange = (s: number) => s >= first && s < totalSlots;
   // A slot's timing window, capped so neighbouring windows never overlap.
   const tolAt = (s: number) => {
     const gap = Math.min(slotTime(s + 1) - slotTime(s), s > 0 ? slotTime(s) - slotTime(s - 1) : Infinity);
@@ -200,7 +204,7 @@ export function createGrader(opts: GraderOptions): Grader {
   }
 
   function hintFor(t: number): Hint {
-    let s = Math.max(0, nearestSlot(t));
+    let s = Math.max(first, nearestSlot(t));
     if (getSlot(s).note !== null) s++;
     const sl = getSlot(s);
     const targets = ex.targetPcs(sl.chord);
