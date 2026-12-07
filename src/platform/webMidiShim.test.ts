@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MidiInput, type MidiStatus } from '../engine/input';
+import { capacitorBridge } from './capacitorBridge';
 import { FakeNative } from './fakeNative';
 import type { FromNative, MidiBridge, ToNative } from './midiBridge';
 import { webMidiContract, type MidiHarness } from './webMidi.contract';
 import { ClockSync, createRequestMIDIAccess, MidiParser, splitMidi } from './webMidiShim';
 
-const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+/** Lets every async hop finish: microtasks and the plugin transport's chained posts. */
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** The shim over a fake native side; `wrap` can change how the native side behaves. */
 function shimHarness(skew: number, wrap: (f: FakeNative) => MidiBridge = (f) => f): () => MidiHarness {
@@ -39,6 +41,17 @@ const chopping = (f: FakeNative): MidiBridge => ({
 webMidiContract('shim over a native side on the page clock', shimHarness(0));
 webMidiContract('shim over a native side with its own clock', shimHarness(-987_654_321));
 webMidiContract('shim over a native side that splits packets', shimHarness(42_000, chopping));
+
+/** As in the iPad app: the Capacitor plugin's JSON messages, its listener registered asynchronously. */
+const viaPlugin = (f: FakeNative): MidiBridge => capacitorBridge({
+  post: async ({ json }) => f.post(JSON.parse(json) as ToNative),
+  addListener: async (_event, fn) => {
+    await Promise.resolve();
+    const stop = f.listen((m) => fn({ json: JSON.stringify(m) }));
+    return { remove: stop };
+  },
+});
+webMidiContract('shim over the Capacitor plugin transport', shimHarness(-12_345, viaPlugin));
 
 describe('splitMidi', () => {
   it('keeps running status through real-time bytes and drops stray data', () => {
@@ -79,6 +92,8 @@ describe('ClockSync', () => {
   });
 });
 
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
 describe('the bridge before it answers', () => {
   it('gives up after the timeout, and the app reports MIDI as blocked', async () => {
     vi.useFakeTimers();
@@ -93,7 +108,6 @@ describe('the bridge before it answers', () => {
 });
 
 describe("the app's MidiInput over the shim", () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
   it('lists devices, plays notes with their times, follows the chosen input and hot-plugging', async () => {
     let now = 10_000;

@@ -5,18 +5,27 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 8765 --open",
+    "dev:lan": "vite --port 8765 --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 8765",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
-    "smoke:webkit": "SMOKE_ENGINE=webkit node scripts/smoke.mjs"
+    "smoke:webkit": "SMOKE_ENGINE=webkit node scripts/smoke.mjs",
+    "test:swift": "scripts/test-swift.sh",
+    "ios:dev": "scripts/ios-dev.sh",
+    "ios:build": "npm run build && cap sync ios && cap open ios"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/ios": "^9.1.1",
     "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.1.1"
   }
 }

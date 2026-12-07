@@ -16,6 +16,11 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm run smoke:webkit`: the same smoke sections in WebKit (Safari's engine, as on the iPad) through Playwright
   (`npx playwright install webkit` once). Run it too when a change could behave differently in Safari (audio, CSS, dialogs, events).
 - `npm run build`: typecheck + production build to `dist/`
+- `npm run test:swift`: the iPad app's pure Swift (`ios/App/App/MidiCodec.swift`), compiled and tested on the Mac (`ios/tests/`)
+- iPad app (Capacitor, `ios/`): `npm run dev:lan` (dev server on the network), then `npm run ios:dev` (the app loads it, so edits
+  reload on the iPad; Xcode opens: pick the iPad, Run). `npm run ios:build` bundles `dist/` for a standalone build. Signed with the
+  player's free Apple ID, an install lasts 7 days. Build check without a device:
+  `xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build`
 
 ## Testing: targeted while working, full once at the end
 - While iterating, run only what the change touches: `npx vitest run <file>` and `SMOKE_ONLY=<section>`.
@@ -32,8 +37,11 @@ src/engine/    Web Audio, Web MIDI, transport.  imports core
 src/core/      pure TypeScript, no browser APIs, fully unit-tested
 src/platform/  beside the layers, run first by main.ts: fills in what a platform lacks, so the app never branches on it
 ```
-- **One codebase, web and iPad.** The iPad app (a native shell, planned with Capacitor) has no Web MIDI, so its native side owns
-  CoreMIDI and `platform/` puts a Web MIDI shim on `navigator.requestMIDIAccess`; `engine/input` and `midiOut` stay as they are.
+- **One codebase, web and iPad.** The iPad app (Capacitor, `ios/`) has no Web MIDI, so its native side owns CoreMIDI
+  (`MidiBridgePlugin.swift`: sources and destinations as ports, MIDI 1.0 event lists, host-time stamps, scheduled sends, Network MIDI
+  on; registered in `CapacitorView.swift`; the audio session plays through the silent switch) and `platform/` puts a Web MIDI shim
+  on `navigator.requestMIDIAccess` (`bootPlatform`, the `ios-app` class on <html>); `engine/input` and `midiOut` stay as they are.
+  `capacitorBridge` (the plugin as transport: JSON strings both ways; posts wait until the listener is registered).
   `midiBridge` (the messages: ports, midi with native-clock times, send, clear, ping/pong) · `webMidiShim` (Web MIDI as Chrome
   behaves: one message per event, a parser per input that keeps running status across packets, `ClockSync` lines the native clock
   up with performance.now() by the shortest-round-trip ping, an event is never stamped later than now) · `fakeNative` (the native

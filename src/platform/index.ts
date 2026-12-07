@@ -1,6 +1,8 @@
 // Which platform the page runs on, and what it fills in before the app starts. On the web nothing: Chrome has
-// Web MIDI. In the iPad app the native shell's bridge stands behind a Web MIDI shim (installed in step 3, when
-// the shell exists). `?midibridge=fake` puts the shim over a fake native side in any browser, to try it out.
+// Web MIDI. In the iPad app (Capacitor) the native MidiBridge plugin stands behind a Web MIDI shim.
+// `?midibridge=fake` puts the shim over a fake native side in any browser, to try it out.
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { capacitorBridge, type MidiBridgePlugin } from './capacitorBridge';
 import { FakeNative } from './fakeNative';
 import type { MidiBridge } from './midiBridge';
 import { createRequestMIDIAccess, type ShimOptions } from './webMidiShim';
@@ -30,6 +32,11 @@ export function installFakeBridge(): { fake: FakeNative; restore: () => void } {
 
 /** Called once, before the app starts. */
 export function bootPlatform(): Platform {
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
+    installBridge(capacitorBridge(registerPlugin<MidiBridgePlugin>('MidiBridge')));
+    document.documentElement.classList.add('ios-app');
+    return 'ios';
+  }
   if (new URLSearchParams(location.search).get('midibridge') === 'fake') {
     (window as unknown as { __fakeMidi: FakeNative }).__fakeMidi = installFakeBridge().fake;
   }
