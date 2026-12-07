@@ -59,6 +59,10 @@ public class MidiBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         // Network MIDI: the iPad shows up in the Mac's Audio MIDI Setup, so a Mac's keyboard can play into it
         MIDINetworkSession.default().isEnabled = true
         MIDINetworkSession.default().connectionPolicy = .anyone
+        // a Mac connecting or leaving doesn't change the MIDI setup, so the session's own notice rescans too
+        NotificationCenter.default.addObserver(forName: NSNotification.Name(MIDINetworkNotificationSessionDidChange), object: nil, queue: .main) { [weak self] _ in
+            self?.rescan()
+        }
         MIDIClientCreateWithBlock("Toolshed" as CFString, &client) { [weak self] notification in
             if notification.pointee.messageID == .msgSetupChanged {
                 DispatchQueue.main.async { self?.rescan() }
@@ -92,26 +96,42 @@ public class MidiBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         return obj
     }
 
+    /// The network session's port is always there; it's listed only while a Mac is connected to it, by its name.
+    private static func networkName() -> String? {
+        let session = MIDINetworkSession.default()
+        let names = session.connections().map { $0.host.name }.filter { !$0.isEmpty }
+        if names.isEmpty { return nil }
+        return "Network MIDI (" + names.joined(separator: ", ") + ")"
+    }
+
+    private static func isNetwork(_ endpoint: MIDIEndpointRef) -> Bool {
+        let session = MIDINetworkSession.default()
+        return endpoint == session.sourceEndpoint() || endpoint == session.destinationEndpoint()
+    }
+
     /// Reconnects every source and tells the page which ports there are.
     private func rescan() {
+        let network = Self.networkName()
         for src in connected { MIDIPortDisconnectSource(inPort, src) }
         connected = []
         var ids: [Int: String] = [:]
         var inputs: [[String: String]] = []
         for i in 0..<MIDIGetNumberOfSources() {
             let src = MIDIGetSource(i)
+            if Self.isNetwork(src) && network == nil { continue }
             let id = Self.id(of: src)
             let ref = ids.count + 1
             ids[ref] = id
             MIDIPortConnectSource(inPort, src, UnsafeMutableRawPointer(bitPattern: ref))
             connected.append(src)
-            inputs.append(["id": id, "name": Self.name(of: src)])
+            inputs.append(["id": id, "name": Self.isNetwork(src) ? network! : Self.name(of: src)])
         }
         lock.lock(); sourceIds = ids; lock.unlock()
         var outputs: [[String: String]] = []
         for i in 0..<MIDIGetNumberOfDestinations() {
             let dest = MIDIGetDestination(i)
-            outputs.append(["id": Self.id(of: dest), "name": Self.name(of: dest)])
+            if Self.isNetwork(dest) && network == nil { continue }
+            outputs.append(["id": Self.id(of: dest), "name": Self.isNetwork(dest) ? network! : Self.name(of: dest)])
         }
         emit(["t": "ports", "inputs": inputs, "outputs": outputs])
     }

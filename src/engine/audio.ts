@@ -13,6 +13,18 @@ export interface SessionOutput {
 
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
+/**
+ * An output timestamp, if it can be trusted: its performanceTime on performance.now()'s clock (within a second of
+ * now) and its contextTime near the context's own. WebKit in the iPad app reports performanceTime on another time
+ * base (the page then sat a quarter of an hour in the past: bar -457, nothing moving), so it's checked, not assumed.
+ */
+export function trustedStamp(ts: AudioTimestamp | undefined, nowMs: number, currentTime: number): { contextTime: number; performanceTime: number } | null {
+  if (!ts || !ts.performanceTime || ts.performanceTime <= 0 || ts.contextTime === undefined) return null;
+  if (Math.abs(nowMs - ts.performanceTime) > 1000) return null;
+  if (ts.contextTime > currentTime + 0.05 || currentTime - ts.contextTime > 1) return null;
+  return { contextTime: ts.contextTime, performanceTime: ts.performanceTime };
+}
+
 export class AudioEngine {
   private _ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -65,20 +77,16 @@ export class AudioEngine {
   /** Audio-clock time (as heard at the speakers) of a performance.now() timestamp. */
   perfToHeard(perfMs: number): number {
     const ctx = this.ctx;
-    const ts = ctx.getOutputTimestamp?.();
-    if (ts && ts.performanceTime && ts.performanceTime > 0 && ts.contextTime !== undefined) {
-      return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
-    }
+    const ts = trustedStamp(ctx.getOutputTimestamp?.(), performance.now(), ctx.currentTime);
+    if (ts) return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
     return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) + (perfMs - performance.now()) / 1000;
   }
   heardNow(): number { return this.perfToHeard(performance.now()); }
   /** The performance.now() time (ms) at which audio-clock time t is heard: the inverse of perfToHeard. */
   heardToPerf(t: number): number {
     const ctx = this.ctx;
-    const ts = ctx.getOutputTimestamp?.();
-    if (ts && ts.performanceTime && ts.performanceTime > 0 && ts.contextTime !== undefined) {
-      return ts.performanceTime + (t - ts.contextTime) * 1000;
-    }
+    const ts = trustedStamp(ctx.getOutputTimestamp?.(), performance.now(), ctx.currentTime);
+    if (ts) return ts.performanceTime + (t - ts.contextTime) * 1000;
     return performance.now() + (t - ctx.currentTime + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000;
   }
 

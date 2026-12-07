@@ -11,8 +11,8 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   ios: {
     contentInset: 'never',
-    // the app is a practice instrument: no rubber-band scrolling of the whole page
-    scrollEnabled: false,
+    // scrolling stays on (scrollEnabled: false stops the finger scrolling the page at all); the rubber band at the
+    // ends is turned off in CSS (overscroll-behavior, html.ios-app)
   },
   ...(devUrl ? { server: { url: devUrl, cleartext: true } } : {}),
 };
