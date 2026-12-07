@@ -13,7 +13,7 @@ import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
 import { isRunDrill, type Turn } from '../core/runs';
 import { parsePicks, type ScalePicks } from '../core/scales';
-import { getVoicingDrill, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Reach } from '../core/voicings';
+import { drillBaseId, getVoicingDrill, isStrictness, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Reach, type Strictness } from '../core/voicings';
 
 export type Mode = 'lines' | 'comping' | 'together' | 'monitor';
 /** Lines' sub-tabs: target-note lines (guide tones, chord tones, the invented solo), or right-hand runs through the scales. */
@@ -66,6 +66,8 @@ export interface Settings {
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
   chartShapes: boolean; // Comping and Together: each chord's suggested voicing drawn under it on the chart
   rootOk: boolean; // Comping and Together's left hand: any style may give a free colour up for the root
+  /** How firmly each voicing drill's preference rules hold, by the drill's own id (missing: Strict). */
+  strictness: Record<string, Strictness>;
   tension: boolean; // Comping: resolving dominants split in two, natural (13) then altered
   tensionOver: boolean; // 13 → alt: the picked colour replaces a dominant's written colours too
   tensionAlt: AltColour; // 13 → alt: what a plain dominant's altered half is called
@@ -96,7 +98,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, rootOk: false, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, rootOk: false, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -131,6 +133,7 @@ export function loadSettings(): Settings {
     if (!RUN_TOPS.includes(+s.runTop)) s.runTop = DEFAULTS.runTop;
     s.scalePicks = parsePicks(s.scalePicks);
     s.formPicks = parseFormPicks(s.formPicks);
+    s.strictness = Object.fromEntries(Object.entries(s.strictness && typeof s.strictness === 'object' ? s.strictness : {}).filter(([, v]) => isStrictness(v) && v !== 'strict')) as Record<string, Strictness>;
     // the mix, each strength 0-1 (from before strengths: the devices that were on, at half strength)
     const old = (raw as { soloDevices?: unknown }).soloDevices;
     const given = raw.soloMix && typeof raw.soloMix === 'object' ? raw.soloMix as Partial<Record<string, unknown>> : null;
@@ -261,3 +264,12 @@ export const loadRoutine = (): Routine => loadJson(ROUTINE_KEY, parseRoutine, nu
 export const saveRoutine = (r: Routine): void => localStorage.setItem(ROUTINE_KEY, JSON.stringify(r));
 export const loadPracticeLog = (): PracticeLog => loadJson(LOG_KEY, parseLog, {});
 export const savePracticeLog = (l: PracticeLog): void => localStorage.setItem(LOG_KEY, JSON.stringify(l));
+
+/** How firmly a voicing drill's preference rules hold for the player (kept per drill). */
+export const strictnessFor = (s: Pick<Settings, 'strictness'>, drillId: string): Strictness => s.strictness[drillBaseId(drillId)] ?? 'strict';
+
+/** Set a drill's strictness (Strict is the default, so it isn't stored). */
+export function setStrictness(s: Pick<Settings, 'strictness'>, drillId: string, level: Strictness): void {
+  const id = drillBaseId(drillId);
+  if (level === 'strict') delete s.strictness[id]; else s.strictness[id] = level;
+}

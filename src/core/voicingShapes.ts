@@ -17,6 +17,10 @@ export interface Shape {
    * the shape's intervals are exact; otherwise any spacing within the drill's span matches.
    */
   gaps?: number[];
+  /** A shape that breaks one of the drill's preference rules, allowed under a looser strictness (see voicings' Bend). */
+  bend?: 'root' | 'shape' | 'alter';
+  /** What bending costs, in semitones of movement it must save (added to the shape's sound cost). */
+  penalty?: number;
 }
 
 /** A dominant with no tensions written: the player picks the colours (natural or altered). */

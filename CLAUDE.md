@@ -123,6 +123,17 @@ src/core/    pure TypeScript, no browser APIs, fully unit-tested
   shapes add each style shape with one free colour (an unwritten 9, 13, natural 5, or the half-diminished 11) given up
   for the root, placed wherever in the stack it fits (exact-spacing shapes: in place), at a small extra cost. Never the
   3rd, 7th, a written colour, an altered 5th, or a resolving dominant's last alteration. The app passes the effective id to sessions, hints and rules (`app.vid`); `getVoicingDrill` builds it.
+- Strictness (`settings.strictness`, per drill by `drillBaseId`; the strip's switch and What's graded): Strict, Flexible, Loose.
+  At Flexible and Loose the drill id carries `@flexible`/`@loose` (`drillIdFor`, through `app.vid`), and `getVoicingDrill`
+  wraps it (`withBends`): the drill's own shapes first, then shapes that bend a preference rule, tagged `bend` and priced
+  `penalty` = `BEND_AT` (4 / 2 semitones): 'root' (a free colour gives way to it; not with Root OK, not Mine), 'shape' (another
+  inversion of a shape's notes: `looseShapes` drills only, rootless and 3-note shells; stacking styles never), 'form' (the other
+  A/B form than the picked one), 'alter' (a resolving dominant left natural). `bendPenalty` is in every cost, so suggestions,
+  plans and Auto-play bend only where it pays; `smoothest` ranks by movement plus penalty; a starting voicing never bends.
+  Grading (`BendVerdict`): a bent voicing counts if it moves at least `bendAt` less than the smoothest voicing of the drill as
+  written (`drill.strict`), or the plan ahead picks it; otherwise it's graded as Strict grades it. Voicings that keep the rules
+  are graded against `drill.strict` alone, so a looser level never rejects what Strict accepts (`strictness.test`). Rules
+  chips, the examples dialog and What's graded show the rules as written; the rules that bend are marked (dashed).
 - Exceptions: when no voicing keeping every rule fits the range (`ruleException`), the register stretches by the fewest
   semitones that work (≤ `MAX_STRETCH`), then a muddy bottom is allowed; notes, shapes, width and hand span never bend.
   Suggestions, plans and grading all use the exception, and a voicing right only by it says so (`check.exception`).

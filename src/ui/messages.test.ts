@@ -62,6 +62,24 @@ describe('voicing messages', () => {
   };
   const msg = (e: Parameters<typeof voicingMessage>[0]) => voicingMessage(e, chart, four, LH_RANGE);
 
+  it('a bend that counts says what it bent and saved; one that didn\'t, why not', () => {
+    const g = vg();
+    const ok = strike(g, [53, 57, 60, 64], 0); // Dm7 F A C E: right
+    if (ok.kind !== 'voicing') throw new Error('no voicing');
+    const bent = msg({ ...ok, bend: { bends: ['shape'], saved: 5, need: 4, ok: true, planned: false } });
+    expect(bent.main).toContain('class="bent-tag"');
+    expect(bent.sub).toContain('Bent a rule (another inversion) to save 5 semitones');
+    expect(bent.log).toContain('bent: shape');
+    const planned = msg({ ...ok, bend: { bends: ['root'], saved: 1, need: 4, ok: true, planned: true } });
+    expect(planned.sub).toContain('Bent a rule (the root in): it sets up the next changes');
+    const wrong = strike(vg(), [57, 60, 64, 65], 0); // A C E F: not an A or B shape
+    if (wrong.kind !== 'voicing') throw new Error('no voicing');
+    const short = msg({ ...wrong, bend: { bends: ['shape'], saved: 1, need: 4, ok: false, planned: false } });
+    expect(short.tone).toBe('bad');
+    expect(short.sub).toMatch(/^Bending \(another inversion\) counts only when it saves 4 semitones or more: this saved 1 semitone\. /);
+    expect(msg({ ...wrong, bend: { bends: ['shape'], saved: null, need: 2, ok: false, planned: false } }).sub).toContain('there was nothing to move from');
+  });
+
   it('spells out the recipe for a chord', () => {
     expect(voicingRecipe(chart.segments[1].chord, four)).toBe('4 notes. A: 3 · 13 · ♭7 · 9 (<b>B E F A</b>). B: ♭7 · 9 · 3 · 13 (<b>F A B E</b>). 5 also fits.');
     expect(voicingRecipe(chart.segments[1].chord, getVoicingDrill('lh-rootless-alt'))).toBe('4 notes. A: 3 · 13 · ♭7 · 9 (<b>B E F A</b>). B: ♭7 · 9 · 3 · 13 (<b>F A B E</b>). ♭9, ♯9, 5 and ♭13 also fit.');

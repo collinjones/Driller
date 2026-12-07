@@ -3,7 +3,10 @@
 // Each keyboard shows the voicing's keys in whole black-key groups (C–E, F–B); keys are the same size on every chord.
 // Pure: builds markup.
 import { describe, spellIn, type Chord } from '../core/chords';
+import type { Bend } from '../core/voicings';
 import { abBadge, noteLbl, pretty } from './format';
+import { icon } from './icons';
+import { bendWords } from './messages';
 
 const BLACK = new Set([1, 3, 6, 8, 10]);
 const isBlack = (m: number) => BLACK.has(((m % 12) + 12) % 12);
@@ -38,7 +41,7 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
  * `triad`: an upper structure's triad in the voicing, bracketed over its keys with its name (A over A C♯ E on G7). `form`: a rootless voicing's A or B, badged at the top right.
  * `pick`: the badge is a button (`data-ab`) that opens the A/B picker; `pinned`, the player picked this form here.
  */
-export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: { sym: string; degree: string; notes: number[] } | null, form?: 'A' | 'B' | null, shared?: { lo: number; hi: number }, pick?: { pinned: boolean }): { html: string; title: string } {
+export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: { sym: string; degree: string; notes: number[] } | null, form?: 'A' | 'B' | null, shared?: { lo: number; hi: number }, pick?: { pinned: boolean }, bends: readonly Bend[] = []): { html: string; title: string } {
   if (!notes.length) return { html: '', title: '' };
   const span = shared ?? shapeSpan(notes);
   const on = new Set(notes);
@@ -65,9 +68,12 @@ export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: {
   const badge = form && pick
     ? `<button type="button" class="ab ab-${form.toLowerCase()} ab-pick${pick.pinned ? ' pinned' : ''}" data-ab="${form}" title="${pick.pinned ? `${form} form: your pick for this chord` : `${form} form, as the plan chose`}. Click to see, hear or pick A or B here.">${form}</button>`
     : abBadge(form);
-  const html = badge + `<svg viewBox="0 0 ${width} ${H + top}" width="${width}" height="${H + top}" aria-hidden="true">${bracket}<g transform="translate(0 ${top})">${body}</g></svg>`;
+  // a voicing that bends a preference rule (a looser strictness): a dial at its bottom left, the bend in the title
+  const bent = bends.length ? `<span class="bent-mark" aria-label="Bends a rule">${icon('dial')}</span>` : '';
+  const html = badge + bent + `<svg viewBox="0 0 ${width} ${H + top}" width="${width}" height="${H + top}" aria-hidden="true">${bracket}<g transform="translate(0 ${top})">${body}</g></svg>`;
   const names = [...notes].sort((a, b) => a - b).map((n) => noteLbl(spellIn(n, chord))).join(' ');
   const tri = triad ? ` · ${pretty(triad.sym)} triad (${triad.degree}) on top: ${triad.notes.map((n) => noteLbl(spellIn(n, chord))).join(' ')}` : '';
   const ab = form ? ` · ${form} voicing (${form === 'A' ? '3rd' : '7th'} at the bottom)` : '';
-  return { html, title: (held ? 'Held from the chord before: ' : 'Suggested voicing: ') + names + ab + tri };
+  const bendText = bends.length ? ` · bends a rule: ${bendWords(bends, chord)}, to save a jump` : '';
+  return { html, title: (held ? 'Held from the chord before: ' : 'Suggested voicing: ') + names + ab + tri + bendText };
 }

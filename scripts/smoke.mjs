@@ -17,7 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'toolshed-smoke-'));
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -85,6 +85,7 @@ try {
     set('approach', 'off'); set('tensionAlt', 'alt'); set('tensionAt', 'half'); set('tensionWhich', 'resolving');
     window.__toolshed.app.midiOut.port = null;
     window.__toolshed.app.settings.formPicks = {}; // no A/B picks on any progression
+    window.__toolshed.app.settings.strictness = {}; // every drill Strict
     if (!$('midiOutMine').checked) $('midiOutMine').click();
     if (!$('midiOutAuto').checked) $('midiOutAuto').click();
     if ($('shapesBtn').getAttribute('aria-pressed') === 'false') $('shapesBtn').click();
@@ -1474,6 +1475,64 @@ try {
       await shot('graded-strip');
       await evaluate(`document.getElementById('gradedStrip').click()`);
       await shot('graded-dialog');
+      await evaluate(`document.getElementById('gradedClose').click()`);
+    }
+  });
+
+  // Strictness: the switch on the strip (not opening the dialog) sets the drill's level, kept per drill; the rules that
+  // bend are marked; sessions, hints and the chart's shapes follow; the dialog has the same switch; locked while playing
+  await section('strictness', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), app = window.__toolshed.app;
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const pressed = (root) => root.querySelector('[data-strict][aria-pressed="true"]')?.dataset.strict;
+      const bends = () => [...$('gradedStrip').querySelectorAll('.gs-item.bends')].map((x) => x.dataset.rule).join();
+      $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('handSpan', '14');
+      set('exercise', 'lh-rootless-alt');
+      const out = { strict: pressed($('gradedStrip')), strictBends: bends() };
+      $('gradedStrip').querySelector('[data-strict="flexible"]').click();
+      out.dialogShut = !$('gradedDlg').open;
+      out.flex = pressed($('gradedStrip')) + ' ' + JSON.stringify(app.settings.strictness);
+      out.flexBends = bends();
+      out.stored = (localStorage.getItem('toolshed-settings') ?? '').includes('"lh-rootless-alt":"flexible"');
+      // per drill: another drill is Strict until set
+      set('exercise', 'lh-shells-3');
+      out.other = pressed($('gradedStrip'));
+      set('exercise', 'lh-rootless-alt');
+      out.back = pressed($('gradedStrip'));
+      // the dialog has the switch too, and says what bends
+      $('gradedStrip').click();
+      out.dlg = pressed($('gradedBody')) + ' ' + document.querySelectorAll('#gradedBody .gr-row.bends').length + ' ' + ($('gradedBody').textContent.includes('bends at ≥4'));
+      $('gradedBody').querySelector('[data-strict="loose"]').click();
+      out.loose = app.settings.strictness['lh-rootless-alt'] + ' ' + $('gradedBody').textContent.includes('bends at ≥2');
+      $('gradedClose').click();
+      // the chart's shapes follow: Autumn Leaves at Loose bends somewhere, at Strict nowhere
+      set('preset', 'autumn');
+      out.marks = document.querySelectorAll('#chart .shape .bent-mark').length;
+      $('gradedStrip').querySelector('[data-strict="strict"]').click();
+      out.marksStrict = document.querySelectorAll('#chart .shape .bent-mark').length;
+      $('gradedStrip').querySelector('[data-strict="loose"]').click();
+      // a session grades at the drill's level, and the switch waits while playing
+      app.start();
+      await new Promise((res) => setTimeout(res, 200));
+      out.graded = window.__toolshed.session?.grading.grader?.drill?.id;
+      out.locked = $('gradedStrip').querySelector('[data-strict="strict"]').disabled;
+      app.stop(false);
+      out.unlocked = !$('gradedStrip').querySelector('[data-strict="strict"]').disabled;
+      return out;
+    })()`);
+    check(r.strict === 'strict' && r.strictBends === '', 'strictness: Strict by default, nothing bends: ' + JSON.stringify(r));
+    check(r.dialogShut && r.flex.startsWith('flexible') && r.stored, 'strictness: the strip switch sets the drill\'s level without opening the dialog, and it\'s saved: ' + r.flex);
+    check(r.flexBends === 'shapes,root,dominants', 'strictness: the rules that bend are marked on the strip: ' + r.flexBends);
+    check(r.other === 'strict' && r.back === 'flexible', 'strictness: kept per drill: ' + r.other + ' / ' + r.back);
+    check(/^flexible [1-9] true$/.test(r.dlg) && r.loose === 'loose true', 'strictness: the dialog switch, and its rows marked with what bending saves: ' + r.dlg + ' / ' + r.loose);
+    check(r.marks > 0 && r.marksStrict === 0, 'strictness: the chart marks the suggested voicings that bend: ' + r.marks + ' at Loose, ' + r.marksStrict + ' at Strict');
+    check(r.graded === 'lh-rootless-alt@loose' && r.locked && r.unlocked, 'strictness: the session grades at the level, the switch waits while playing: ' + JSON.stringify([r.graded, r.locked, r.unlocked]));
+    if (SHOTS) {
+      await evaluate(`document.querySelector('#chart .shape .bent-mark')?.scrollIntoView({ block: 'center' })`);
+      await shot('strictness-chart');
+      await evaluate(`document.getElementById('gradedStrip').click()`);
+      await shot('strictness-dialog');
       await evaluate(`document.getElementById('gradedClose').click()`);
     }
   });

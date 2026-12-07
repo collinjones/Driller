@@ -56,6 +56,8 @@ const ICONS = {
   // ---- What's graded: the tiers, and a picture per rule
   /** Fixed: never bends. */
   lock: '<rect x="3" y="7" width="10" height="7.4" rx="1.4"/>' + P('M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7') + '<circle class="fill" cx="8" cy="10.7" r="1"/>',
+  /** Loose: the lock open. */
+  unlock: '<rect x="3" y="7" width="10" height="7.4" rx="1.4"/>' + P('M5.2 7V5.2a2.8 2.8 0 0 1 5.4-1') + '<circle class="fill" cx="8" cy="10.7" r="1"/>',
   /** Style: what makes the voicing that style, cut like a gem. */
   gem: P('M4.6 2.4h6.8l3.1 4.2L8 14 1.5 6.6zM1.5 6.6h13M6.1 2.4 5.2 6.6 8 14l2.8-7.4-.9-4.2'),
   /** Preference: a dial, turned to taste. */

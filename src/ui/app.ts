@@ -18,7 +18,7 @@ import { chartChanges, nextChordOf, type VoicingEvent, type VoicingSummary } fro
 import { chordStops, stepFrom, stepLine, type ChordStop } from '../core/stepper';
 import { defaultSpec, putSpec, removeSpec, specDrill, specDrillId, specIdOf, type VoicingSpec } from '../core/customVoicings';
 import { VoicingBuilder } from './voicer';
-import { allVoicingDrills, setCustomDrills, DEFAULT_HAND_SPAN, drillIdWithRoot, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, voicingForm, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, type Range } from '../core/voicings';
+import { allVoicingDrills, checkVoicing, setCustomDrills, DEFAULT_HAND_SPAN, drillIdFor, type Strictness, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, voicingForm, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, type Range } from '../core/voicings';
 import { CYCLE_KEYS, PRESETS, presetChartText } from '../core/presets';
 import { chartKeys, chartTextInKey, guessKey, keyName, keysOfMode, keyWithTonic, MAJOR_KEYS, MINOR_KEYS, parseKey, type PlayKey } from '../core/keys';
 import { FEELS } from '../core/backing';
@@ -55,7 +55,7 @@ import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
 } from './messages';
-import { activeDrill, autoOn, chorusCount, DEFAULTS, runsOn, setAutoOn, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, togetherLhLo, type LineKind, type Mode, type Settings } from './settings';
+import { activeDrill, autoOn, chorusCount, DEFAULTS, runsOn, setAutoOn, setStrictness, strictnessFor, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, togetherLhLo, type LineKind, type Mode, type Settings } from './settings';
 import { runMessage, runStatBlocks, scaleSpelling, scaleTitle, togetherStatBlocks, togetherSummaryParagraphs } from './runMessages';
 import { soloHintHtml, soloMessage, soloStatBlocks, soloSummaryParagraphs } from './soloMessages';
 
@@ -68,6 +68,9 @@ const keyLbl = (k: string) => noteLbl(keyName(k));
 /** A function label short enough to print on a key. */
 const keyLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+/** A drill's rules as written: a looser strictness's drill without its bends. */
+const asWritten = (d: VoicingDrill): VoicingDrill => d.strict ?? d;
+
 /** The player's voicing rules, made drills: every list, grader and plan finds them by id. */
 const registerSpecs = (list: VoicingSpec[]): VoicingSpec[] => { setCustomDrills(list.map((sp) => specDrill(sp))); return list; };
 const describeDrill = (id: string) => (isVoicingDrill(id) ? getVoicingDrill(id).description : isRunDrill(id) ? getRunDrill(id).description
@@ -696,7 +699,7 @@ export class App {
   /** The suggested voicing on each change of the chart (cached until the chart or the drill's range changes). */
   /** The drill id a session, the hints and the rules use: the root version when the player allows the root. */
   private vid(id: string): string {
-    return drillIdWithRoot(id, this.settings.rootOk);
+    return drillIdFor(id, this.settings.rootOk, strictnessFor(this.settings, id));
   }
 
   private suggestions(chart: Chart, drill: VoicingDrill, range: Range, mine?: (k: number) => number[] | undefined): number[][] {
@@ -2415,7 +2418,7 @@ export class App {
     const chips = (el: string, id: string | null) => {
       $(el).hidden = !id;
       if (!id) return;
-      const drill = getVoicingDrill(id);
+      const drill = asWritten(getVoicingDrill(id)); // the rules as written; what bends is in What's graded
       const range = this.compRange();
       const ex = this.chart ? chartExceptions(this.chart.segments.map((g) => g.chord), drill, range).length : 0;
       const html = ruleChips(drillRules(drill, range), drill, ex)
@@ -2459,7 +2462,8 @@ export class App {
       const next = nextChordOf(changes, c.i);
       // the A/B badge picks the form here (not while playing)
       const pick = this.session ? undefined : { pinned: !!c.ch.seg.chord.form };
-      return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next), span, pick);
+      const bends = drill.bendAt !== undefined && notes.length ? checkVoicing(notes, c.ch.seg.chord, drill, range, next).bends : [];
+      return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next), span, pick, bends);
     });
   }
 
@@ -2483,11 +2487,12 @@ export class App {
     const split = comping && this.written && s.tension && matters
       ? tensionReport(this.written, { alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }).filter((n) => n.why === 'split').length : 0;
     return {
-      drill, rules: drillRules(drill, range), mine: specIdOf(id) !== null, rootOk: s.rootOk, forms,
+      drill, rules: drillRules(drill.strict ?? drill, range), mine: specIdOf(id) !== null, rootOk: s.rootOk, forms,
       tension: comping ? { on: s.tension, matters, split } : null,
       approach: comping ? { id: s.approach, added: chart?.segments.filter((g) => g.added === 'approach').length ?? 0 } : null,
-      exceptions: chartExceptions(chords, drill, range).length,
+      exceptions: chartExceptions(chords, drill.strict ?? drill, range).length,
       locked: !!this.session,
+      strictness: strictnessFor(s, id),
     };
   }
 
@@ -2498,13 +2503,23 @@ export class App {
     strip.hidden = !id;
     if (!id) { if ($<HTMLDialogElement>('gradedDlg').open) $<HTMLDialogElement>('gradedDlg').close(); return; }
     const name = getVoicingDrill(id).name;
-    const rules = gradedRules(this.gradedInput(id));
-    const html = gradedStripHtml(name, rules);
+    const input = this.gradedInput(id);
+    const rules = gradedRules(input);
+    const html = gradedStripHtml(name, rules, input.strictness, input.locked);
     if (strip.innerHTML !== html) strip.innerHTML = html;
     if ($<HTMLDialogElement>('gradedDlg').open) {
-      const body = gradedBody(name, rules, !!this.session);
+      const body = gradedBody(name, rules, !!this.session, input.strictness);
       if ($('gradedBody').innerHTML !== body) $('gradedBody').innerHTML = body;
     }
+  }
+
+  /** The drill's strictness (kept per drill): everything that grades or suggests follows, through `vid`. */
+  private setStrictness(level: Strictness): void {
+    const id = this.gradedId();
+    if (!id || this.session) return;
+    setStrictness(this.settings, id, level);
+    saveSettings(this.settings);
+    this.onSettingChanged('strictness');
   }
 
   private openGraded(): void {
@@ -2515,11 +2530,17 @@ export class App {
 
   private initGraded(): void {
     const s = this.settings, dlg = $<HTMLDialogElement>('gradedDlg');
-    $('gradedStrip').addEventListener('click', () => this.openGraded());
+    $('gradedStrip').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-strict]');
+      if (b) { this.setStrictness(b.dataset.strict as Strictness); return; } // the switch, not the dialog
+      this.openGraded();
+    });
     $('gradedClose').addEventListener('click', () => dlg.close());
     dlg.addEventListener('click', (e) => {
       if (e.target === dlg) { dlg.close(); return; } // a click on the backdrop
       const t = e.target as HTMLElement;
+      const lv = t.closest<HTMLButtonElement>('[data-strict]');
+      if (lv) { this.setStrictness(lv.dataset.strict as Strictness); return; }
       const ex = t.closest<HTMLElement>('[data-sec]');
       const id = this.gradedId();
       if (ex && id) { this.openRules(this.vid(id), ex.dataset.sec as RuleSection); return; }
@@ -2555,7 +2576,7 @@ export class App {
 
   /** The rules dialog: each rule as examples on this chart's chords, opened at one rule. */
   private openRules(id: string, sec: RuleSection): void {
-    const drill = getVoicingDrill(id);
+    const drill = asWritten(getVoicingDrill(id));
     const range = this.compRange();
     const chords = this.chart?.segments.map((g) => g.chord) ?? [];
     $('rulesTitle').textContent = drill.name;
@@ -2666,7 +2687,7 @@ export class App {
     if (id === 'midiOutMine' || id === 'midiOutAuto') { this.midiOut.silence(); return; } // nothing left hanging
     if (id === 'split') this.keyboard.markSplit(this.settings.split);
     if (id === 'hints' || id === 'suggest') { this.updateHints(); this.showSuggestHelp(); }
-    if (id === 'rootOk') { this.showDrill(); this.updateHints(); }
+    if (id === 'rootOk' || id === 'strictness') { this.showDrill(); this.updateHints(); }
     if (!(id in VOLUME_BUS) && id !== 'cal') this.showSummaries();
     if (id in VOLUME_BUS) this.audio.setVolume(VOLUME_BUS[id], this.settings[id as 'vBass']);
     if (!(id in VOLUME_BUS)) this.refreshStep();

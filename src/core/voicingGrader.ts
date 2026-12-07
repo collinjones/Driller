@@ -9,7 +9,7 @@ import { mod } from './notes';
 import type { TempoMap } from './tempoMap';
 import {
   checkVoicing, getVoicingDrill, lookahead, LOOKAHEAD, movement, plannedVoicing, smoothest, startingVoicing,
-  type Range, type VoicingCheck, type VoicingDrill,
+  type Bend, type Range, type VoicingCheck, type VoicingDrill,
 } from './voicings';
 
 /** An attack this close before a change (in beats) belongs to the next chord: an anticipation. */
@@ -61,6 +61,13 @@ export interface VoiceMove {
 
 export type VoicingVerdict = 'good' | 'wrong' | 'vl' | 'range';
 
+/**
+ * A voicing that bends a preference rule (a drill at a looser strictness). `ok`: it saved enough (`saved` ≥ `need`
+ * semitones against the smoothest voicing keeping the rules), or the plan ahead picks it; then it's graded right.
+ * Otherwise it's graded as the drill as written grades it. `saved` is null with nothing to move from.
+ */
+export interface BendVerdict { bends: Bend[]; saved: number | null; need: number; ok: boolean; planned: boolean }
+
 export type VoicingEvent =
   | {
     kind: 'voicing';
@@ -74,6 +81,8 @@ export type VoicingEvent =
     first: boolean;
     verdict: VoicingVerdict;
     check: VoicingCheck;
+    /** The rules it bent, and whether that paid (null: it kept them all). */
+    bend: BendVerdict | null;
     move: VoiceMove | null;
     top: { from: number; to: number } | null;
   }
@@ -85,6 +94,8 @@ export interface VoicingStats {
   changes: number; played: number; valid: number; correct: number; wrong: number; outOfRange: number;
   vlChecked: number; vlOk: number; vlBest: number;
   extraMoved: number; // semitones moved beyond the smoothest, summed
+  /** Voicings that bent a rule and counted (saved enough), and that bent one without saving enough. */
+  bent: number; bentShort: number;
   common: number; // common tones held, summed over checked moves
   topMoves: number[];
   /** The first voicing (or miss) of every change, in order: the session's history for the report. */
@@ -183,6 +194,8 @@ export function nextChordOf(changes: LocalChange[], i: number): Chord | undefine
 export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   const { chart, tempoMap: map, range } = opts;
   const drill = getVoicingDrill(opts.drillId);
+  /** The drill as written: strict voicings are graded against it alone, so a looser strictness never rejects what Strict accepts. */
+  const strict = drill.strict ?? drill;
   const choruses = opts.choruses ?? 1;
   const endBeat = chart.totalBeats * choruses;
   const local = chartChanges(chart);
@@ -191,7 +204,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
 
   const stats: VoicingStats = {
     changes: 0, played: 0, valid: 0, correct: 0, wrong: 0, outOfRange: 0, vlChecked: 0, vlOk: 0, vlBest: 0,
-    extraMoved: 0, common: 0, topMoves: [], timeline: [], missed: 0, held: 0, revoiced: 0, revoicedWrong: 0, byChord: {},
+    extraMoved: 0, bent: 0, bentShort: 0, common: 0, topMoves: [], timeline: [], missed: 0, held: 0, revoiced: 0, revoicedWrong: 0, byChord: {},
   };
   const held = new Set<number>();
   let group: { start: number; last: number; attacked: Set<number> } | null = null;
@@ -277,12 +290,32 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     played.set(c, notes);
     played.delete(c - 40);
 
-    const check = checkVoicing(notes, ch.chord, drill, range, nextOf(c));
+    let check = checkVoicing(notes, ch.chord, drill, range, nextOf(c));
     const prev = first ? refFor(c) : null;
+    let bend: BendVerdict | null = null;
     let move: VoiceMove | null = null;
-    if (prev && check.ok) {
+    if (check.ok && check.bends.length) {
+      // a bend counts when it pays: a move at least `need` smaller than the smoothest that keeps the rules, or the plan's pick
+      const need = drill.bendAt ?? 0;
+      const m = prev ? movement(prev, notes) : null;
+      const kept = prev ? smoothest(prev, ch.chord, strict, range, nextOf(c)) : null;
+      const saved = m && kept ? kept.moved - m.moved : null;
+      let planned = false;
+      if (prev && m && !ch.repeat && (saved === null || saved < need)) {
+        const plan = lookahead(prev, ch.chord, aheadOf(c), drill, range);
+        planned = plan.suggestion?.join() === notes.join() || plan.scoreOf(notes) <= plan.bestScore + 1e-9;
+      }
+      const ok = !ch.repeat && ((saved !== null && saved >= need) || planned);
+      bend = { bends: check.bends, saved, need, ok, planned: ok && planned && (saved === null || saved < need) };
+      if (ok && m && kept) {
+        move = { prev: prev!, prevChord: change(c - 1).chord, moved: m.moved, best: kept.moved, bestVoicing: kept.voicings[0], common: m.common, ok: true, planned: bend.planned, sameChord: false };
+      } else if (!ok) {
+        check = checkVoicing(notes, ch.chord, strict, range, nextOf(c)); // didn't pay: as the drill as written sees it
+      }
+    }
+    if (prev && check.ok && !bend?.ok) {
       const m = movement(prev, notes);
-      const best = smoothest(prev, ch.chord, drill, range, nextOf(c));
+      const best = smoothest(prev, ch.chord, strict, range, nextOf(c));
       if (m && best && ch.repeat) {
         // same chord as before: keep it or re-voice it, either is fine
         move = { prev, prevChord: change(c - 1).chord, moved: m.moved, best: best.moved, bestVoicing: best.voicings[0], common: m.common, ok: true, planned: false, sameChord: true };
@@ -290,7 +323,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
         // a voicing outside our candidate set (wider than a hand, say) can beat the "best"
         const bestMoved = Math.min(best.moved, m.moved);
         const close = m.moved <= bestMoved + drill.leeway;
-        const plan = m.moved > bestMoved ? lookahead(prev, ch.chord, aheadOf(c), drill, range) : null;
+        const plan = m.moved > bestMoved ? lookahead(prev, ch.chord, aheadOf(c), strict, range) : null;
         // A bigger move than the closest counts as planning ahead when it's the plan-ahead suggestion or no worse
         // than the best plan; beyond the leeway, anything within the leeway of the best plan does.
         const onPlan = !!plan && (plan.suggestion?.join() === notes.join() || plan.scoreOf(notes) <= plan.bestScore);
@@ -307,6 +340,8 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     if (first) {
       stats.played++;
       if (check.ok) stats.valid++;
+      if (bend?.ok) stats.bent++;
+      if (bend && !bend.ok) stats.bentShort++;
       if (verdict === 'good') stats.correct++;
       if (verdict === 'wrong') stats.wrong++;
       if (verdict === 'range') stats.outOfRange++;
@@ -325,7 +360,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
       stats.revoiced++;
       if (!check.ok) stats.revoicedWrong++;
     }
-    const ev: VoicingEvent = { kind: 'voicing', notes, time: g.start, beat, change: ch, next: nextOf(c), first, verdict, check, move, top };
+    const ev: VoicingEvent = { kind: 'voicing', notes, time: g.start, beat, change: ch, next: nextOf(c), first, verdict, check, bend, move, top };
     if (first) record(ev);
     return [ev];
   }

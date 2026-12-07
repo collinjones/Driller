@@ -7,7 +7,7 @@ const LH: Range = { ...LH_RANGE, reach: 14 };
 const input = (id: string, over: Partial<GradedInput> = {}): GradedInput => {
   const drill = getVoicingDrill(id);
   const range = drillRange(drill, LH, WIDE_RANGE);
-  return { drill, rules: drillRules(drill, range), mine: false, rootOk: false, forms: 0, tension: null, approach: null, exceptions: 0, locked: false, ...over };
+  return { drill, rules: drillRules(drill, range), mine: false, rootOk: false, forms: 0, tension: null, approach: null, exceptions: 0, locked: false, strictness: 'strict', ...over };
 };
 const byId = (i: GradedInput) => Object.fromEntries(gradedRules(i).map((r) => [r.id, r]));
 
@@ -41,12 +41,27 @@ suite('what\'s graded', () => {
   it('the strip: each rule an icon in its tier\'s colour, a word or two, its words in the hover', () => {
     const html = gradedStripHtml('Rootless A/B', gradedRules(input('lh-rootless-4', { forms: 2 })));
     expect([...html.matchAll(/class="gs-item t-(\w+)" data-rule="(\w+)"/g)].map((m) => `${m[2]}:${m[1]}`)).toEqual(['notes:style', 'root:pref', 'moves:pref', 'range:fixed', 'span:fixed', 'forms:pref']);
-    expect(html.match(/<svg/g)!.length).toBe(8); // the drill, six rules, the "more" mark
+    expect(html.match(/<svg/g)!.length).toBe(11); // the drill, six rules, the strictness switch's three, the "more" mark
+    expect(html).toMatch(/data-strict="strict" aria-pressed="true"/);
     expect(html).toContain('data-tip="no root. The bass has the root');
   });
   it('each rule\'s picture: no root struck out, the root on the floor when it\'s played', () => {
     expect(byId(input('lh-rootless-4')).root.icon).toBe('noRoot');
     expect(byId(input('lh-shells-3')).root.icon).toBe('root');
+  });
+  it('strictness: the rules that bend at Flexible are marked, with what bending must save', () => {
+    const strict = byId(input('lh-rootless-alt', { forms: 1 }));
+    expect(Object.values(strict).some((r) => r.bends)).toBe(false);
+    const flex = byId(input('lh-rootless-alt@flexible', { forms: 1, strictness: 'flexible' }));
+    expect(Object.values(flex).filter((r) => r.bends).map((r) => r.id)).toEqual(['shapes', 'root', 'dominants', 'forms']);
+    expect(flex.root.detail).toContain('saves 4 semitones or more');
+    // Root OK on: the root is allowed already, nothing to bend; stacking styles keep their shapes
+    expect(byId(input('lh-rootless-4+root@loose', { rootOk: true, strictness: 'loose' })).root.bends).toBeFalsy();
+    expect(byId(input('lh-quartal@loose', { strictness: 'loose' })).shapes.bends).toBeFalsy();
+    const html = gradedStripHtml('Rootless', gradedRules(input('lh-rootless-4@loose', { strictness: 'loose' })), 'loose');
+    expect(html).toMatch(/class="gs-item t-pref bends" data-rule="root"/);
+    expect(html).toMatch(/data-strict="loose" aria-pressed="true"/);
+    expect(gradedBody('Rootless', gradedRules(input('lh-rootless-4@loose', { strictness: 'loose' })), false, 'loose')).toContain('bends at ≥2');
   });
   it('13 → alt on a drill without colours can\'t be switched on', () => {
     const r = byId(input('lh-shells-3', { tension: { on: false, matters: false, split: 0 } }));

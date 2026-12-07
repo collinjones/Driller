@@ -4,7 +4,7 @@
 // sums it up; its dialog lists it all, with the switches that change it. Read off the same DrillRules the grader
 // and the rules chips use. Pure: no DOM.
 import { APPROACHES, type Approach } from '../core/reharm';
-import { handSpanName, type VoicingDrill } from '../core/voicings';
+import { BEND_AT, handSpanName, STRICTNESS, type Strictness, type VoicingDrill } from '../core/voicings';
 import type { DrillRules, RootRule } from '../core/voicingRules';
 import { midiName } from '../core/notes';
 import type { Range } from '../core/voicings';
@@ -38,6 +38,8 @@ export interface GradedRule {
   /** The rules dialog's section with its examples. */
   sec?: RuleSection;
   control?: GradedControl;
+  /** At the strictness chosen, this rule may bend where keeping it costs a big move. */
+  bends?: boolean;
 }
 
 export interface GradedInput {
@@ -57,6 +59,8 @@ export interface GradedInput {
   exceptions: number;
   /** A session is running: the switches wait for it to end. */
   locked: boolean;
+  /** How firmly the drill's preference rules hold (see voicings' Strictness). */
+  strictness: Strictness;
 }
 
 const ROOT: Record<RootRule, [string, string]> = {
@@ -168,7 +172,35 @@ export function gradedRules(i: GradedInput): GradedRule[] {
   if (i.exceptions) {
     out.push({ id: 'exceptions', icon: 'warn', source: 'auto', tier: 'fixed', sec: 'exceptions', text: `${s(i.exceptions, 'chord')} stretch the range`, short: String(i.exceptions), detail: `Nothing keeping every rule fits ${rangeText(r.range)} for ${i.exceptions === 1 ? 'this chord' : 'these chords'}, so the register stretches (the notes and the shape never do).` });
   }
+  // which preference rules bend at this strictness, and what bending must save
+  if (i.strictness !== 'strict') {
+    const at = BEND_AT[i.strictness];
+    const base = i.drill.strict ?? i.drill;
+    const can: Record<string, boolean> = {
+      root: !i.mine && !i.rootOk && !!base.shapes,
+      shapes: !!base.looseShapes,
+      forms: true,
+      dominants: !!base.alterResolving,
+    };
+    for (const r of out) {
+      if (!can[r.id]) continue;
+      r.bends = true;
+      r.detail += ` Bends where it saves ${at} semitones or more.`;
+      r.short ??= BEND_SHORT[r.id]; // a rule that can bend is on the strip, so it shows at a glance
+    }
+  }
   return out;
+}
+
+/** The strip's words for rules shown there only while they can bend. */
+const BEND_SHORT: Record<string, string> = { shapes: 'shape', dominants: 'alt V' };
+
+/** The strictness switch: three levels, each its icon, the chosen one pressed. */
+export const STRICT_ICONS: Record<Strictness, IconName> = { strict: 'lock', flexible: 'dial', loose: 'unlock' };
+
+export function strictnessSwitch(level: Strictness, locked: boolean): string {
+  return `<span class="gs-strict" role="group" aria-label="Strictness">${STRICTNESS.map((x) =>
+    `<button type="button" data-strict="${x.id}" aria-pressed="${x.id === level}" data-tip="${esc(`${x.name}: ${x.tip}`)}" aria-label="${x.name}"${locked ? ' disabled' : ''}>${icon(STRICT_ICONS[x.id])}<span>${x.name}</span></button>`).join('')}</span>`;
 }
 
 /** The strip above the chart: the drill's name, then the rules on it. */
@@ -196,11 +228,11 @@ const tile = (r: GradedRule) =>
   `<span class="gr-ico t-${r.tier}">${icon(r.icon)}<span class="gr-mark">${icon(TIERS[r.tier].icon)}</span></span>`;
 
 /** The strip's markup: each rule as its icon (in its tier's colour) and a word or two; the words are in the hover. */
-export function gradedStripHtml(name: string, rules: GradedRule[]): string {
+export function gradedStripHtml(name: string, rules: GradedRule[], level: Strictness = 'strict', locked = false): string {
   return `<span class="gs-item gs-name">${icon('target')}<span>${esc(pretty(name))}</span></span>`
     + rules.filter((r) => r.short).map((r) =>
-      `<span class="gs-item t-${r.tier}" data-rule="${r.id}" data-tip="${esc(`${r.text}. ${r.detail}`)}">${icon(r.icon)}<span>${esc(pretty(r.short!))}</span></span>`).join('')
-    + `<span class="gs-more">${icon('info')}</span>`;
+      `<span class="gs-item t-${r.tier}${r.bends ? ' bends' : ''}" data-rule="${r.id}" data-tip="${esc(`${r.text}. ${r.detail}`)}">${icon(r.icon)}<span>${esc(pretty(r.short!))}</span></span>`).join('')
+    + strictnessSwitch(level, locked) + `<span class="gs-more">${icon('info')}</span>`;
 }
 
 function control(c: GradedControl, locked: boolean): string {
@@ -222,14 +254,16 @@ const legend = () => `<div class="gr-legend">${(Object.keys(TIERS) as Tier[]).ma
   `<span class="t-${k}" data-tip="${esc(`${TIERS[k].name}: ${TIERS[k].tip}`)}">${icon(TIERS[k].icon)}${TIERS[k].name}</span>`).join('')}</div>`;
 
 /** The dialog's body: the rules by where they come from, each with its picture, tier, examples and control. */
-export function gradedBody(drillName: string, rules: GradedRule[], locked: boolean): string {
-  return legend() + SOURCES.map((src) => {
+export function gradedBody(drillName: string, rules: GradedRule[], locked: boolean, level: Strictness = 'strict'): string {
+  const lv = STRICTNESS.find((x) => x.id === level)!;
+  const head = `<div class="gr-level">${strictnessSwitch(level, locked)}<span>${esc(lv.tip)}${level === 'strict' ? '' : ' A rule that can bend has a dashed edge.'}</span></div>`;
+  return head + legend() + SOURCES.map((src) => {
     const rows = rules.filter((r) => r.source === src.id);
     if (!rows.length) return '';
     const head = src.id === 'drill' ? `${src.name}: ${esc(pretty(drillName))}` : src.name;
     return `<section class="gr-sec" data-src="${src.id}"><h3>${icon(src.icon)}${head}</h3><ul>${rows.map((r) =>
-      `<li class="gr-row" data-rule="${r.id}" data-tier="${r.tier}">${tile(r)}`
-      + `<span class="gr-text"><b>${esc(pretty(r.text))}</b><span>${esc(r.detail)}</span></span>`
+      `<li class="gr-row${r.bends ? ' bends' : ''}" data-rule="${r.id}" data-tier="${r.tier}">${tile(r)}`
+      + `<span class="gr-text"><b>${esc(pretty(r.text))}${r.bends ? ` <span class="gr-bend">bends at ≥${BEND_AT[level as Exclude<Strictness, 'strict'>]}</span>` : ''}</b><span>${esc(r.detail)}</span></span>`
       + (r.sec ? `<button type="button" class="gr-btn" data-sec="${r.sec}" data-tip="See it on examples" aria-label="Examples">${icon('keys')}</button>` : '<span></span>')
       + (r.control ? control(r.control, locked) : '<span></span>')
       + '</li>').join('')}</ul></section>`;

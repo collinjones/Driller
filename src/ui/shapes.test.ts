@@ -20,6 +20,11 @@ describe('shapeKeys', () => {
     expect(k.html.match(/class="w on g"/g)).toHaveLength(2); // F and C: Dm7's 3rd and 7th
     expect(k.title).toContain('F4 A4 C5 E5');
     expect(shapeKeys([], parseChord('C')).html).toBe('');
+    // a voicing that bends a rule: a dial mark, and the bend in the title
+    const bent = shapeKeys([57, 60, 64, 65], parseChord('Dm7'), false, null, null, undefined, undefined, ['shape']);
+    expect(bent.html).toContain('class="bent-mark"');
+    expect(bent.title).toContain('bends a rule: another inversion');
+    expect(shapeKeys([57, 60, 64, 65], parseChord('Dm7')).html).not.toContain('bent-mark');
   });
 
   it('marks guide tones on every kind of chord', () => {

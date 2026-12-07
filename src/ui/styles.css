@@ -1164,3 +1164,24 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .gr-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; background: none; border: 1px solid transparent; border-radius: 7px; color: var(--dim); cursor: pointer; }
 .gr-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--line); }
 .gr-switch { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; cursor: pointer; }
+/* the strictness switch, on the strip and atop the dialog */
+.gs-strict { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.gs-strict button { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 11px; background: none; border: 0; color: var(--dim); cursor: pointer; }
+.gs-strict button + button { border-left: 1px solid var(--line); }
+.gs-strict button[aria-pressed="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.gs-strict button[aria-pressed="true"] .ico { color: var(--accent); }
+.gs-strict button:disabled { cursor: default; opacity: .6; }
+.gs-strict button span { display: none; }
+.gs-strict button[aria-pressed="true"] span { display: inline; }
+.graded-strip .gs-strict + .gs-more { margin-left: 4px; }
+.gs-item.bends { outline: 1px dashed var(--t); outline-offset: -1px; }
+.gr-level { display: flex; align-items: center; gap: 12px; margin: 2px 0 10px; font-size: 12px; color: var(--dim); }
+.gr-level .gs-strict { margin-left: 0; flex: none; }
+.gr-level .gs-strict button span { display: inline; }
+.gr-row.bends .gr-ico { outline: 1.5px dashed var(--t); outline-offset: 2px; }
+.gr-bend { margin-left: 6px; font-size: 10px; font-weight: 600; color: var(--t, #c58cff); border: 1px dashed currentColor; border-radius: 999px; padding: 0 6px; }
+.gr-row .gr-bend { --t: #c58cff; }
+/* a suggested voicing that bends a rule: a dial at the keyboard's bottom left */
+.bar .chords .shape .bent-mark { position: absolute; right: -15px; bottom: -1px; color: #c58cff; display: grid; }
+.bar .chords .shape .bent-mark .ico { width: 12px; height: 12px; }
+.bent-tag { font-size: 11px; font-weight: 600; color: #c58cff; border: 1px dashed currentColor; border-radius: 999px; padding: 0 6px; vertical-align: middle; }

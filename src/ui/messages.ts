@@ -4,8 +4,8 @@ import { describe, spellIn, type Chord } from '../core/chords';
 import type { GradeEvent, Slot, Summary } from '../core/grader';
 import { midiName } from '../core/notes';
 import { upperTriad } from '../core/voicingShapes';
-import type { VoicingEvent, VoicingSummary } from '../core/voicingGrader';
-import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, voicingForm, type Range, type RuleException, type Shape, type VoicingDrill } from '../core/voicings';
+import type { BendVerdict, VoicingEvent, VoicingSummary } from '../core/voicingGrader';
+import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, voicingForm, type Bend, type Range, type RuleException, type Shape, type VoicingDrill } from '../core/voicings';
 import { abBadge, noteLbl, pretty, signedMs } from './format';
 
 export type Tone = 'good' | 'bad' | 'warn' | 'miss';
@@ -140,6 +140,18 @@ function shapeRecipe(chord: Chord, shapes: Shape[]): string {
   return shown.map((sh) => `${sh.name}: ${show(sh)}`).join('. ') + '.' + tail;
 }
 
+/** What a bend did, in a few words: "the root in", "another inversion", "the B form, not your A", "unaltered". */
+export function bendWords(bends: readonly Bend[], c: Chord): string {
+  const other = c.form === 'A' ? 'B' : 'A';
+  return andList(bends.map((b) => b === 'root' ? 'the root in' : b === 'shape' ? 'another inversion' : b === 'form' ? `the ${other} form, not your ${c.form}` : 'unaltered'));
+}
+
+/** Why a bend didn't count: how much it had to save, and what it saved. */
+function bendShortWords(bend: BendVerdict, c: Chord): string {
+  const did = bend.saved === null ? 'there was nothing to move from' : bend.saved <= 0 ? 'this saved nothing' : `this saved ${plural(bend.saved, 'semitone')}`;
+  return `Bending (${bendWords(bend.bends, c)}) counts only when it saves ${plural(bend.need, 'semitone')} or more: ${did}. `;
+}
+
 export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDrill, range: Range): Message {
   if (r.kind === 'voicingMissed') {
     return { tone: 'miss', log: `<b>${pretty(r.change.chord.sym)}</b> bar ${r.change.seg.bar + 1}: no voicing` };
@@ -190,7 +202,8 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
     } else {
       main = `✗ Use ${ck.size} different notes`;
     }
-    return { tone: 'bad', main: main + ab + again, sub: voicingRecipe(c, drill, range, r.next), log: log + (ck.unaltered ? ' · not altered' : ck.wrongForm ? ` · not the ${c.form} form` : ' · wrong notes') };
+    const short = r.bend && !r.bend.ok ? bendShortWords(r.bend, c) : '';
+    return { tone: 'bad', main: main + ab + again, sub: short + voicingRecipe(c, drill, range, r.next), log: log + (ck.unaltered ? ' · not altered' : ck.wrongForm ? ` · not the ${c.form} form` : ' · wrong notes') + (short ? ' · bend too small' : '') };
   }
 
   if (r.verdict === 'range') {
@@ -228,7 +241,11 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   }
 
   let sub: string;
-  if (!m) sub = names(r.notes, c) + '.';
+  const bent = r.bend?.ok ? r.bend : null;
+  if (bent) {
+    sub = bent.planned ? `Bent a rule (${bendWords(bent.bends, c)}): it sets up the next changes without a jump.`
+      : `Bent a rule (${bendWords(bent.bends, c)}) to save ${plural(bent.saved!, 'semitone')}: you moved ${m ? m.moved : '?'}, keeping it was ${m ? m.best : '?'}.`;
+  } else if (!m) sub = names(r.notes, c) + '.';
   else if (m.sameChord) sub = m.moved === 0 ? 'Same chord, same voicing.' : `Same chord, re-voiced: moved ${plural(m.moved, 'semitone')}. Fine on a held chord.`;
   else if (m.moved <= m.best) sub = `Smoothest move: ${plural(m.moved, 'semitone')} in total${m.common ? `, ${plural(m.common, 'note')} held` : ''}.`;
   else if (m.planned) sub = `A bigger move than the closest (${m.moved} vs ${m.best}), but it sets up the next changes without a jump. Good planning.`;
@@ -238,7 +255,8 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   const shape = ck.form ? `${ab}${ck.shape?.endsWith('+ R') ? ' + root' : ''}` // rootless: its A/B badge
     : !ck.shape ? '' : triad ? ` · ${pretty(triad.sym)} triad (${triad.degree})` : ` · ${ck.shape.length <= 2 ? 'shape ' : ''}${ck.shape}`;
   const ex = ck.exception && ck.stretch ? ` ${exceptionWords(sym, ck.stretch, range)}` : '';
-  return { tone: 'good', main: `✓ ${sym}${shape}${again}`, sub: sub + top + ex, log: log + (ex ? ' · exception' : '') };
+  const bentTag = bent ? ` <span class="bent-tag" title="Bent: ${bendWords(bent.bends, c)}">bent</span>` : '';
+  return { tone: 'good', main: `✓ ${sym}${shape}${bentTag}${again}`, sub: sub + top + ex, log: log + (ex ? ' · exception' : '') + (bent ? ` · bent: ${bent.bends.join(', ')}` : '') };
 }
 
 /** Why a voicing outside the rules counts: nothing that keeps them fits the range (see RuleException). */
@@ -274,6 +292,10 @@ export function voicingSummaryParagraphs(sum: VoicingSummary): { paragraphs: str
     const a = forms.filter((f) => f === 'A').length, b = forms.length - a;
     const switches = forms.slice(1).filter((f, i) => f !== forms[i]).length;
     p.push(`You played <b>${a}</b> ${abBadge('A')} and <b>${b}</b> ${abBadge('B')} voicings, switching form ${plural(switches, 'time')}${!a || !b ? `: try the ${a ? 'B' : 'A'} form too, it keeps the hand in one place` : ''}.`);
+  }
+  if (sum.bent || sum.bentShort) {
+    p.push([sum.bent ? `You bent a rule <b>${sum.bent}</b> ${sum.bent === 1 ? 'time' : 'times'} where it saved a jump` : '',
+      sum.bentShort ? `${sum.bent ? '; ' : ''}<b>${sum.bentShort}</b> ${sum.bentShort === 1 ? 'bend' : 'bends'} didn't save enough to count` : ''].join('') + '.');
   }
   if (sum.outOfRange) p.push(`${plural(sum.outOfRange, 'voicing')} left the ${rangeText(sum.range)} range or got muddy at the bottom.`);
   if (sum.wrong) p.push(`${plural(sum.wrong, 'voicing')} had wrong or missing notes.`);
