@@ -1,6 +1,6 @@
 import { describe as suite, expect, it } from 'vitest';
 import { parseChord } from '../core/chords';
-import { defaultSpec, fromTemplate, type VoicingSpec } from '../core/customVoicings';
+import { defaultSpec, formOf, fromTemplate, type VoicingSpec } from '../core/customVoicings';
 import { LH_RANGE, WIDE_RANGE } from '../core/voicings';
 import { applyControl, intervalWords, widthName, isDefault, resetSpec, preview, previewHtml, spanText, statusHtml, tryControl, voicerForm, widthAt, WIDTH_SIZES, widthPicker } from './voicer';
 
@@ -54,6 +54,34 @@ suite('the controls', () => {
     expect(two).toMatchObject({ hands: 2, maxSpan: 28, lhNotes: 2 });
     expect(two.steps).toContain(12);
     expect(applyControl(two, 'hands', '1').steps).not.toContain(12);
+  });
+  it('gives a tone to one hand, taking it from the other', () => {
+    const two = applyControl(s, 'hands', '2');
+    const l = applyControl(applyControl(two, 'lh', '3'), 'lh', '7');
+    expect(l).toMatchObject({ lh: ['3', '7'], rh: [] });
+    expect(applyControl(l, 'rh', '3')).toMatchObject({ lh: ['7'], rh: ['3'] });
+    expect(applyControl(l, 'lh', '3').lh).toEqual(['7']);
+    expect(pressed(voicerForm(l), 'lh')).toEqual(['3', '7']);
+    expect(voicerForm(s)).not.toContain('data-k="lh"'); // one hand: no hands to choose
+    expect(tryControl({ ...two, tones: { ...two.tones, 5: 'never' } }, 'lh', '5').blocked).toMatch(/Never/);
+  });
+  it('Forms: A only, B only, or both; the preview shows the hands and, for both, the other form', () => {
+    expect(applyControl(s, 'forms', 'B').forms).toBe('B');
+    expect(pressed(voicerForm(s), 'forms')).toEqual(['A']);
+    expect(pressed(voicerForm(fromTemplate('a', 'rootless')), 'forms')).toEqual(['AB']);
+    const p = preview({ ...s, bottom: ['3'], forms: 'AB', maxSpan: 11 }, [...iiVI, parseChord('Dm7')], LH);
+    expect(p.tone).toBe('good');
+    expect(p.pics.some((x) => x.tag.includes('(B)'))).toBe(true);
+    expect(p.pics.every((x) => x.alt)).toBe(true);
+    expect(previewHtml(p)).toContain('vb-alt-name');
+    const b = preview({ ...s, forms: 'B' }, iiVI, LH);
+    expect(b.pics.map((x) => formOf(x.chord, x.notes))).toEqual(['B', 'B', 'B']);
+    expect(b.pics.some((x) => x.alt)).toBe(false);
+    expect(b.pics.every((x) => x.left === x.notes.length)).toBe(true); // one hand: all the left hand's
+    const two = preview(fromTemplate('a', 'guide-lh'), iiVI, WIDE_RANGE);
+    expect(two.pics.every((x) => x.left === 2)).toBe(true);
+    expect(previewHtml(two)).toContain('right hand');
+    expect(previewHtml(two)).toMatch(/class="w on lh"|class="b on lh"/);
   });
   it('sets tones, the root, dominants and the avoid toggles', () => {
     expect(applyControl(s, 'tone:9', 'must').tones[9]).toBe('must');
@@ -119,7 +147,7 @@ suite('the preview', () => {
     expect(p.tone).toBe('good');
     expect(p.pics.map((x) => x.chord.sym)).toEqual(['Dm7', 'G7', 'Cmaj7']);
     expect(p.pics[1].tag).toMatch(/moved \d+/);
-    expect(previewHtml(p).match(/class="rx-pic ok vb-pic"/g)).toHaveLength(3);
+    expect(previewHtml(p).match(/class="rx-pic ok vb-pic/g)).toHaveLength(3);
   });
   it('warns when rules can\'t all hold, or a chord has nothing', () => {
     const conflict = { ...defaultSpec('a'), notes: 2, tones: { ...defaultSpec('a').tones, 9: 'must' as const } };

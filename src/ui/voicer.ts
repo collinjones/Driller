@@ -5,8 +5,8 @@
 // make room says so. `voicerForm` and `previewHtml` are pure markup; VoicingBuilder wires the dialog.
 import { describe, type Chord } from '../core/chords';
 import {
-  chordTable, cleanSpec, defaultSpec, diagnose, fromTemplate, INTERVAL_NAMES, INTERVAL_SHORT, ROLE_NAMES, ROLES, settle, SPAN_LIMIT, specDrill, specProblems,
-  STEP_KINDS, TEMPLATES, TONES, VOCAB, type Fix, type Need, type Role, type RootPlace, type Settled, type Tone, type VoicingSpec,
+  chordTable, cleanSpec, leftCount, otherForm, defaultSpec, diagnose, fromTemplate, INTERVAL_NAMES, INTERVAL_SHORT, ROLE_NAMES, ROLES, settle, SPAN_LIMIT, specDrill, specProblems,
+  STEP_KINDS, TEMPLATES, TONES, VOCAB, type Fix, type Forms, type Need, type Role, type RootPlace, type Settled, type Tone, type VoicingSpec,
 } from '../core/customVoicings';
 import { checkVoicing, movement, plannedVoicing, type Range } from '../core/voicings';
 import { pretty } from './format';
@@ -60,6 +60,8 @@ export const GLYPH = {
     + '<rect class="key on" x="11.9" y="3" width="5.6" height="13" rx="1"/><rect class="bkey" x="4.4" y="3" width="3.4" height="8" rx=".6"/>'),
   /** A wide bracket marked m9: two notes a minor 9th apart. */
   minor9: () => svg('<path class="ln" d="M2 16v-4h14v4"/><text x="9" y="9.5" text-anchor="middle" font-size="8">m9</text>'),
+  /** A and B: a voicing and its inversion. */
+  ab: () => svg('<text x="9" y="12.5" text-anchor="middle" font-size="9">A/B</text>'),
   /** A no sign: what's avoided. */
   avoid: () => svg('<circle class="ln" cx="9" cy="9" r="6.6"/><path class="ln" d="M4.3 13.7 13.7 4.3"/>'),
   dominant: (d: VoicingSpec['dominants'] | 'head') => svg(d === 'natural' ? txt('♮', 12) : d === 'free' ? txt('♭♯', 10) : d === 'alter' ? txt('♭9', 9) : txt('V7', 8), 18),
@@ -134,6 +136,12 @@ export function applyControl(s: VoicingSpec, k: string, v: string): VoicingSpec 
       const list = s[k].includes(v as Role) ? s[k].filter((r) => r !== v) : [...s[k], v as Role];
       return cleanSpec({ ...s, [k]: list });
     }
+    case 'lh': case 'rh': {
+      // a tone belongs to one hand at most: giving it to this one takes it from the other
+      const other = k === 'lh' ? 'rh' : 'lh';
+      const on = s[k].includes(v as Role);
+      return cleanSpec({ ...s, [k]: on ? s[k].filter((r) => r !== v) : [...s[k], v as Role], [other]: s[other].filter((r) => r !== v) });
+    }
     case 'steps': {
       const list = s.steps.includes(n) ? s.steps.filter((x) => x !== n) : [...s.steps, n];
       return cleanSpec({ ...s, steps: list.length ? list : s.steps });
@@ -145,6 +153,7 @@ export function applyControl(s: VoicingSpec, k: string, v: string): VoicingSpec 
     case 'lhNotes': case 'handGap': case 'leeway': return cleanSpec({ ...s, [k]: n });
     case 'dominants': return cleanSpec({ ...s, dominants: v as VoicingSpec['dominants'] });
     case 'noTopHalf': case 'noMinor9': return cleanSpec({ ...s, [k]: v === 'true' });
+    case 'forms': return cleanSpec({ ...s, forms: v as Forms });
     default:
       if (k.startsWith('tone:')) return cleanSpec({ ...s, tones: { ...s.tones, [k.slice(5)]: v as Need } });
       return s;
@@ -158,7 +167,7 @@ export function applyControl(s: VoicingSpec, k: string, v: string): VoicingSpec 
  */
 export function tryControl(s: VoicingSpec, k: string, v: string): Settled {
   if (k === 'steps' && s.steps.length === 1 && s.steps[0] === +v) return { spec: s, note: null, blocked: 'keep at least one interval' };
-  if ((k === 'bottom' || k === 'top') && !s[k].includes(v as Role) && isNever(s, v as Role)) {
+  if ((k === 'bottom' || k === 'top' || k === 'lh' || k === 'rh') && !s[k].includes(v as Role) && isNever(s, v as Role)) {
     const name = v === 'R' ? 'root' : ROLE_NAMES[v as Role];
     return { spec: s, note: null, blocked: v === 'R' ? 'the root is set to None: pick another Root first' : `the ${name} is set to Never: make it May or Must first` };
   }
@@ -351,6 +360,22 @@ export function voicerForm(s: VoicingSpec): string {
       + Array.from({ length: s.notes - 1 }, (_, i) => o('lhNotes', String(i + 1), String(i + 1), GLYPH.notes(i + 1), `${i + 1} in the left hand`, `The bottom ${i + 1} note${i ? 's' : ''} are the left hand's, the other ${s.notes - i - 1} the right hand's.`)).join('');
     out.push(row(GLYPH.split(), 'Left hand', seg('lhNotes', lh) + (s.lhNotes ? slider('handGap', s.handGap, 1, 24, 'hands apart ≤', 'Hands apart, at most', 'The widest step from the left hand\'s top note up to the right hand\'s bottom one. A 5th (7) or less keeps it sounding like one voicing, not two chords.') : ''),
       'How many of the notes (the bottom ones) are the left hand\'s, and how far apart the hands may be.'));
+    const handChips = (k: 'lh' | 'rh') => {
+      const who = k === 'lh' ? 'left' : 'right', other = k === 'lh' ? 'rh' : 'lh';
+      const chips = ROLES.map((r) => {
+        const name = r === 'R' ? 'root' : ROLE_NAMES[r];
+        const on = s[k].includes(r);
+        const t = on ? null : tryControl(s, k, r);
+        const card = t?.blocked ? tip(`${r === 'R' ? 'Root' : name}, ${who} hand: not now`, `Can't: ${t.blocked}.`)
+          : tip(`The ${name} in the ${who} hand`, (on ? `The ${who} hand plays the ${name} whenever it's played. Click to free it.`
+            : `Give the ${name} to the ${who} hand: whenever it's played, it's there.${s[other].includes(r) ? ` (It's the ${k === 'lh' ? 'right' : 'left'} hand's now.)` : ''}`)
+            + (t?.note ? ` Also sets ${t.note}.` : ''));
+        return `<button type="button" data-k="${k}" data-v="${r}" aria-pressed="${on}"${t?.blocked ? ' aria-disabled="true" class="blocked"' : ''}${card}>${r}</button>`;
+      }).join('');
+      return `<div class="vb-hand-tones"><span class="vb-hand-l">${k === 'lh' ? 'L' : 'R'}</span>${chipRow(k, chips)}<span class="vb-any">${s[k].length ? '' : 'either'}</span></div>`;
+    };
+    out.push(row(GLYPH.hands(2), 'Each hand', handChips('lh') + handChips('rh'),
+      'Which tones each hand plays. L 3 and 7: the left hand always has the guide tones (3–7 or 7–3), the right hand the rest. The left hand\'s tones always sit below the right hand\'s. Nothing picked: either hand.'));
   }
   // a toggle: pressed = avoided; a click sends the other value
   const avoid = (k: 'noTopHalf' | 'noMinor9', label: string, glyph: string, head: string, body: string) =>
@@ -359,6 +384,8 @@ export function voicerForm(s: VoicingSpec): string {
     row(GLYPH.avoid(), 'Avoid', `<div class="vb-chips vb-avoid">${avoid('noTopHalf', 'Half step on top', GLYPH.topHalf(), 'A half step on top', 'The top note is heard as the melody: a half step just under it clashes (E F on top of C7).')
       + avoid('noMinor9', 'Minor 9ths', GLYPH.minor9(), 'Minor 9ths', 'Two notes a minor 9th apart (B up to the C an octave on): the harshest interval in a voicing.')}</div>`,
       'Two sounds most players keep out of their voicings. Lit: avoided. Dark: allowed.'),
+    row(GLYPH.ab(), 'Forms', formsControl(s),
+      'Voicings come in pairs: in the A form the 3rd sits under the 7th, in the B form the 7th under the 3rd (Dm7: F A C E and C E F A; shells D F C and D C F). Your rules build the voicings; this picks which form is played. To turn a voicing, the notes from the lower guide tone up to the other one go up an octave, in the hand that holds them.'),
     row(GLYPH.dominant('head'), 'Dominants', seg('dominants',
       o('dominants', 'natural', 'Natural', GLYPH.dominant('natural'), 'Natural', 'A dominant with nothing written (G7) keeps the natural 9 and 13. Written alterations are still played.')
       + o('dominants', 'free', 'Free', GLYPH.dominant('free'), 'Free', 'A plain dominant may take natural or altered colours (♭9, ♯9, ♯11, ♭13): your choice each time.')
@@ -371,6 +398,20 @@ export function voicerForm(s: VoicingSpec): string {
     'How much farther than the smoothest move your hands may go at a chord change and still count as smooth.'),
   );
   return out.join('');
+}
+
+const FORM_INFO: Record<Forms, [string, string, string]> = {
+  A: ['A only', 'A forms only', 'The 3rd always under the 7th (Dm7: F A C E, or the shell D F C). A voicing your rules build the other way round is turned into its A form.'],
+  B: ['B only', 'B forms only', 'The 7th always under the 3rd (Dm7: C E F A, or the shell D C F). A voicing your rules build the other way round is turned into its B form.'],
+  AB: ['A & B', 'A and B forms', 'Both forms of every voicing. At each change, whichever moves least (within your Smoothness) counts: the classic ii–V–I alternates A and B. Hover a chord name in the preview to see its other form.'],
+};
+
+/** A, B or both: which guide tone sits under the other. */
+function formsControl(s: VoicingSpec): string {
+  return seg('forms', (Object.keys(FORM_INFO) as Forms[]).map((f) => {
+    const [label, head, words] = FORM_INFO[f];
+    return option(s, 'forms', f, s.forms === f, label, GLYPH.ab(), head, words + (f === 'AB' ? '' : ' A turned voicing counts even where it breaks a spacing rule (width, neighbours, the bottom or top note).'));
+  }).join(''));
 }
 
 /** The value a control shows for a spec. */
@@ -392,7 +433,14 @@ const TOP_WHY: Record<Role, string> = {
 
 /** The voicings the rules give on these chords (each change once), planned in turn, with what goes wrong and how to fix it. */
 export interface Preview {
-  pics: { chord: Chord; notes: number[]; tag: string; from?: number[] }[];
+  pics: {
+    chord: Chord; notes: number[]; tag: string; from?: number[];
+    /** How many of the notes (from the bottom) are the left hand's. */
+    left: number;
+    /** With B forms allowed: the voicing's other form (A ↔ B), shown while its chord name is hovered. */
+    alt?: { notes: number[]; tag: string; left: number };
+  }[];
+  hands: 1 | 2;
   status: string;
   tone: 'good' | 'warn' | 'bad';
   /** One-rule loosenings that would let the first chord nothing fits find voicings. */
@@ -402,7 +450,7 @@ export interface Preview {
 export function preview(spec: VoicingSpec, chords: Chord[], range: Range): Preview {
   const changes = chords.filter((c, i) => i === 0 || c.sym !== chords[i - 1].sym).slice(0, 6);
   const { conflict, noFit } = specProblems(spec, changes);
-  if (conflict) return { pics: [], status: `Can't all hold: ${conflict}.`, tone: 'bad', fixes: [] };
+  if (conflict) return { pics: [], status: `Can't all hold: ${conflict}.`, tone: 'bad', fixes: [], hands: spec.hands };
   const drill = specDrill(spec, 'preview');
   const pics: Preview['pics'] = [];
   let prev: number[] | null = null;
@@ -411,7 +459,9 @@ export function preview(spec: VoicingSpec, chords: Chord[], range: Range): Previ
     if (!v) return;
     const k = checkVoicing(v, c, drill, range, changes[i + 1]);
     const moved = prev ? movement(prev, v)?.moved : undefined;
-    pics.push({ chord: c, notes: v, from: prev ?? undefined, tag: [k.shape, moved !== undefined ? `moved ${moved}` : ''].filter(Boolean).join(' · ') });
+    const other = spec.forms === 'AB' ? otherForm(spec, c, v) : null;
+    const alt = other ? { notes: other.notes, left: leftCount(spec, c, other.notes), tag: `${other.form} form` + (prev ? ` · moved ${movement(prev, other.notes)?.moved ?? '?'}` : '') } : undefined;
+    pics.push({ chord: c, notes: v, from: prev ?? undefined, left: leftCount(spec, c, v), alt, tag: [k.shape, moved !== undefined ? `moved ${moved}` : ''].filter(Boolean).join(' · ') });
     prev = v;
   });
   const first = changes[0];
@@ -421,10 +471,10 @@ export function preview(spec: VoicingSpec, chords: Chord[], range: Range): Previ
     const i = changes.findIndex((c) => c.sym === noFit[0]);
     const fixes = diagnose(spec, changes[i], changes[i + 1]);
     const how = fixes.length ? ' Any one of these fixes it:' : ' Loosen a couple of rules.';
-    return { pics, status: `Nothing keeps these rules on ${noFit.map(pretty).join(', ')}: close position there.${how}`, tone: 'warn', fixes };
+    return { pics, status: `Nothing keeps these rules on ${noFit.map(pretty).join(', ')}: close position there.${how}`, tone: 'warn', fixes, hands: spec.hands };
   }
-  if (!pics.length) return { pics, status: 'Nothing fits your range: widen it (sidebar: Range) or loosen a rule.', tone: 'bad', fixes: [] };
-  return { pics, status: `${many} shape${count === 1 ? '' : 's'} on ${pretty(first.sym)}. Your plan through the changes:`, tone: 'good', fixes: [] };
+  if (!pics.length) return { pics, status: 'Nothing fits your range: widen it (sidebar: Range) or loosen a rule.', tone: 'bad', fixes: [], hands: spec.hands };
+  return { pics, status: `${many} shape${count === 1 ? '' : 's'} on ${pretty(first.sym)}. Your plan through the changes:`, tone: 'good', fixes: [], hands: spec.hands };
 }
 
 /** The status line: the words, then a button per fix. */
@@ -432,14 +482,23 @@ export function statusHtml(p: Preview): string {
   return esc(p.status) + (p.fixes.length ? `<span class="vb-fixes">${p.fixes.map((f, i) => `<button type="button" data-fix="${i}"${tip(f.label, 'Click to loosen this rule.')}>${esc(f.label)}</button>`).join('')}</span>` : '');
 }
 
-/** The preview's pictures: keys labelled by function, the last voicing as dots. Click one to hear it. */
+/**
+ * The preview's pictures: keys labelled by function, the left hand's keys warm and the right hand's blue, the last
+ * voicing as dots. Click one to hear it; with B forms allowed, hovering a chord's name shows (and plays) its other form.
+ */
 export function previewHtml(p: Preview): string {
   if (!p.pics.length) return '';
-  const span = keyboardSpan(p.pics.flatMap((x) => [x.notes, x.from ?? []]).filter((v) => v.length));
-  return p.pics.map((x, i) => {
-    const labels = Object.fromEntries(x.notes.map((n) => [n, fnLabel(describe(n, x.chord).label)]));
-    return `<figure class="rx-pic ok vb-pic" data-i="${i}"${tip(`${pretty(x.chord.sym)}: click to hear it`, 'The voicing your rules suggest here, planned from the one before (its keys as dots).')}>${miniKeyboard(x.notes, x.from ?? [], span, 'you', { labels })}`
-      + `<figcaption><b>${pretty(x.chord.sym)}</b> <span>${esc(pretty(x.tag))}</span></figcaption></figure>`;
+  const span = keyboardSpan(p.pics.flatMap((x) => [x.notes, x.from ?? [], x.alt?.notes ?? []]).filter((v) => v.length));
+  const kbd = (x: Preview['pics'][number], notes: number[], left: number) =>
+    miniKeyboard(notes, x.from ?? [], span, 'you', { labels: Object.fromEntries(notes.map((n) => [n, fnLabel(describe(n, x.chord).label)])), left: notes.slice(0, left) });
+  const legend = `<div class="vb-legend"><span class="sw lh"></span>left hand${p.hands === 2 ? '<span class="sw rh"></span>right hand' : ''}</div>`;
+  return legend + p.pics.map((x, i) => {
+    const name = pretty(x.chord.sym);
+    const main = `<div class="vb-kb main"${tip(`${name}: click to hear it`, 'The voicing your rules suggest here, planned from the one before (its keys as dots).')}>${kbd(x, x.notes, x.left)}</div>`;
+    if (!x.alt) return `<figure class="rx-pic ok vb-pic" data-i="${i}">${main}<figcaption><b>${name}</b> <span>${esc(pretty(x.tag))}</span></figcaption></figure>`;
+    const alt = `<div class="vb-kb alt">${kbd(x, x.alt.notes, x.alt.left)}</div>`;
+    return `<figure class="rx-pic ok vb-pic has-alt" data-i="${i}">${main}${alt}<figcaption><b class="vb-alt-name"${tip(`${name}: the ${x.alt.tag.slice(0, 6)}`, 'Hovering the name shows the other form; click it to hear that one.')}>${name}</b> `
+      + `<span class="main">${esc(pretty(x.tag))}</span><span class="alt">${esc(pretty(x.alt.tag))}</span></figcaption></figure>`;
   }).join('');
 }
 
@@ -543,7 +602,9 @@ export class VoicingBuilder {
     $('vbPics').addEventListener('click', (e) => {
       const f = (e.target as HTMLElement).closest<HTMLElement>('.vb-pic');
       const pic = f && this.last?.pics[+f.dataset.i!];
-      if (pic) this.host.play(pic.notes);
+      // the chord name shows the other form while hovered: a click there plays it
+      const alt = pic?.alt && (e.target as HTMLElement).closest('.vb-alt-name');
+      if (pic) this.host.play(alt ? pic.alt!.notes : pic.notes);
     });
     $('vbStatus').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-fix]');

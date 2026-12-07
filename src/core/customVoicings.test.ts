@@ -1,7 +1,7 @@
 import { describe as suite, expect, it } from 'vitest';
 import { parseChord } from './chords';
 import {
-  allowedTones, chordTable, cleanSpec, defaultSpec, describeSpec, diagnose, mustCount, settle, specConflict, widthBounds, fromTemplate, parseSpecs, putSpec, removeSpec, spacingFault, specDrill, specDrillId, specProblems,
+  allowedTones, chordTable, formOf, leftCount, otherForm, turnForm, cleanSpec, defaultSpec, describeSpec, diagnose, mustCount, settle, specConflict, widthBounds, fromTemplate, parseSpecs, putSpec, removeSpec, spacingFault, specDrill, specDrillId, specProblems,
   STEP_KINDS, TEMPLATES, type VoicingSpec,
 } from './customVoicings';
 import { drillRules, ruleExamples } from './voicingRules';
@@ -17,7 +17,10 @@ suite('which notes', () => {
   it('a default spec: four notes, no root, the 3rd and 7th, any spacing that keeps the rules', () => {
     const s = defaultSpec('t');
     expect(ok([53, 57, 60, 64], 'Dm7', s).ok).toBe(true); // F A C E
-    expect(ok([48, 52, 53, 57], 'Dm7', s).ok).toBe(true); // C E F A
+    expect(ok([48, 52, 53, 57], 'Dm7', s).ok).toBe(false); // C E F A: a B form, and B forms are off
+    expect(specDrill(s).whyNot!([48, 52, 53, 57], ch('Dm7'))).toMatch(/A forms only/);
+    expect(ok([48, 52, 53, 57], 'Dm7', { ...s, forms: 'AB' }).ok).toBe(true);
+    expect(chordTable(s, ch('Dm7')).shapes.some((sh) => sh.rels[0] === 0)).toBe(false); // no C at the bottom
     expect(ok([50, 53, 57, 60], 'Dm7', s).ok).toBe(false); // D: no root
     expect(ok([53, 57, 62, 64], 'Dm7', s).wrong).toEqual([62]);
   });
@@ -38,10 +41,10 @@ suite('which notes', () => {
     expect(free.shapes.some((sh) => sh.rels.includes(8))).toBe(true);
     const alter = spec({ dominants: 'alter' });
     expect(chordTable(alter, ch('G7'), ch('Cm7')).shapes.every((sh) => sh.rels.some((r) => [1, 3, 8].includes(r)))).toBe(true);
-    const plain = ok([53, 57, 59, 64], 'G7', alter, 'Cm7'); // F A B E: 7 9 3 13
+    const plain = ok([47, 52, 53, 57], 'G7', alter, 'Cm7'); // B E F A: 3 13 7 9
     expect(plain.ok).toBe(false);
     expect(plain.unaltered).toBe(true);
-    expect(ok([53, 56, 59, 63], 'G7', alter, 'Cm7').ok).toBe(true); // F Ab B Eb
+    expect(ok([47, 51, 53, 56], 'G7', alter, 'Cm7').ok).toBe(true); // B Eb F Ab
   });
   it('a chord with too few tones takes fewer notes; one where nothing fits plays close position', () => {
     const six = spec({ notes: 6, hands: 2, maxSpan: 30, lhNotes: 0 });
@@ -98,16 +101,104 @@ suite('where the notes go', () => {
     const any = spec({ hands: 2, notes: 5, root: 'bottom', lhNotes: 0, maxSpan: 36, steps: [...STEP_KINDS] });
     expect(spacingFault(any, ch('Cmaj7'), [36, 53, 54, 71])).toMatch(/no split/); // every split leaves a hand past a 10th
   });
+  it('each hand\'s tones: the left hand on the 3rd and 7th, in either order', () => {
+    const s = fromTemplate('t', 'guide-lh');
+    expect(s).toMatchObject({ hands: 2, lhNotes: 2, lh: ['3', '7'], rh: [] });
+    const c = ch('Dm7');
+    expect(spacingFault(s, c, [53, 60, 64, 67, 71])).toBe(null); // F C | E G B
+    expect(spacingFault(s, c, [48, 53, 55, 57, 64])).toBe(null); // C F | G A E
+    expect(spacingFault(s, c, [53, 57, 60, 64, 67])).toMatch(/the 7th is the left hand's/); // F A | C E G
+    for (const nx of ['G7', 'Cmaj7']) {
+      const t = chordTable(s, ch(nx));
+      expect(t.fallback).toBe(false);
+      expect(t.shapes.every((sh) => sh.rels.slice(0, 2).every((r) => r === ch(nx).third || r === ch(nx).seventh))).toBe(true);
+    }
+    // any split: the left hand's tones under the right hand's
+    const any = spec({ hands: 2, notes: 5, root: 'none', lhNotes: 0, maxSpan: 30, lh: ['3', '7'], rh: ['9'] });
+    expect(spacingFault(any, c, [53, 60, 64, 67, 71])).toBe(null);
+    expect(spacingFault(any, c, [52, 53, 60, 67, 71])).toMatch(/the 7th \(left hand\) sits above the 9th/); // E F C | G B
+    expect(describeSpec(s)).toContain('left hand: the 3rd and 7th');
+  });
+  it('each hand\'s tones never contradict the rest', () => {
+    expect(cleanSpec({ ...defaultSpec('t', 2), lh: ['3'], rh: ['3', '9'] })).toMatchObject({ lh: ['3'], rh: ['9'] });
+    expect(cleanSpec({ ...defaultSpec('t'), lh: ['3'] }).lh).toEqual([]); // one hand: no split
+    const two = spec({ hands: 2, notes: 5, root: 'bottom', lhNotes: 2 });
+    expect(specConflict({ ...two, rh: ['R'] })).toMatch(/root is on the bottom/);
+    expect(settle({ ...two, root: 'top', lh: ['R'] }, 'root').spec.lh).toEqual([]);
+    // three left-hand musts with a 2-note left hand: the split grows
+    const grown = settle({ ...two, root: 'none', lh: ['3', '7', '9'], tones: { ...two.tones, 9: 'must' } }, 'lh');
+    expect(grown.spec.lhNotes).toBe(3);
+    expect(grown.blocked).toBe(null);
+    // the root on the bottom is the left hand's too: 3rd, 7th and root need three left-hand notes
+    const rooted = settle({ ...two, lh: ['3', '7'] }, 'lh');
+    expect(rooted.spec.lhNotes).toBe(3);
+    expect(specConflict({ ...two, lh: ['3', '7'], lhNotes: 2 })).toMatch(/left hand must play 3 tones/);
+  });
+});
+
+suite('A and B forms', () => {
+  const aOnly = spec({ notes: 4, root: 'none', bottom: ['3'], maxSpan: 11, steps: [1, 2, 3, 4, 5] });
+  const both: VoicingSpec = { ...aOnly, forms: 'AB' };
+  const c = ch('Dm7');
+  it('A: the 3rd under the 7th; B: the 7th under the 3rd', () => {
+    expect(formOf(c, [53, 57, 60, 64])).toBe('A'); // F A C E
+    expect(formOf(c, [48, 52, 53, 57])).toBe('B'); // C E F A
+    expect(formOf(c, [50, 53, 60])).toBe('A'); // the shell D F C
+    expect(formOf(c, [50, 60, 65])).toBe('B'); // D C F
+    expect(formOf(c, [53, 57, 64])).toBe(null); // no 7th
+  });
+  it('turns a voicing into its other form, either way', () => {
+    expect(turnForm(both, c, [53, 57, 60, 64])).toEqual([60, 64, 65, 69]); // F A C E -> C E F A
+    expect(turnForm(both, c, [60, 64, 65, 69], c.root.pc, true)).toEqual([53, 57, 60, 64]); // and back
+    expect(turnForm(both, c, [50, 53, 60])).toEqual([50, 60, 65]); // D F C -> D C F
+    expect(turnForm(both, c, [50, 60, 65], c.root.pc, true)).toEqual([50, 53, 60]); // and back
+    expect(otherForm(both, c, [48, 52, 53, 57])).toEqual({ notes: [41, 45, 48, 52], form: 'A' });
+    expect(leftCount(both, c, [53, 57, 60, 64])).toBe(4);
+  });
+  it('A only (the default): every voicing turned into its A form', () => {
+    const s = defaultSpec('t');
+    expect(s.forms).toBe('A');
+    expect(chordTable(s, c).shapes.every((sh) => formOf(c, sh.rels.map((r, i) => r + 12 * i + 12 * (sh.gaps?.slice(0, i).reduce((a, b) => a + b, 0) ?? 0)), 0) !== 'B')).toBe(true);
+    const bOnly = spec({ notes: 4, root: 'none', bottom: ['7'], maxSpan: 11 });
+    expect(ok([53, 57, 60, 64], 'Dm7', bOnly).ok).toBe(true); // F A C E: the A form of a voicing the rules build
+    expect(ok([48, 52, 53, 57], 'Dm7', bOnly).ok).toBe(false); // C E F A: a B form
+  });
+  it('B only: every voicing turned into its B form', () => {
+    const b = spec({ forms: 'B' });
+    expect(ok([48, 52, 53, 57], 'Dm7', b).ok).toBe(true);
+    expect(specDrill(b).whyNot!([53, 57, 60, 64], c)).toMatch(/B forms only/);
+    expect(chordTable(b, ch('G7')).shapes.every((sh) => sh.rels.indexOf(10) < sh.rels.indexOf(4))).toBe(true); // F under B
+  });
+  it('A and B: a turned voicing counts even where it breaks a rule', () => {
+    const v = [48, 52, 53, 57]; // C E F A: the 7th at the bottom, which the rules don't allow
+    expect(ok(v, 'Dm7', aOnly).ok).toBe(false);
+    expect(specDrill(aOnly).whyNot!(v, c)).toMatch(/A forms only/);
+    expect(ok(v, 'Dm7', both).ok).toBe(true);
+    expect(specDrill(both).whyNot!(v, c)).toBe(null);
+    expect(chordTable(both, ch('G7')).shapes.some((sh) => sh.name.endsWith('(B)') && sh.rels[0] === 10)).toBe(true); // F at the bottom
+    expect(ok([57, 60, 64, 65], 'Dm7', both).ok).toBe(false); // A C E F: the bottom must be the 3rd, and it's no turn
+  });
+  it('two hands: turned in the hand holding the guide tones, any split', () => {
+    const two = spec({ hands: 2, notes: 5, root: 'none', lhNotes: 0, maxSpan: 30, lh: ['3', '7'], forms: 'AB' });
+    expect(leftCount(two, c, [53, 60, 64, 67, 71])).toBe(2); // F C | E G B
+    expect(turnForm(two, c, [53, 60, 67, 71, 76])).toEqual([60, 65, 67, 71, 76]); // F C | G B E -> C F | G B E
+    expect(turnForm(two, c, [53, 60, 64, 67, 71])).toBe(null); // C F would cross the right hand's E
+    expect(leftCount({ ...two, lhNotes: 3 }, c, [53, 60, 64, 67, 71])).toBe(3);
+  });
+  it('reads a spec stored with the old switch', () => {
+    expect(cleanSpec({ id: 't', bForms: true } as Partial<VoicingSpec> & { id: string }).forms).toBe('AB');
+    expect(cleanSpec({ id: 't' }).forms).toBe('A');
+  });
 });
 
 suite('the drill', () => {
   it('accepts any voicing that keeps the rules, not only the ones it suggests', () => {
-    const s = spec({ root: 'any', maxSpan: 14, noTopHalf: false, noMinor9: false });
+    const s = spec({ root: 'any', maxSpan: 14, noTopHalf: false, noMinor9: false, forms: 'AB' });
     const d = specDrill(s);
     const c = ch('Cmaj7');
     const key = (v: number[]) => v.map((m) => (m - 48) % 12).join() + '|' + v.slice(1).map((m, i) => Math.floor((m - v[i] - 1) / 12)).join();
     const vocab = new Set(d.shapes!(c).map((sh) => sh.rels.join() + '|' + sh.gaps!.join()));
-    expect(vocab.size).toBe(40);
+    expect(vocab.size).toBeGreaterThanOrEqual(40); // 40 picked, and the other form of each
     // every 4-note voicing from C3 up an octave and a 3rd, by brute force
     const beyond: number[][] = [];
     for (let a = 48; a <= 64; a++) for (let b = a + 1; b <= 64; b++) for (let e = b + 1; e <= 64; e++) for (let f = e + 1; f <= 64; f++) {

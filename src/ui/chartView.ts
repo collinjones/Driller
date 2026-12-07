@@ -22,6 +22,8 @@ export class ChartView {
   private hovered: HTMLElement | null = null;
   /** Hands together: a chord's scale name was clicked (its segment index, and the name). */
   onScale: ((segIndex: number, el: HTMLElement) => void) | null = null;
+  /** The A/B badge on a chord's shape was clicked: the chord's chart-local beat. */
+  onForm: ((chartBeat: number, el: HTMLElement) => void) | null = null;
   /** A chord was clicked: start there (its chart-local start beat). */
   onPick: ((chartBeat: number) => void) | null = null;
   /** A bar was shift-clicked (its index): picking a section to loop. */
@@ -41,6 +43,9 @@ export class ChartView {
     el.addEventListener('click', (e) => {
       const sc = (e.target as HTMLElement).closest<HTMLElement>('button.sc');
       if (sc) { this.onScale?.(Number(sc.dataset.seg), sc); return; }
+      const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-ab]');
+      const at = ab?.closest<HTMLElement>('span[data-beat]');
+      if (ab && at) { this.onForm?.(Number(at.dataset.beat), ab); return; }
       if (e.shiftKey && this.chart && (e.target as HTMLElement).closest('.bar')) {
         // the bar under the chord label pointed at (a joined tile holds several)
         const tile = (e.target as HTMLElement).closest<HTMLElement>('.bar')!;

@@ -1,6 +1,6 @@
 // The voicing shape drawn under each chord on the chart: a small keyboard with the suggested voicing's keys lit,
 // its guide tones (3rd and 7th; 6th on 6 chords, 4th on sus) in their own colour.
-// Each keyboard shows only the voicing's keys and a little either side; keys are the same size on every chord.
+// Each keyboard shows the voicing's keys in whole black-key groups (C–E, F–B); keys are the same size on every chord.
 // Pure: builds markup.
 import { describe, spellIn, type Chord } from '../core/chords';
 import { abBadge, noteLbl, pretty } from './format';
@@ -9,14 +9,14 @@ const BLACK = new Set([1, 3, 6, 8, 10]);
 const isBlack = (m: number) => BLACK.has(((m % 12) + 12) % 12);
 
 /**
- * The keys a voicing's keyboard shows: its notes and at most 2 semitones either side, ending on white keys (a black
- * key never sits next to another, so one semitone in from a black edge is white).
+ * The keys a voicing's keyboard shows: its notes, widened to whole groups of black keys, from a C or F up to an E or
+ * B, so the keyboard ends where a real one's groups do and its place on the piano reads at a glance.
  */
 export function shapeSpan(notes: number[]): { lo: number; hi: number } {
   if (!notes.length) return { lo: 60, hi: 64 };
-  let lo = Math.min(...notes) - 2, hi = Math.max(...notes) + 2;
-  if (isBlack(lo)) lo++;
-  if (isBlack(hi)) hi--;
+  let lo = Math.min(...notes), hi = Math.max(...notes);
+  while (![0, 5].includes(((lo % 12) + 12) % 12)) lo--;
+  while (![4, 11].includes(((hi % 12) + 12) % 12)) hi++;
   return { lo, hi };
 }
 
@@ -34,11 +34,13 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 /** The keyboard's markup, and a hover title naming the notes bottom to top. Empty notes: nothing to draw. */
 /**
+ * `shared`: one span for every keyboard on the chart (`shapeSpan` of all their notes), so they line up key for key.
  * `triad`: an upper structure's triad in the voicing, bracketed over its keys with its name (A over A C♯ E on G7). `form`: a rootless voicing's A or B, badged at the top right.
+ * `pick`: the badge is a button (`data-ab`) that opens the A/B picker; `pinned`, the player picked this form here.
  */
-export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: { sym: string; degree: string; notes: number[] } | null, form?: 'A' | 'B' | null): { html: string; title: string } {
+export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: { sym: string; degree: string; notes: number[] } | null, form?: 'A' | 'B' | null, shared?: { lo: number; hi: number }, pick?: { pinned: boolean }): { html: string; title: string } {
   if (!notes.length) return { html: '', title: '' };
-  const span = shapeSpan(notes);
+  const span = shared ?? shapeSpan(notes);
   const on = new Set(notes);
   const cls = (m: number, base: 'w' | 'b') => !on.has(m) ? base : isGuideTone(m, chord) ? `${base} on g` : `${base} on`;
   const whites: number[] = [];
@@ -60,7 +62,10 @@ export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: {
     bracket = `<g class="grp"><path d="M${a} ${top - 1}V${top - 4}H${b}V${top - 1}"/><text x="${(a + b) / 2}" y="${top - 6}" text-anchor="middle">${esc(pretty(triad!.sym))}</text></g>`;
   }
   // a rootless voicing's form, A or B, as a badge at the keyboard's top right
-  const html = abBadge(form) + `<svg viewBox="0 0 ${width} ${H + top}" width="${width}" height="${H + top}" aria-hidden="true">${bracket}<g transform="translate(0 ${top})">${body}</g></svg>`;
+  const badge = form && pick
+    ? `<button type="button" class="ab ab-${form.toLowerCase()} ab-pick${pick.pinned ? ' pinned' : ''}" data-ab="${form}" title="${pick.pinned ? `${form} form: your pick for this chord` : `${form} form, as the plan chose`}. Click to see, hear or pick A or B here.">${form}</button>`
+    : abBadge(form);
+  const html = badge + `<svg viewBox="0 0 ${width} ${H + top}" width="${width}" height="${H + top}" aria-hidden="true">${bracket}<g transform="translate(0 ${top})">${body}</g></svg>`;
   const names = [...notes].sort((a, b) => a - b).map((n) => noteLbl(spellIn(n, chord))).join(' ');
   const tri = triad ? ` · ${pretty(triad.sym)} triad (${triad.degree}) on top: ${triad.notes.map((n) => noteLbl(spellIn(n, chord))).join(' ')}` : '';
   const ab = form ? ` · ${form} voicing (${form === 'A' ? '3rd' : '7th'} at the bottom)` : '';

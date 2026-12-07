@@ -17,7 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'toolshed-smoke-'));
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'rootok', 'voicings', 'shapes', 'upper', 'monitor', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -84,6 +84,7 @@ try {
     if ($('tension').checked) { $('tension').checked = false; $('tension').dispatchEvent(new Event('change')); }
     set('approach', 'off'); set('tensionAlt', 'alt'); set('tensionAt', 'half'); set('tensionWhich', 'resolving');
     window.__toolshed.app.midiOut.port = null;
+    window.__toolshed.app.settings.formPicks = {}; // no A/B picks on any progression
     if (!$('midiOutMine').checked) $('midiOutMine').click();
     if (!$('midiOutAuto').checked) $('midiOutAuto').click();
     if ($('shapesBtn').getAttribute('aria-pressed') === 'false') $('shapesBtn').click();
@@ -1167,6 +1168,54 @@ try {
       return out;
     })()`);
     check(rs.fresh === true && rs.changed === false && rs.after === '4 none 12 11 Kept true Reset: every rule back to the default.', `Reset puts the rules back, keeps the name: ${JSON.stringify(rs)}`);
+    const eh = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), V = window.__toolshed.app.voicer;
+      $('tabComping').click(); $('vbNew').click();
+      $('vbForm').querySelector('[data-k=hands][data-v="1"]').click();
+      const out = { oneHand: !!$('vbForm').querySelector('[data-k=lh]') };
+      $('vbForm').querySelector('[data-k=hands][data-v="2"]').click();
+      $('vbForm').querySelector('[data-k=root][data-v=none]').click();
+      $('vbForm').querySelector('[data-k=lhNotes][data-v="2"]').click();
+      $('vbForm').querySelector('[data-k=lh][data-v="3"]').click();
+      $('vbForm').querySelector('[data-k=lh][data-v="7"]').click();
+      V.showPreview();
+      const s = V.current();
+      out.spec = s.lh.join() + ' ' + s.lhNotes;
+      out.pressed = [...$('vbForm').querySelectorAll('[data-k=lh][aria-pressed=true]')].map((b) => b.dataset.v).join();
+      out.status = $('vbStatus').className;
+      out.hands = $('vbPics').querySelectorAll('rect.on.lh').length > 0 && $('vbPics').querySelector('.vb-legend')?.textContent;
+      $('vbForm').querySelector('[data-k=rh][data-v="7"]').click();
+      out.moved = V.current().lh.join() + '|' + V.current().rh.join();
+      $('vbCancel').click();
+      return out;
+    })()`);
+    check(!eh.oneHand && eh.spec === '3,7 2' && eh.pressed === '3,7' && eh.status.includes('good') && eh.moved === '3|7' && eh.hands === 'left handright hand',
+      `Each hand: the left hand on the 3rd and 7th, a tone moved between hands: ${JSON.stringify(eh)}`);
+    const bf = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), V = window.__toolshed.app.voicer;
+      $('tabComping').click(); $('vbNew').click();
+      $('vbForm').querySelector('[data-k=hands][data-v="1"]').click();
+      $('vbForm').querySelector('[data-k=root][data-v=none]').click();
+      $('vbForm').querySelector('[data-k=forms][data-v=A]').click();
+      V.showPreview();
+      const tags = () => [...$('vbPics').querySelectorAll('figcaption span.main, figcaption > span:not(.alt)')].map((x) => x.textContent).join(' / ');
+      const out = { a: tags(), aAlt: $('vbPics').querySelectorAll('.has-alt').length };
+      $('vbForm').querySelector('[data-k=forms][data-v=B]').click(); V.showPreview();
+      out.b = tags();
+      $('vbForm').querySelector('[data-k=forms][data-v=AB]').click(); V.showPreview();
+      out.abAlt = $('vbPics').querySelectorAll('.has-alt').length;
+      out.lh = $('vbPics').querySelectorAll('rect.on.lh').length > 0 && $('vbPics').querySelector('.vb-legend')?.textContent;
+      const name = $('vbPics').querySelector('.vb-alt-name');
+      const played = []; const host = V.host; const play = host.play; host.play = (n) => played.push(n.join(' '));
+      name?.click(); $('vbPics').querySelector('.vb-kb.main')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      host.play = play;
+      out.played = played.length === 2 && played[0] !== played[1];
+      out.forms = V.current().forms;
+      $('vbCancel').click();
+      return out;
+    })()`);
+    check(bf.aAlt === 0 && !/7·[^/]*3/.test(bf.a.split(' / ')[0]) && bf.abAlt > 0 && bf.lh === 'left hand' && bf.played && bf.forms === 'AB',
+      `Forms: A only, B only, A & B; the chord name plays the other form; left hand marked: ${JSON.stringify(bf)}`);
     if (SHOTS) { // the builder, one hand and two
       for (const [tpl, name, hover] of [['shell', 'voicer-one-hand', '[data-k=notes][data-v="2"]'], ['spread', 'voicer-two-hands', '[data-k="tone:11"][data-v=must]']]) {
         await evaluate(`(() => {
@@ -1219,6 +1268,52 @@ try {
     check(/voicing: \S+\d/.test(r.title ?? ''), 'shapes: hover names the notes: ' + r.title);
     check(r.off === 0 && r.on === 4, 'shapes: the switch hides and shows them: ' + r.off + ' / ' + r.on);
     check(r.together > 0, 'shapes: on Together, for the left hand: ' + r.together);
+  });
+
+  // A/B picks: the badge on a chord's shape opens the picker; a pick is heard, drawn, saved with the progression and planned
+  await section('forms', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__toolshed, app = T.app;
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      $('tabComping').click(); $('handLeft').click(); set('compRange', 'full');
+      set('exercise', 'lh-rootless-4');
+      const badges = () => [...$('chart').querySelectorAll('.shape [data-ab]')];
+      const out = { badges: badges().map((b) => b.dataset.ab + (b.classList.contains('pinned') ? '*' : '')).join() };
+      const played = []; const play = app.playNotes; app.playNotes = (n) => played.push(n.join(' '));
+      const b = badges()[1], was = b.dataset.ab, other = was === 'A' ? 'B' : 'A';
+      b.click();
+      const pop = $('scalePick');
+      out.open = !pop.hidden && pop.querySelector('h3')?.textContent;
+      out.rows = [...pop.querySelectorAll('.fp-row')].map((r) => r.dataset.row + (r.classList.contains('on') ? '*' : '') + (r.classList.contains('none') ? '-' : '')).join();
+      pop.querySelector('[data-play="' + other + '"]').click();
+      out.heard = played.length === 1 && !pop.hidden;
+      pop.querySelector('[data-form="' + other + '"]').click();
+      out.closed = pop.hidden;
+      out.after = badges().map((b) => b.dataset.ab + (b.classList.contains('pinned') ? '*' : '')).join();
+      out.saved = JSON.stringify(app.settings.formPicks['251-long'] ?? null);
+      out.stored = (localStorage.getItem('toolshed-settings') ?? '').includes('"formPicks":{"251-long"');
+      out.chordForm = app.chart.segments.filter((g) => g.chord.form).map((g) => g.sym + ':' + g.chord.form).join();
+      // back to Auto
+      badges()[1].click();
+      $('scalePick').querySelector('[data-form="auto"]').click();
+      out.auto = badges()[1].classList.contains('pinned') + ' ' + JSON.stringify(app.settings.formPicks['251-long'] ?? null);
+      app.playNotes = play;
+      out.want = other;
+      return out;
+    })()`);
+    check(r.badges.length > 0 && !r.badges.includes('*'), 'forms: every rootless shape has an A/B badge, none picked yet: ' + r.badges);
+    check(/voicing form/.test(r.open) && /^auto\*,A,B$/.test(r.rows), 'forms: the badge opens the picker, Auto on: ' + r.open + ' ' + r.rows);
+    check(r.heard, 'forms: ▶ plays the other form, and the picker stays open');
+    const second = r.after.split(',')[1];
+    check(r.closed && second === r.want + '*', 'forms: picking it redraws that chord in the picked form, ringed: ' + r.after);
+    check(r.saved.includes('"form":"' + r.want + '"') && r.stored, 'forms: the pick is saved with the progression: ' + r.saved);
+    check(r.chordForm.includes(':' + r.want), 'forms: the chart the session plays carries the pick: ' + r.chordForm);
+    check(r.auto === 'false null', 'forms: Auto clears it: ' + r.auto);
+    if (SHOTS) {
+      await evaluate(`(() => { const b = document.querySelectorAll('#chart .shape [data-ab]')[1]; b.scrollIntoView({ block: 'center' }); b.click(); })()`);
+      await shot('forms-picker');
+      await evaluate(`document.getElementById('scalePick').hidden = true`);
+    }
   });
 
   // Upper structures: the triad on top is bracketed and named, on the chart, in the hover card and in Feedback

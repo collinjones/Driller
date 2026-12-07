@@ -181,6 +181,8 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
       main = `✗ Missing the ${andList(ds.map((d) => fn(d.label)))} (${ds.map((d) => noteLbl(d.name)).join(', ')})`;
     } else if (ck.count !== ck.size) {
       main = `✗ Play ${ck.size} notes (you played ${ck.count})`;
+    } else if (ck.wrongForm) {
+      main = `✗ Right notes, but you picked the ${c.form} form here (${c.form === 'A' ? 'the 3rd under the 7th' : 'the 7th under the 3rd'})`;
     } else if (why) {
       main = `✗ Right notes, but ${why}`; // the player's own rules: say which one
     } else if (ck.badShape) {
@@ -188,7 +190,7 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
     } else {
       main = `✗ Use ${ck.size} different notes`;
     }
-    return { tone: 'bad', main: main + ab + again, sub: voicingRecipe(c, drill, range, r.next), log: log + (ck.unaltered ? ' · not altered' : ' · wrong notes') };
+    return { tone: 'bad', main: main + ab + again, sub: voicingRecipe(c, drill, range, r.next), log: log + (ck.unaltered ? ' · not altered' : ck.wrongForm ? ` · not the ${c.form} form` : ' · wrong notes') };
   }
 
   if (r.verdict === 'range') {

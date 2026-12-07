@@ -1083,6 +1083,8 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .vb-sizes button[aria-pressed=true] { border-style: solid; border-color: var(--accent); color: var(--accent); }
 .vb-slider[data-tip] span:first-child { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 .vb-any { font-size: 12px; color: var(--dim); }
+.vb-hand-tones { display: flex; align-items: center; gap: 6px; flex-basis: 100%; }
+.vb-hand-l { width: 14px; font-size: 12px; font-weight: 700; color: var(--dim); text-align: center; }
 /* a choice that would leave rules that can't all hold: shown, greyed, its card says why */
 #voicer button.blocked { opacity: .32; cursor: not-allowed; }
 #voicer button.blocked:hover { border-color: var(--line); }
@@ -1098,3 +1100,31 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .ab-b { background: rgba(196,140,236,.2); color: #d9b3f5; box-shadow: inset 0 0 0 1px rgba(196,140,236,.45); }
 .bar .chords .shape { position: relative; }
 .bar .chords .shape .ab { position: absolute; top: -2px; right: -16px; font-size: 9px; padding: 0 3px; }
+/* the builder's preview: the left hand's keys warm, the right hand's blue; with A & B, a chord name hovered shows its other form */
+.minikbd.you .w.on.lh { fill: #ecd39b; } .minikbd.you .b.on.lh { fill: #a07c34; }
+.vb-legend { flex-basis: 100%; display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dim); }
+.vb-legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 6px; }
+.vb-legend .sw:first-child { margin-left: 0; }
+.vb-legend .sw.lh { background: #ecd39b; } .vb-legend .sw.rh { background: #bccbe9; }
+.vb-pic .vb-kb.alt, .vb-pic figcaption span.alt { display: none; }
+.vb-pic.has-alt .vb-alt-name { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.vb-pic.has-alt:has(.vb-alt-name:hover) .vb-kb.main, .vb-pic.has-alt:has(.vb-alt-name:hover) figcaption span.main { display: none; }
+.vb-pic.has-alt:has(.vb-alt-name:hover) .vb-kb.alt { display: block; }
+.vb-pic.has-alt:has(.vb-alt-name:hover) figcaption span.alt { display: inline; color: var(--accent); }
+/* the A/B badge on a chord's shape opens the form picker; a ring marks the player's pick */
+.bar .chords .shape .ab-pick { border: 0; cursor: pointer; font-family: inherit; }
+.bar .chords .shape .ab-pick:hover { filter: brightness(1.35); }
+.ab-pick.pinned { outline: 1.5px solid currentColor; outline-offset: 1px; }
+.fp-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; padding: 2px; border-radius: 6px; border: 1px solid transparent; }
+.fp-row.on { border-color: var(--accent); }
+.fp-row.none { opacity: .45; }
+.scale-pick .fp-row button.fp-pick { padding: 4px 6px; }
+.scale-pick .fp-row button.fp-pick:disabled { cursor: not-allowed; }
+.scale-pick .fp-play { width: auto; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel2); color: var(--text); font-size: 11px; }
+.fp-kbd { position: relative; }
+.fp-kbd svg { display: block; }
+.fp-kbd .ab { display: none; }
+.fp-kbd rect { stroke: #10131a; stroke-width: .8; }
+.fp-kbd .w { fill: #59606b; } .fp-kbd .b { fill: #15181e; }
+.fp-kbd .w.on { fill: #d9c8ff; } .fp-kbd .b.on { fill: var(--accent); }
+.fp-kbd .w.on.g { fill: #ffd98a; } .fp-kbd .b.on.g { fill: #e0a630; }

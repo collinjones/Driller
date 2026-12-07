@@ -144,11 +144,11 @@ export function keyboardSpan(voicings: number[][]): { lo: number; hi: number } {
  * A small keyboard: `on` keys filled (in `cls` colours), a dot on each key of `from` (where the hand came from).
  * `labels` prints a short label under a key (a chord function); `bad` keys are filled red (wrong notes).
  */
-export function miniKeyboard(on: number[], from: number[], span: { lo: number; hi: number }, cls: 'you' | 'best', opts: { labels?: Record<number, string>; bad?: number[]; range?: { lo: number; hi: number }; group?: { notes: number[]; text: string } } = {}): string {
-  const { labels = {}, bad = [], range, group } = opts;
+export function miniKeyboard(on: number[], from: number[], span: { lo: number; hi: number }, cls: 'you' | 'best', opts: { labels?: Record<number, string>; bad?: number[]; range?: { lo: number; hi: number }; group?: { notes: number[]; text: string }; left?: number[] } = {}): string {
+  const { labels = {}, bad = [], range, group, left = [] } = opts;
   const xs = new Map<number, number>(); // each key's centre, for the bracket
   const outside = (m: number) => !!range && (m < range.lo || m > range.hi);
-  const fill = (m: number) => (bad.includes(m) ? ' bad' : on.includes(m) ? ' on' : '') + (outside(m) ? ' out' : '');
+  const fill = (m: number) => (bad.includes(m) ? ' bad' : on.includes(m) ? ' on' + (left.includes(m) ? ' lh' : '') : '') + (outside(m) ? ' out' : '');
   const whites: number[] = [];
   for (let m = span.lo; m <= span.hi; m++) if (!BLACK.has(m % 12)) whites.push(m);
   const w = whites.length * WW + 1;

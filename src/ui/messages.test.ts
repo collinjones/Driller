@@ -4,6 +4,7 @@ import { createGrader } from '../core/grader';
 import { ConstantTempoMap } from '../core/tempoMap';
 import { createVoicingGrader } from '../core/voicingGrader';
 import { getVoicingDrill, LH_RANGE } from '../core/voicings';
+import { applyFormPicks } from '../core/formPicks';
 import { abBadge } from './format';
 import { messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs } from './messages';
 
@@ -118,5 +119,18 @@ describe('voicing messages', () => {
     const pairs = getVoicingDrill('lh-guide-pairs');
     const g = createVoicingGrader({ chart, drillId: 'lh-guide-pairs', tempoMap: vmap, range: LH_RANGE });
     expect(voicingMessage(strike(g, [53, 60], 0), chart, pairs, LH_RANGE).main).not.toContain('class="ab');
+  });
+});
+
+describe('a picked A/B form', () => {
+  it('a voicing in the other form is wrong, and says which form was picked', () => {
+    const whole = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
+    const chart = applyFormPicks(parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |'), { 0: { sym: 'Dm7', form: 'A' } }, whole, whole);
+    const g = createVoicingGrader({ chart, drillId: 'lh-rootless-4', tempoMap: new ConstantTempoMap(0, 60), range: LH_RANGE });
+    [48, 52, 53, 57].forEach((n) => g.noteOn(n, 0)); // C E F A: the B form of Dm7
+    const e = g.tick(0.2)[0];
+    const m = voicingMessage(e, chart, getVoicingDrill('lh-rootless-4'), LH_RANGE);
+    expect(m.main).toContain('you picked the A form here');
+    expect(m.log).toContain('not the A form');
   });
 });

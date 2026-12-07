@@ -28,6 +28,11 @@ export interface Chord {
   guide: ChordMember[];
   guidePcs: number[];
   tonePcs: number[];
+  /**
+   * The voicing form the player picked for this chord in this progression (`core/formPicks`): A, the 3rd under the
+   * 7th; B, the 7th under the 3rd. Suggestions keep to it and grading asks for it, where the drill has that form.
+   */
+  form?: 'A' | 'B';
 }
 
 export function parseChord(sym: string): Chord {

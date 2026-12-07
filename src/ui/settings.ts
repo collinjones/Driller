@@ -4,6 +4,7 @@ import { isScaleMode, type ScaleMode } from '../core/chordId';
 import { DEFAULT_RHYTHM, isRhythm } from '../core/compRhythms';
 import { customId, parseRhythms, type CustomRhythm } from '../core/customRhythms';
 import { parseSpecs, type VoicingSpec } from '../core/customVoicings';
+import { parseFormPicks, type FormPicks } from '../core/formPicks';
 import { ALL_DEVICES, evenMix, mixOf, type Mix } from '../core/licks';
 import { getSoloStyle, isStyle, type StyleId } from '../core/soloStyles';
 import { isAltColour, isApproach, isSplitAt, isTensionWhich, type AltColour, type Approach, type SplitAt, type TensionWhich } from '../core/reharm';
@@ -40,6 +41,8 @@ export interface Settings {
   soloEach: 'same' | 'new'; // every chorus the same solo (to learn it), or a new one
   /** Hands together: the player's own scale for a chart position, by progression ('251-long', 'saved:…', 'custom'). */
   scalePicks: Record<string, ScalePicks>; // (shared by every run and the invented solo)
+  /** Comping and Together's left hand: the player's A/B form for a chart position, by progression (core/formPicks). */
+  formPicks: Record<string, FormPicks>;
   preset: string; // built-in preset id, 'saved:<id>' (the player's own) or 'custom'
   key: string; // 'all' | 'default' | key name
   customChart: string;
@@ -92,7 +95,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
+  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
   tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, rootOk: false, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
@@ -127,6 +130,7 @@ export function loadSettings(): Settings {
     if (!RUN_SPLITS.includes(+s.runSplit)) s.runSplit = DEFAULTS.runSplit;
     if (!RUN_TOPS.includes(+s.runTop)) s.runTop = DEFAULTS.runTop;
     s.scalePicks = parsePicks(s.scalePicks);
+    s.formPicks = parseFormPicks(s.formPicks);
     // the mix, each strength 0-1 (from before strengths: the devices that were on, at half strength)
     const old = (raw as { soloDevices?: unknown }).soloDevices;
     const given = raw.soloMix && typeof raw.soloMix === 'object' ? raw.soloMix as Partial<Record<string, unknown>> : null;

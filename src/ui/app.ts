@@ -13,6 +13,7 @@ import { chartScales, pickScale, scaleNames, scalesFor, shortName, type ScaleCho
 import { describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod } from '../core/notes';
 import { suggestedVoicings } from '../core/autoComp';
+import { applyFormPicks, pickForm, writtenIndexes } from '../core/formPicks';
 import { chartChanges, nextChordOf, type VoicingEvent, type VoicingSummary } from '../core/voicingGrader';
 import { chordStops, stepFrom, stepLine, type ChordStop } from '../core/stepper';
 import { defaultSpec, putSpec, removeSpec, specDrill, specDrillId, specIdOf, type VoicingSpec } from '../core/customVoicings';
@@ -48,7 +49,7 @@ import { fillIcons, icon } from './icons';
 import { initTips } from './tips';
 import { artComping, artFeel, artHands, artLines, artRuns, artTogether, artRange, artRhythm, artRootOk, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
 import { SECTIONS, sectionSummaries } from './sections';
-import { shapeKeys } from './shapes';
+import { shapeKeys, shapeSpan } from './shapes';
 import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
@@ -946,7 +947,8 @@ export class App {
       const lp = this.activeLoop();
       const c = lp ? sliceChart(full, lp[0], lp[1]) : full;
       this.written = c;
-      return this.withPractice(c);
+      // the player's A/B picks, kept by position in the whole chart, on the chords as played
+      return applyFormPicks(this.withPractice(c), this.settings.formPicks[this.settings.preset], c, full, this.loopOffset().seg);
     } catch (e) {
       $('chartErr').textContent = (e as Error).message;
       this.showChartEditor(true);
@@ -1345,6 +1347,82 @@ export class App {
 
   private closeScalePick(): void { $('scalePick').hidden = true; }
 
+  /**
+   * The A/B picker under a chord's shape: the chord's voicing as the plan would have it, in its A form and its B form,
+   * each on a small keyboard; ▶ hears one, a click picks it for this chord in this progression (Auto: the plan
+   * decides). The pick goes to the whole chord, every bar of it, and is saved with the progression.
+   */
+  private openFormPick(beat: number, anchor: HTMLElement): void {
+    const chart = this.chart, written = this.written, full = this.full;
+    const s = this.settings;
+    const id = s.mode === 'comping' ? s.exercise : s.mode === 'together' ? s.togetherLh : '';
+    if (!chart || !written || !full || this.session || !isVoicingDrill(id)) return;
+    const drill = getVoicingDrill(this.vid(id));
+    const range = this.compRange();
+    const seg = chart.segAt(beat);
+    const idx = writtenIndexes(chart, written, this.loopOffset().seg);
+    const at = idx[seg.index];
+    if (at === null) return;
+    // the written chord, every bar of it
+    const sym = full.segments[at].sym;
+    const run: number[] = [];
+    for (let k = at; k < full.segments.length && full.segments[k].sym === sym; k++) run.push(k);
+    const segsOf = chart.segments.filter((g) => idx[g.index] !== null && run.includes(idx[g.index]!));
+    const change = chartChanges(chart).findIndex((ch) => ch.start === seg.startBeat);
+    if (change < 0) return;
+    // the plan with this chord in each form (and as the plan likes it)
+    const saved = segsOf.map((g) => g.chord);
+    const plan = (form: 'A' | 'B' | null): number[] => {
+      segsOf.forEach((g, k) => { g.chord = form ? { ...saved[k], form } : (({ form: _f, ...rest }) => rest)(saved[k]); });
+      const v = suggestedVoicings(chart, drill, range, s.suggest)[change] ?? [];
+      segsOf.forEach((g, k) => { g.chord = saved[k]; });
+      return v;
+    };
+    const opts = (['auto', 'A', 'B'] as const).map((f) => {
+      const notes = plan(f === 'auto' ? null : f);
+      const form = voicingForm(notes, seg.chord, drill);
+      return { f, notes, form, ok: f === 'auto' || form === f };
+    });
+    const current = seg.chord.form ?? 'auto';
+    const span = shapeSpan(opts.flatMap((o) => o.notes)); // the three on the same keys, to compare
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const label = { auto: 'Auto', A: 'A form', B: 'B form' };
+    const words = { auto: 'the plan picks the smoother', A: 'the 3rd under the 7th', B: 'the 7th under the 3rd' };
+    const pop = $('scalePick');
+    pop.setAttribute('aria-label', 'Voicing form');
+    pop.innerHTML = `<h3>${esc(pretty(seg.sym))} · voicing form</h3>` + opts.map((o) => {
+      const kbd = o.notes.length ? shapeKeys(o.notes, seg.chord, false, null, o.form, span).html : '';
+      const nm = `${label[o.f]}${o.f === 'auto' && o.form ? ` <small>${o.form} here</small>` : ''}`;
+      return `<div class="fp-row${o.f === current ? ' on' : ''}${o.ok ? '' : ' none'}" data-row="${o.f}">`
+        + `<button type="button" class="fp-pick" data-form="${o.f}"${o.ok ? '' : ' disabled'}><span class="nm">${nm}</span>`
+        + `<span class="nt">${o.ok ? words[o.f] : `no ${o.f} form here`}</span></button>`
+        + (o.ok && o.notes.length ? `<div class="fp-kbd shape">${kbd}</div><button type="button" class="fp-play" data-play="${o.f}" title="Hear it">▶</button>` : '')
+        + '</div>';
+    }).join('');
+    pop.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const top = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6);
+    Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
+    pop.onclick = (e) => {
+      const t = e.target as HTMLElement;
+      const play = t.closest<HTMLElement>('[data-play]');
+      if (play) { const o = opts.find((x) => x.f === play.dataset.play); if (o) this.playNotes(o.notes); return; }
+      const b = t.closest<HTMLButtonElement>('button[data-form]');
+      const o = b && opts.find((x) => x.f === b.dataset.form);
+      if (!o || !o.ok) return;
+      let picks = s.formPicks[s.preset] ?? {};
+      for (const k of run) picks = pickForm(picks, k, full.segments[k].sym, o.f === 'auto' ? null : o.f);
+      if (Object.keys(picks).length) s.formPicks[s.preset] = picks;
+      else delete s.formPicks[s.preset];
+      saveSettings(s);
+      this.closeScalePick();
+      this.refreshChart();
+      this.playNotes(o.notes);
+    };
+  }
+
   private setControlsLocked(on: boolean): void {
     for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'loopFrom', 'loopTo', 'loopOff', 'buildChords']) {
       ($(id) as HTMLInputElement).disabled = on;
@@ -1381,8 +1459,9 @@ export class App {
     fill('runSplit', notes(RUN_SPLITS));
     fill('runTop', notes(RUN_TOPS));
     this.chartView.onScale = (i, el) => this.openScalePick(i, el);
+    this.chartView.onForm = (beat, el) => this.openFormPick(beat, el);
     document.addEventListener('pointerdown', (e) => {
-      if (!(e.target as HTMLElement).closest?.('#scalePick, button.sc')) this.closeScalePick();
+      if (!(e.target as HTMLElement).closest?.('#scalePick, button.sc, [data-ab]')) this.closeScalePick();
     });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeScalePick(); });
     this.fillRhythms();
@@ -2348,7 +2427,7 @@ export class App {
 
   /**
    * Under each chord on the chart, its suggested voicing on a small keyboard (as the hints would lead into it, from a
-   * fresh start; each keyboard shows its voicing and a little either side): Comping's drill, or Together's left hand. Off with the Shapes switch, or on Lines.
+   * fresh start; every keyboard spans all the chart's voicings, so they line up key for key): Comping's drill, or Together's left hand. Off with the Shapes switch, or on Lines.
    */
   private showShapes(): void {
     const s = this.settings;
@@ -2367,13 +2446,16 @@ export class App {
     const all = this.shapeCache.voicings;
     const changes = chartChanges(chart);
     const at = new Map(changes.map((ch, i) => [ch.start, { ch, i }]));
+    const span = shapeSpan(all.flat()); // one keyboard for the whole chart: same length, keys lined up
     this.chartView.setShapes((beat) => {
       const c = at.get(beat);
       if (!c) return null;
       const held = c.i > 0 && all[c.i].join() === all[c.i - 1].join();
       const notes = all[c.i] ?? [];
       const next = nextChordOf(changes, c.i);
-      return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next));
+      // the A/B badge picks the form here (not while playing)
+      const pick = this.session ? undefined : { pinned: !!c.ch.seg.chord.form };
+      return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next), span, pick);
     });
   }
 

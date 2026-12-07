@@ -23,6 +23,10 @@ export type RootPlace = 'none' | 'any' | 'in' | 'bottom' | 'top';
 /** Plain dominants (nothing written): natural colours only, the player's pick, or altered when they resolve. */
 export type DomRule = 'natural' | 'free' | 'alter';
 
+/** A forms only, B forms only, or both. */
+export type Forms = 'A' | 'B' | 'AB';
+export const FORMS: Forms[] = ['A', 'B', 'AB'];
+
 /** Neighbour intervals, 1 (a half step) to 11 (a major 7th); 12 stands for anything wider than an octave. */
 export const STEP_KINDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 export const stepKind = (semis: number): number => Math.min(semis, 12);
@@ -54,6 +58,19 @@ export interface VoicingSpec {
   lhNotes: number;
   /** Two hands, a set split: the widest step from the left hand's top note to the right hand's bottom one. */
   handGap: number;
+  /**
+   * Two hands: the tones each hand plays, when played (empty: either hand). The left hand's always sit below the
+   * right hand's: "the left hand plays the 3rd and 7th", in either order. A role is in one list at most.
+   */
+  lh: Role[];
+  rh: Role[];
+  /**
+   * Which forms are played (`formOf`): A, the 3rd at the bottom (two hands: of the left hand); B, the 7th. The rules
+   * build the voicings; the mode then turns each into the form it asks for (`bForm`), even where the turned voicing
+   * breaks a spacing rule. 'AB' takes both, and grading takes whichever moves least within the leeway. A voicing with
+   * neither guide tone at the bottom is neither form and the mode leaves it be. Two hands need a set split.
+   */
+  forms: Forms;
   /** No half step between the top two notes (the top note is heard as the melody). */
   noTopHalf: boolean;
   /** No minor 9th between any two notes. */
@@ -75,7 +92,7 @@ export function defaultSpec(id: string, hands: 1 | 2 = 1): VoicingSpec {
     bottom: [], top: [],
     minSpan: 0, maxSpan: hands === 2 ? 28 : 12,
     steps: ALL_STEPS.filter((s) => hands === 2 || s < 12),
-    lhNotes: hands === 2 ? 2 : 0, handGap: 7,
+    lhNotes: hands === 2 ? 2 : 0, handGap: 7, lh: [], rh: [], forms: 'A',
     noTopHalf: true, noMinor9: true,
     dominants: 'natural', leeway: 2,
   };
@@ -89,12 +106,14 @@ export const TEMPLATES: { id: string; name: string; spec: Partial<VoicingSpec> }
   { id: 'quartal', name: 'Open, 4ths', spec: { hands: 1, notes: 3, root: 'none', tones: { 3: 'may', 5: 'may', 7: 'may', 9: 'may', 11: 'may', 13: 'may' }, steps: [5, 6], maxSpan: 12, noMinor9: true } },
   { id: 'cluster', name: 'Clusters (2nds)', spec: { hands: 1, notes: 4, root: 'none', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'may', 11: 'may', 13: 'may' }, steps: [1, 2, 3, 4], maxSpan: 9, noTopHalf: false } },
   { id: 'spread', name: 'Two-hand spread, 5', spec: { hands: 2, notes: 5, root: 'bottom', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'must', 11: 'may', 13: 'may' }, lhNotes: 2, handGap: 7, minSpan: 14, maxSpan: 28 } },
+  { id: 'guide-lh', name: 'Guide tones left, colours right', spec: { hands: 2, notes: 5, root: 'none', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'must', 11: 'may', 13: 'may' }, lhNotes: 2, lh: ['3', '7'], handGap: 9, maxSpan: 26 } },
   { id: 'big', name: 'Two hands, 6, rootless', spec: { hands: 2, notes: 6, root: 'none', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'must', 11: 'may', 13: 'must' }, lhNotes: 3, handGap: 7, maxSpan: 26, steps: [2, 3, 4, 5, 6, 7] } },
 ];
 
+/** A template's sound: both forms, unless it says otherwise (a blank voicing is A forms only). */
 export function fromTemplate(id: string, templateId: string): VoicingSpec {
   const t = TEMPLATES.find((x) => x.id === templateId);
-  const base = defaultSpec(id, t?.spec.hands ?? 1);
+  const base: VoicingSpec = { ...defaultSpec(id, t?.spec.hands ?? 1), forms: 'AB' };
   return cleanSpec({ ...base, ...t?.spec, name: t ? `My ${t.name.toLowerCase()}` : base.name, id });
 }
 
@@ -116,6 +135,8 @@ export function cleanSpec(raw: Partial<VoicingSpec> & { id: string }): VoicingSp
   const roles = (x: unknown) => (Array.isArray(x) ? ROLES.filter((r) => x.includes(r)) : []);
   const limit = SPAN_LIMIT[hands];
   const maxSpan = clampInt(raw.maxSpan, 1, limit, Math.min(d.maxSpan, limit));
+  const lh = hands === 2 ? roles(raw.lh) : [];
+  const rh = hands === 2 ? roles(raw.rh).filter((r) => !lh.includes(r)) : [];
   const steps = Array.isArray(raw.steps) ? ALL_STEPS.filter((s) => (raw.steps as unknown[]).includes(s)) : d.steps;
   return {
     id: raw.id,
@@ -128,6 +149,9 @@ export function cleanSpec(raw: Partial<VoicingSpec> & { id: string }): VoicingSp
     steps: steps.length ? steps : d.steps,
     lhNotes: hands === 2 ? clampInt(raw.lhNotes, 0, notes - 1, Math.min(d.lhNotes, notes - 1)) : 0,
     handGap: clampInt(raw.handGap, 1, 24, d.handGap),
+    lh, rh,
+    // a spec stored with the old on/off switch: on was A and B
+    forms: oneOf(raw.forms, FORMS, (raw as { bForms?: unknown }).bForms === true ? 'AB' : d.forms),
     noTopHalf: typeof raw.noTopHalf === 'boolean' ? raw.noTopHalf : d.noTopHalf,
     noMinor9: typeof raw.noMinor9 === 'boolean' ? raw.noMinor9 : d.noMinor9,
     dominants: oneOf(raw.dominants, ['natural', 'free', 'alter'] as const, d.dominants),
@@ -249,13 +273,116 @@ export function spacingFault(spec: VoicingSpec, c: Chord, v: number[]): string |
   if (spec.noMinor9) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (v[j] - v[i] === 13) return 'no minor 9ths';
   if (spec.hands === 2) {
     const fits = (l: number) => v[l - 1] - v[0] <= HAND_REACH && v[n - 1] - v[l] <= HAND_REACH;
+    const roles = v.map(role);
     if (spec.lhNotes > 0) {
       const l = Math.min(spec.lhNotes, n - 1);
       if (!fits(l)) return `a hand spans more than a 10th (left hand: the bottom ${l})`;
       if (v[l] - v[l - 1] > spec.handGap) return `the hands are more than ${spec.handGap} semitones apart`;
-    } else if (![...Array(n - 1).keys()].some((i) => fits(i + 1))) return 'no split leaves each hand within a 10th';
+      const wrong = handFault(spec, roles, l);
+      if (wrong) return wrong;
+    } else {
+      const splits = [...Array(n - 1).keys()].map((i) => i + 1).filter(fits);
+      if (!splits.length) return 'no split leaves each hand within a 10th';
+      if (!splits.some((l) => !handFault(spec, roles, l))) return handFault(spec, roles, splits[0]);
+    }
   }
   return null;
+}
+
+const roleWord = (r: Role) => (r === 'R' ? 'root' : ROLE_NAMES[r]);
+
+/** Why the bottom `l` notes (the left hand's) and the rest (the right hand's) break the spec's hand for each tone. */
+function handFault(spec: VoicingSpec, roles: Role[], l: number): string | null {
+  const lhAt = roles.findIndex((r, i) => i >= l && spec.lh.includes(r));
+  const rhAt = roles.findIndex((r, i) => i < l && spec.rh.includes(r));
+  if (lhAt < 0 && rhAt < 0) return null;
+  if (spec.lhNotes > 0) {
+    return lhAt >= 0 ? `the ${roleWord(roles[lhAt])} is the left hand's, but it's above the bottom ${l}`
+      : `the ${roleWord(roles[rhAt])} is the right hand's, but it's in the bottom ${l}`;
+  }
+  // any split: the left hand's tones sit below the right hand's
+  const hiL = Math.max(...roles.map((r, i) => (spec.lh.includes(r) ? i : -1)));
+  const loR = roles.findIndex((r) => spec.rh.includes(r));
+  if (hiL >= 0 && loR >= 0 && hiL > loR) return `the ${roleWord(roles[hiL])} (left hand) sits above the ${roleWord(roles[loR])} (right hand)`;
+  return 'no split gives each hand its own tones within a 10th';
+}
+
+/**
+ * How many tones a hand plays in every voicing: its own Must tones, and the root when it's on that hand's end
+ * (the bottom note is the left hand's, the top note the right hand's).
+ */
+export function handMusts(s: VoicingSpec, k: 'lh' | 'rh'): number {
+  const own = s[k].filter((r) => needOf(s, r) === 'must').length;
+  const end = k === 'lh' ? s.root === 'bottom' : s.root === 'top';
+  return own + (end && !s[k].includes('R') ? 1 : 0);
+}
+
+/**
+ * Which form a voicing is: A when its 3rd sits below its 7th (rootless 3·5·7·9, the shell R·3·7), B when the 7th sits
+ * below the 3rd (7·9·3·5, R·7·3); null without both guide tones.
+ */
+export function formOf(c: Chord, v: number[], rootPc = c.root.pc): 'A' | 'B' | null {
+  const roles = v.map((m) => roleOf(mod(m - rootPc, 12), c));
+  const i3 = roles.indexOf('3'), i7 = roles.indexOf('7');
+  return i3 < 0 || i7 < 0 ? null : i3 < i7 ? 'A' : 'B';
+}
+
+/**
+ * A voicing (pitches or positions, low to high) turned into its other form, within the hand holding its lower guide
+ * tone: up, the notes from that guide tone up to the other one rise an octave (3·5·7·9 → 7·9·3·5, R·3·7 → R·7·3);
+ * down, the notes from the other guide tone to the top of the hand drop an octave (7·9·3·5 → 3·5·7·9 an octave
+ * under, R·7·3 → R·3·7). Null when the guide tones are in different hands, the turn would cross the other hand, or the
+ * result isn't the other form.
+ */
+export function turnForm(spec: VoicingSpec, c: Chord, v: number[], rootPc = c.root.pc, down = false): number[] | null {
+  const f = formOf(c, v, rootPc);
+  if (!f) return null;
+  const n = v.length;
+  const roles = v.map((m) => roleOf(mod(m - rootPc, 12), c));
+  const g = roles.findIndex((r) => r === '3' || r === '7');
+  const k = roles.indexOf(roles[g] === '3' ? '7' : '3');
+  const l = leftCount(spec, c, v, rootPc);
+  const [lo, hi] = g < l ? [0, l] : [l, n];
+  if (k >= hi) return null;
+  const hand = v.slice(lo, hi).map((m, j) => {
+    const i = j + lo;
+    return down ? (i >= k ? m - 12 : m) : (i >= g && i < k ? m + 12 : m);
+  }).sort((a, b) => a - b);
+  if (lo > 0 && hand[0] <= v[lo - 1]) return null;
+  if (hi < n && hand[hand.length - 1] >= v[hi]) return null;
+  const out = [...v.slice(0, lo), ...hand, ...v.slice(hi)];
+  return formOf(c, out, rootPc) === (f === 'A' ? 'B' : 'A') ? out : null;
+}
+
+/** A voicing's other form (A ↔ B): A turns up into B; B turns down into A (up, when down won't go). */
+export function otherForm(spec: VoicingSpec, c: Chord, v: number[], rootPc = c.root.pc): { notes: number[]; form: 'A' | 'B' } | null {
+  const f = formOf(c, v, rootPc);
+  if (!f) return null;
+  const notes = f === 'A' ? turnForm(spec, c, v, rootPc) : turnForm(spec, c, v, rootPc, true) ?? turnForm(spec, c, v, rootPc);
+  return notes ? { notes, form: f === 'A' ? 'B' : 'A' } : null;
+}
+
+/** Why a voicing's form isn't the one the spec asks for (null: it is, or it has no form). */
+export function formFault(spec: VoicingSpec, c: Chord, v: number[]): string | null {
+  if (spec.forms === 'AB') return null;
+  const f = formOf(c, v);
+  if (spec.forms === 'A' && f === 'B') return 'that\'s a B form (the 7th under the 3rd): A forms only';
+  if (spec.forms === 'B' && f === 'A') return 'that\'s an A form (the 3rd under the 7th): B forms only';
+  return null;
+}
+
+/**
+ * How many of a voicing's notes (low to high) are the left hand's: all for one hand; two hands, the set split, or
+ * the lowest split that keeps each hand in reach with its own tones.
+ */
+export function leftCount(spec: VoicingSpec, c: Chord, v: number[], rootPc = c.root.pc): number {
+  const n = v.length;
+  if (spec.hands === 1) return n;
+  if (spec.lhNotes > 0) return Math.min(spec.lhNotes, n - 1);
+  const roles = v.map((m) => roleOf(mod(m - rootPc, 12), c));
+  const fits = (l: number) => v[l - 1] - v[0] <= HAND_REACH && v[n - 1] - v[l] <= HAND_REACH;
+  const splits = [...Array(Math.max(0, n - 1)).keys()].map((i) => i + 1);
+  return splits.find((l) => fits(l) && !handFault(spec, roles, l)) ?? splits.find(fits) ?? Math.ceil(n / 2);
 }
 
 /** Interval names by semitones (STEP_KINDS; 12 = wider than an octave). */
@@ -310,12 +437,25 @@ function stackings(spec: VoicingSpec, c: Chord, set: NoteSet, primary: boolean, 
         if (at - pos[0] > spec.maxSpan) break;
         if (!spec.steps.includes(stepKind(step))) continue;
         if (spec.noMinor9 && pos.some((p) => at - p === 13)) continue;
+        if (!handOrderOk(spec, c, rels, r)) continue;
         walk([...pos, at], [...rels, r], [...gaps, oct]);
       }
     }
   };
-  for (const r of set.rels) if (!bottom || bottom.includes(roleOf(r, c))) walk([r], [r], []);
+  for (const r of set.rels) if ((!bottom || bottom.includes(roleOf(r, c))) && handOrderOk(spec, c, [], r)) walk([r], [r], []);
   return out;
+}
+
+/** Whether tone `r` may go above `rels` (low to high) by the hands' tones: a left-hand tone never over a right-hand one. */
+function handOrderOk(spec: VoicingSpec, c: Chord, rels: number[], r: number): boolean {
+  if (spec.hands !== 2 || (!spec.lh.length && !spec.rh.length)) return true;
+  const role = roleOf(r, c);
+  if (spec.lh.includes(role) && rels.some((x) => spec.rh.includes(roleOf(x, c)))) return false;
+  if (spec.lhNotes > 0) {
+    const i = rels.length; // r's place, from the bottom
+    if (i < spec.lhNotes ? spec.rh.includes(role) : spec.lh.includes(role)) return false;
+  }
+  return true;
 }
 
 /** How a stacking sounds on its own, for ranking the vocabulary: colours, rough intervals, seconds at the bottom. */
@@ -362,10 +502,44 @@ export function chordTable(spec: VoicingSpec, c: Chord, next?: Chord): ChordTabl
       shapes.push(...stackings(spec, c, s, primary, budget));
     }
     if (!shapes.length) continue;
-    return { size, sets: all, shapes: varied(shapes, VOCAB[spec.hands]), fallback: false };
+    // one form: turn everything, then pick the vocabulary; both: pick, then add each one's other form
+    const vocab = spec.forms === 'AB' ? inForms(spec, c, varied(shapes, VOCAB[spec.hands])) : varied(inForms(spec, c, shapes), VOCAB[spec.hands]);
+    return { size, sets: all, shapes: vocab, fallback: false };
   }
   const shapes = closeShapes(c, Math.min(spec.notes, 4) < 3 ? 3 : Math.min(spec.notes, 4)).map((sh) => ({ ...sh, name: 'close (fallback)' }));
   return { size: shapes[0]?.rels.length ?? spec.notes, sets: new Map(), shapes, fallback: true };
+}
+
+/** A shape's notes as positions (semitones above the root's pitch class, the first in 0..11). */
+function positions(sh: Shape): number[] {
+  const pos = [sh.rels[0]];
+  sh.rels.slice(1).forEach((r, i) => pos.push(pos[i] + 1 + mod(r - sh.rels[i] - 1, 12) + 12 * (sh.gaps?.[i] ?? 0)));
+  return pos;
+}
+
+const shapeKey = (sh: Shape) => sh.rels.join() + '|' + (sh.gaps ?? []).join();
+
+/**
+ * The vocabulary in the forms the spec asks for: A only or B only turns each shape of the other form into this one;
+ * A and B keeps each and adds its other form after it. Turned shapes are named "(A)" or "(B)".
+ */
+function inForms(spec: VoicingSpec, c: Chord, vocab: Shape[]): Shape[] {
+  const seen = new Set<string>();
+  const out: Shape[] = [];
+  const add = (sh: Shape) => { if (!seen.has(shapeKey(sh))) { seen.add(shapeKey(sh)); out.push(sh); } };
+  const turned = (sh: Shape): Shape | null => {
+    const pos = positions(sh);
+    const o = otherForm(spec, c, pos, 0);
+    if (!o) return null;
+    const rels = o.notes.map((p) => mod(p, 12));
+    return { ...sh, name: `${shapeName(rels, c)} (${o.form})`, rels, gaps: gapsOf(o.notes) };
+  };
+  for (const sh of vocab) {
+    const f = formOf(c, positions(sh), 0);
+    if (spec.forms === 'AB' || !f || f === spec.forms) add(sh);
+    if (f && f !== spec.forms) { const t = turned(sh); if (t) add(t); }
+  }
+  return out;
 }
 
 /** The interval from each note of a voicing to the next, as octaves past the closest stacking. */
@@ -395,6 +569,29 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
     return sets.length ? sets[0].rels.filter((r) => sets.every((s) => s.rels.includes(r))) : [];
   };
   const reach = spec.hands === 2 ? 'wide' : 'left';
+  /**
+   * Whether a voicing breaking the spacing rules is exactly the other form (`otherForm`) of one that keeps them: the
+   * voicings it could have been turned from are it with some notes an octave back (at most 2 × 2^6 to try).
+   */
+  const turned = (sorted: number[], c: Chord): boolean => {
+    if (!formOf(c, sorted)) return false;
+    const n = sorted.length, target = sorted.join();
+    for (const shift of [12, -12]) {
+      for (let mask = 1; mask < 1 << n; mask++) {
+        const from = sorted.map((m, i) => ((mask >> i) & 1 ? m - shift : m)).sort((a, b) => a - b);
+        if (new Set(from).size < n) continue;
+        if (otherForm(spec, c, from)?.notes.join() === target && !spacingFault(spec, c, from)) return true;
+      }
+    }
+    return false;
+  };
+  /** Why a voicing breaks the rules: its form, or its spacing (unless it's another voicing turned into this form). */
+  const fault = (sorted: number[], c: Chord): string | null => {
+    const f = formFault(spec, c, sorted);
+    if (f) return f;
+    const sp = spacingFault(spec, c, sorted);
+    return sp && turned(sorted, c) ? null : sp;
+  };
   return {
     id,
     name: spec.name,
@@ -419,12 +616,19 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
       const known = t.shapes.find((sh) => sh.rels.length === rels.length && same(sh));
       if (known || t.fallback) return known ?? null;
       const set = t.sets.get([...rels].sort((a, b) => a - b).join());
-      if (!set || spacingFault(spec, c, sorted)) return null;
-      return { name: shapeName(rels, c), rels, gaps, primary: !!set.primary, ...(set.primary ? {} : { odd: 1 + set.odd }) };
+      if (!set) return null;
+      if (fault(sorted, c)) return null;
+      const b = spacingFault(spec, c, sorted) ? ` (${formOf(c, sorted)})` : '';
+      return { name: shapeName(rels, c) + b, rels, gaps, primary: !!set.primary, ...(set.primary ? {} : { odd: 1 + set.odd }) };
     },
-    whyNot: (sorted, c) => spacingFault(spec, c, sorted),
+    formOf: (sorted, c) => formOf(c, sorted),
+    whyNot: (sorted, c) => {
+      return fault(sorted, c);
+    },
     alterResolving: spec.dominants === 'alter',
-    maxSpan: spec.maxSpan,
+    // a B form spans at most the A's width or an octave less a step
+    // a turned voicing may be an octave wider, at most the hand's limit
+    maxSpan: Math.min(SPAN_LIMIT[spec.hands], spec.maxSpan + 12),
     shapeWord: 'spaced by your rules',
     leeway: spec.leeway,
     taste: { ...DEFAULT_TASTE, centre: spec.hands === 2 ? 62 : 57, top: spec.hands === 2 ? 0.7 : 0.5 },
@@ -449,6 +653,9 @@ export function describeSpec(spec: VoicingSpec): string {
   parts.push(spec.minSpan ? `${spec.minSpan}–${spec.maxSpan} semitones wide` : `at most ${spec.maxSpan} semitones wide`);
   if (spec.steps.length < STEP_KINDS.length) parts.push(`neighbours ${spec.steps.map((s) => INTERVAL_SHORT[s]).join(' ')}`);
   if (spec.hands === 2 && spec.lhNotes) parts.push(`${spec.lhNotes} in the left hand, the hands within ${spec.handGap}`);
+  if (spec.hands === 2 && spec.lh.length) parts.push(`left hand: the ${and(spec.lh.map(roleWord))}`);
+  if (spec.hands === 2 && spec.rh.length) parts.push(`right hand: the ${and(spec.rh.map(roleWord))}`);
+  parts.push({ A: 'A forms only (the 3rd under the 7th)', B: 'B forms only (the 7th under the 3rd)', AB: 'A and B forms' }[spec.forms]);
   const dom = { natural: 'plain dominants unaltered', free: 'dominants coloured freely', alter: 'resolving dominants altered' }[spec.dominants];
   return parts.join('; ') + `; ${dom}.`;
 }
@@ -484,6 +691,21 @@ export function specConflict(s: VoicingSpec): string | null {
   if (s.notes > a) return `only ${a} tones are allowed (the rest are Never), so at most ${a} notes`;
   if (s.maxSpan < w.lo) return `${s.notes} notes at least ${INTERVAL_NAMES[Math.min(...s.steps)]} apart span ${w.lo} semitones or more`;
   if (s.minSpan > w.hi) return `${s.notes} notes at most ${INTERVAL_NAMES[Math.max(...s.steps)]} apart span ${w.hi} semitones at most`;
+  return handConflict(s);
+}
+
+/** Why the hands' tones can't hold (null: they can). */
+function handConflict(s: VoicingSpec): string | null {
+  if (s.hands !== 2) return null;
+  if (s.root === 'bottom' && s.rh.includes('R')) return 'the root is on the bottom, so it\'s the left hand\'s';
+  if (s.root === 'top' && s.lh.includes('R')) return 'the root is on top, so it\'s the right hand\'s';
+  const { bottom, top } = ends(s);
+  if (bottom && bottom.every((r) => s.rh.includes(r))) return 'the bottom note is the left hand\'s, but every tone it may be is the right hand\'s';
+  if (top && top.every((r) => s.lh.includes(r))) return 'the top note is the right hand\'s, but every tone it may be is the left hand\'s';
+  const ml = handMusts(s, 'lh'), mr = handMusts(s, 'rh');
+  if (s.lhNotes > 0 && ml > s.lhNotes) return `the left hand must play ${ml} tones, but has only ${s.lhNotes} notes`;
+  if (s.lhNotes > 0 && mr > s.notes - s.lhNotes) return `the right hand must play ${mr} tones, but has only ${s.notes - s.lhNotes} notes`;
+  if (ml + mr > s.notes) return `the hands must play ${ml + mr} tones, but there are only ${s.notes} notes`;
   return null;
 }
 
@@ -511,12 +733,43 @@ export function settle(raw: VoicingSpec, changed: string): Settled {
     else if (x.notes > a && a >= Math.max(m, MIN_NOTES)) { x = { ...x, notes: a }; notes.push(`Notes: ${a}, the tones left to play`); }
     x = cleanSpec(x); // the left hand's share follows the note count
   }
+  if (x.hands === 2) x = settleHands(x, changed, notes);
   if (changed !== 'minSpan' && changed !== 'maxSpan' && changed !== 'width') {
     const w = widthBounds(x);
     if (x.maxSpan < w.lo && w.lo <= SPAN_LIMIT[x.hands]) { x = { ...x, maxSpan: w.lo }; notes.push(`Width: at most ${w.lo}, the least these notes and intervals take`); }
     if (x.minSpan > w.hi) { x = { ...x, minSpan: w.hi }; notes.push(`Width: at least ${w.hi}, the most these notes and intervals reach`); }
   }
   return { spec: x, note: notes.length ? notes.join(' · ') : null, blocked: specConflict(x) };
+}
+
+/** The hands' tones made to fit: whatever wasn't just changed gives way (a hand's tones, the bottom/top lists, the split). */
+function settleHands(x: VoicingSpec, changed: string, notes: string[]): VoicingSpec {
+  const handChanged = changed === 'lh' || changed === 'rh';
+  const drop = (k: 'lh' | 'rh' | 'bottom' | 'top', gone: Role[], why: string) => {
+    if (!gone.length) return;
+    x = { ...x, [k]: x[k].filter((r) => !gone.includes(r)) };
+    const label = { lh: 'Left hand', rh: 'Right hand', bottom: 'Bottom note', top: 'Top note' }[k];
+    notes.push(`${label}: not the ${gone.map(roleWord).join(' or ')} (${why})${x[k].length || k === 'lh' || k === 'rh' ? '' : ', so any'}`);
+  };
+  if (!handChanged) {
+    if (x.root === 'bottom') drop('rh', x.rh.filter((r) => r === 'R'), 'the root is on the bottom');
+    if (x.root === 'top') drop('lh', x.lh.filter((r) => r === 'R'), 'the root is on top');
+    if (changed === 'bottom') drop('rh', x.rh.filter((r) => x.bottom.includes(r)), 'it may be the bottom note');
+    if (changed === 'top') drop('lh', x.lh.filter((r) => x.top.includes(r)), 'it may be the top note');
+  } else {
+    drop('bottom', x.bottom.filter((r) => x.rh.includes(r)), 'the right hand\'s now');
+    drop('top', x.top.filter((r) => x.lh.includes(r)), 'the left hand\'s now');
+  }
+  // a set split makes room for the tones each hand must play
+  if (changed !== 'lhNotes' && x.lhNotes > 0) {
+    const ml = handMusts(x, 'lh'), mr = handMusts(x, 'rh');
+    const want = ml > x.lhNotes ? ml : mr > x.notes - x.lhNotes ? x.notes - mr : x.lhNotes;
+    if (want !== x.lhNotes && want >= Math.max(1, ml) && x.notes - want >= Math.max(1, mr)) {
+      x = { ...x, lhNotes: want };
+      notes.push(`Left hand: ${want} note${want === 1 ? '' : 's'}, to hold its tones`);
+    }
+  }
+  return x;
 }
 
 /** A loosening that would let a chord the rules can't voice find voicings: what to say, and the change. */
@@ -537,6 +790,7 @@ export function diagnose(spec: VoicingSpec, c: Chord, next?: Chord): Fix[] {
     (spec.root === 'bottom' || spec.root === 'top') && { label: 'Root: inside', patch: { root: 'in' } },
     (spec.noTopHalf || spec.noMinor9) && { label: 'Avoid: nothing', patch: { noTopHalf: false, noMinor9: false } },
     spec.hands === 2 && spec.lhNotes > 0 && { label: 'Left hand: any split', patch: { lhNotes: 0 } },
+    spec.hands === 2 && (spec.lh.length > 0 || spec.rh.length > 0) && { label: 'Hands: any tone in either', patch: { lh: [], rh: [] } },
     spec.notes > Math.max(MIN_NOTES, mustCount(spec)) && { label: `Notes: ${spec.notes - 1}`, patch: { notes: spec.notes - 1 } },
     plainDominant(c) && spec.dominants === 'natural' && { label: 'Dominants: free', patch: { dominants: 'free' } },
   ];

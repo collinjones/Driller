@@ -75,6 +75,8 @@ export interface VoicingDrill {
   match?(sorted: number[], chord: Chord, next?: Chord): Shape | null;
   /** Which spacing rule a voicing with the right notes breaks, in a few words (null: none). */
   whyNot?(sorted: number[], chord: Chord, next?: Chord): string | null;
+  /** A voicing's A/B form by the drill's own definition (the player's voicings); else `rootlessForm`'s. */
+  formOf?(sorted: number[], chord: Chord): AbForm | null;
   /** A plain dominant that resolves (a 5th down, or a half step down) must take b9, #9 or b13. */
   alterResolving?: boolean;
   /** Widest voicing (semitones, bottom to top) the drill allows and suggests. */
@@ -614,6 +616,8 @@ export interface VoicingCheck {
   badShape: boolean;
   /** Rootless A or B (see `voicingForm`): null when the drill doesn't voice in A/B or the notes aren't either. */
   form: AbForm | null;
+  /** Right notes and shape, but the chord has a picked form (`chord.form`) and this is the other one. */
+  wrongForm: boolean;
   /** The bottom two notes are closer than their low-interval limit allows. */
   muddy: boolean;
   /** Wider than the player's hand span. */
@@ -638,7 +642,10 @@ export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill,
   const notesOk = wrong.length === 0 && missing.length === 0 && !doubled && notes.length === size;
   const shape = drill.shapes ? matchShape(notes, chord, drill, next) : null;
   const badShape = notesOk && !!drill.shapes && !shape;
-  const ok = notesOk && !badShape;
+  const form = drill.shapes ? formFrom(shape, notes, chord, drill, next) : null;
+  // a picked form is asked for only where the drill can give it in the range
+  const wrongForm = notesOk && !badShape && !!chord.form && form !== chord.form && formAvailable(chord, drill, range, next);
+  const ok = notesOk && !badShape && !wrongForm;
   const unaltered = !ok && mustAlter(drill, chord, next) && checkVoicing(notes, chord, drill, range).ok;
   const stretch = ruleException(chord, drill, range, next);
   const r = stretch?.range ?? range;
@@ -650,8 +657,7 @@ export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill,
   const inRange = !below.length && !above.length && !muddy && !tooWide;
   const exception = !!stretch && ok && inRange && (notes.some((n) => n < range.lo || n > range.hi) || mud);
   return {
-    wrong, missing, doubled, count: notes.length, size, ok, shape: shape?.name ?? null, badShape,
-    form: drill.shapes ? formFrom(shape, notes, chord, drill, next) : null,
+    wrong, missing, doubled, count: notes.length, size, ok, shape: shape?.name ?? null, badShape, form, wrongForm,
     below, above, muddy, tooWide, unaltered, inRange, stretch, exception,
   };
 }
@@ -693,12 +699,14 @@ export function rootlessForm(notes: number[], chord: Chord): AbForm | null {
 /** Does the drill voice this chord in A/B? Its shapes here are A and B, or it's the player's own one-hand voicing. */
 export function voicesAB(drill: VoicingDrill, chord: Chord, next?: Chord): boolean {
   if (!drill.shapes) return false;
+  if (drill.formOf) return true;
   if (drill.id.startsWith('my:')) return drill.reach !== 'wide';
   return drill.shapes(chord, next).some((sh) => shapeForm(sh.name));
 }
 
 function formFrom(shape: Shape | null, notes: number[], chord: Chord, drill: VoicingDrill, next?: Chord): AbForm | null {
   if (!voicesAB(drill, chord, next)) return null;
+  if (drill.formOf) return drill.formOf([...notes].sort((a, b) => a - b), chord);
   // a shape the drill knows names its form; the player's own voicings, and voicings off the drill's shapes
   // (wrong notes, too wide), are read off the notes
   if (shape && !drill.id.startsWith('my:')) return shapeForm(shape.name);
@@ -829,7 +837,9 @@ export const MAX_STRETCH = 12;
  * Each drill's voicings, by chord and range. Keyed by the drill itself, not its id: the player's own voicings keep
  * their id through every edit, and each edit builds a new drill.
  */
-let cache = new WeakMap<VoicingDrill, Map<string, { list: Candidate[]; ex: RuleException | null }>>();
+let cache = new WeakMap<VoicingDrill, Map<string, CandidateSet>>();
+/** A chord's voicings; `formless`: the chord's picked form has none in range, so they're every form. */
+interface CandidateSet { list: Candidate[]; ex: RuleException | null; formless?: boolean }
 
 /** Forget every drill's cached voicings. */
 export function clearVoicingCaches(): void {
@@ -846,14 +856,18 @@ function candidates(chord: Chord, drill: VoicingDrill, range: Range, next?: Chor
   return candidateSet(chord, drill, range, next).list;
 }
 
-function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): { list: Candidate[]; ex: RuleException | null } {
-  const key = `${chord.sym}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
+/** Whether the chord's picked form (`chord.form`) has voicings in range: then only they're suggested, and asked for. */
+export const formAvailable = (chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): boolean =>
+  !!chord.form && !candidateSet(chord, drill, range, next).formless;
+
+function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): CandidateSet {
+  const key = `${chord.sym}|${chord.form ?? ''}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
   let mine = cache.get(drill);
   if (!mine) cache.set(drill, (mine = new Map()));
   const hit = mine.get(key);
   if (hit) return hit;
   const stretched = (by: number): Range => ({ ...range, lo: range.lo - by, hi: range.hi + by });
-  let found: { list: Candidate[]; ex: RuleException | null } = { list: legalIn(chord, drill, range, range, next, false), ex: null };
+  let found: CandidateSet = { list: legalIn(chord, drill, range, range, next, false), ex: null };
   for (const kind of ['register', 'mud'] as const) {
     for (let by = kind === 'register' ? 1 : 0; !found.list.length && by <= MAX_STRETCH; by++) {
       const r = stretched(by);
@@ -861,6 +875,8 @@ function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Ch
       if (list.length) found = { list, ex: { kind, by, range: r } };
     }
   }
+  // a picked form the drill can't give here: every form, as if nothing were picked
+  if (!found.list.length && chord.form) found = { ...candidateSet({ ...chord, form: undefined }, drill, range, next), formless: true };
   if (mine.size > 500) mine.clear();
   mine.set(key, found);
   return found;
@@ -871,6 +887,7 @@ function legalIn(chord: Chord, drill: VoicingDrill, within: Range, range: Range,
   const out: Candidate[] = [];
   const span = spanLimit(drill, range);
   const keep = (v: number[], shape: Shape | null) => {
+    if (chord.form && formFrom(shape, v, chord, drill, next) !== chord.form) return;
     if (v[0] >= within.lo && v[v.length - 1] <= within.hi && v[v.length - 1] - v[0] <= span && (mud || !isMuddy(v))) {
       out.push({ v, cost: soundCost(v, chord, drill, range, next, shape) });
     }
