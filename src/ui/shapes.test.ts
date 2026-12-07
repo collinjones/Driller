@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseChord } from '../core/chords';
+import { abBadge } from './format';
 import { shapeKeys, shapeSpan } from './shapes';
 
 describe('shapeSpan', () => {
@@ -28,6 +29,12 @@ describe('shapeKeys', () => {
     expect(g([62, 67], 'Cmaj7')).toBe(0); // 9 and 5
   });
 
+  it('badges a rootless A or B and names it in the title', () => {
+    const k = shapeKeys([53, 57, 60, 64], parseChord('Dm7'), false, null, 'A');
+    expect(k.html.startsWith(abBadge('A'))).toBe(true);
+    expect(k.title).toContain('A voicing (3rd at the bottom)');
+    expect(shapeKeys([53, 57, 60, 64], parseChord('Dm7')).html).not.toContain('class="ab');
+  });
   it('brackets an upper structure triad and names it', () => {
     const k = shapeKeys([59, 65, 69, 73, 76], parseChord('G7'), false, { sym: 'A', degree: 'II', notes: [69, 73, 76] });
     expect(k.html).toContain('class="grp"');

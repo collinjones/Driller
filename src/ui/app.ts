@@ -10,12 +10,14 @@ import { fetchLearnedSolo, learnedChoruses, learnedSoloRequest } from '../core/a
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
 import { chartScales, pickScale, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
-import { describe, spellIn, type Chord } from '../core/chords';
+import { describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod } from '../core/notes';
 import { suggestedVoicings } from '../core/autoComp';
 import { chartChanges, nextChordOf, type VoicingEvent, type VoicingSummary } from '../core/voicingGrader';
 import { chordStops, stepFrom, stepLine, type ChordStop } from '../core/stepper';
-import { DEFAULT_HAND_SPAN, drillIdWithRoot, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, VOICING_DRILLS, type Range } from '../core/voicings';
+import { defaultSpec, putSpec, removeSpec, specDrill, specDrillId, specIdOf, type VoicingSpec } from '../core/customVoicings';
+import { VoicingBuilder } from './voicer';
+import { allVoicingDrills, setCustomDrills, DEFAULT_HAND_SPAN, drillIdWithRoot, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, voicingForm, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, type Range } from '../core/voicings';
 import { CYCLE_KEYS, PRESETS, presetChartText } from '../core/presets';
 import { chartKeys, chartTextInKey, guessKey, keyName, keysOfMode, keyWithTonic, MAJOR_KEYS, MINOR_KEYS, parseKey, type PlayKey } from '../core/keys';
 import { FEELS } from '../core/backing';
@@ -33,7 +35,7 @@ import { PracticeSession, type RunConfig, type SessionEvent } from '../engine/se
 import { ChartBuilder } from './chartBuilder';
 import { ChartView } from './chartView';
 import { changeDetail, changeTip, triadGroup, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText } from './report';
-import { noteLbl, pretty } from './format';
+import { abBadge, noteLbl, pretty } from './format';
 import { ruleChips, rulesBody, type RuleSection } from './rules';
 import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules';
 import { handHandles, handZones } from './handsZones';
@@ -51,7 +53,7 @@ import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
 } from './messages';
-import { activeDrill, autoOn, chorusCount, runsOn, setAutoOn, loadProgressions, loadRhythms, loadSettings, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, togetherLhLo, type LineKind, type Mode, type Settings } from './settings';
+import { activeDrill, autoOn, chorusCount, DEFAULTS, runsOn, setAutoOn, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, togetherLhLo, type LineKind, type Mode, type Settings } from './settings';
 import { runMessage, runStatBlocks, scaleSpelling, scaleTitle, togetherStatBlocks, togetherSummaryParagraphs } from './runMessages';
 import { soloHintHtml, soloMessage, soloStatBlocks, soloSummaryParagraphs } from './soloMessages';
 
@@ -64,6 +66,8 @@ const keyLbl = (k: string) => noteLbl(keyName(k));
 /** A function label short enough to print on a key. */
 const keyLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+/** The player's voicing rules, made drills: every list, grader and plan finds them by id. */
+const registerSpecs = (list: VoicingSpec[]): VoicingSpec[] => { setCustomDrills(list.map((sp) => specDrill(sp))); return list; };
 const describeDrill = (id: string) => (isVoicingDrill(id) ? getVoicingDrill(id).description : isRunDrill(id) ? getRunDrill(id).description
   : isSoloDrill(id) ? getSoloDrill(id).description : getExercise(id).description);
 /** Lines' drills: the target drills, then the invented solo. */
@@ -72,6 +76,8 @@ const LINE_DRILLS = [...Object.values(EXERCISES), ...SOLO_DRILLS];
 const soloRange = (split: number) => { const lo = Math.max(split || 0, 58); return { lo, hi: Math.min(lo + 26, 100) }; };
 
 export class App {
+  /** The player's own voicings: registered before the settings load, which check the drills they name. */
+  private specs: VoicingSpec[] = registerSpecs(loadVoicingSpecs());
   readonly settings: Settings = loadSettings();
   readonly audio = new AudioEngine({ bass: this.settings.vBass, comp: this.settings.vComp, drums: this.settings.vDrums, me: this.settings.vMe });
   session: PracticeSession | null = null;
@@ -624,7 +630,8 @@ export class App {
     const chart = session.cfg.chart;
     const select = (i: number) => {
       groups.forEach((g, k) => g.classList.toggle('sel', k === i));
-      detail.innerHTML = changeDetail(tl[i], voicingMessage(tl[i], chart, drill, session.cfg.voicingRange));
+      const e = tl[i], next = e.kind === 'voicing' ? e.next : undefined;
+      detail.innerHTML = changeDetail(e, voicingMessage(e, chart, drill, session.cfg.voicingRange), (notes) => voicingForm(notes, e.change.chord, drill, next));
     };
     groups.forEach((g, i) => {
       g.addEventListener('pointerenter', () => {
@@ -674,6 +681,7 @@ export class App {
       chord: ch.seg.chord, bar: ch.seg.bar, played: this.playedAt.get(beat), suggested: all[i], from,
       held: !!from.length && all[i].join() === from.join(),
       triad: (notes) => voicingTriad(notes, ch.seg.chord, drill, next),
+      form: (notes) => voicingForm(notes, ch.seg.chord, drill, next),
     });
     tip.hidden = false;
     const r = label.getBoundingClientRect();
@@ -853,7 +861,8 @@ export class App {
     const labels: Record<number, string> = {};
     best.forEach((m, i) => { labels[m] = names[i].replace(/\d+$/, ''); });
     const group = triadGroup(voicingTriad(best, chord, drill, next));
-    return `${lead} · ${how}:${more}<div class="tg-fig" data-best="${names.join(' ')}">${miniKeyboard(best, [], keyboardSpan([best]), 'best', { labels, group })}</div>`;
+    const f = voicingForm(best, chord, drill, next);
+    return `${lead} · ${how}${f ? ` ${abBadge(f)}` : ''}:${more}<div class="tg-fig" data-best="${names.join(' ')}">${miniKeyboard(best, [], keyboardSpan([best]), 'best', { labels, group })}</div>`;
   }
 
   private updateHints(): void {
@@ -870,7 +879,8 @@ export class App {
       this.keyboard.addHints({ targets: rh.scale.pcs, notes: rh.next, label: (m) => keyLabel(describe(m, rh.chord).label), range: { lo: tg.split, hi: tg.top }, hand: 'R:' });
       const next = rh.next.map((m) => noteLbl(spellIn(m, rh.chord))).join(' ');
       const lhFor = lh.chord.sym !== rh.chord.sym ? ` (${pretty(lh.chord.sym)})` : ''; // voiced already: the next chord's
-      const lhBest = lh.best.length ? ` · LH ${!lh.fromPrev ? 'start with' : 'next'}${lhFor}: <b>${lh.best.map((m) => noteLbl(spellIn(m, lh.chord))).join(' ')}</b>` : '';
+      const lhAb = abBadge(voicingForm(lh.best, lh.chord, g.voicing.drill, lh.next));
+      const lhBest = lh.best.length ? ` · LH ${!lh.fromPrev ? 'start with' : 'next'}${lhFor}${lhAb ? ` ${lhAb}` : ''}: <b>${lh.best.map((m) => noteLbl(spellIn(m, lh.chord))).join(' ')}</b>` : '';
       $('targets').innerHTML = `${pretty(rh.chord.sym)}: <b>${scaleTitle(rh.chord, rh.scale)}</b> (${scaleSpelling(rh.chord, rh.scale)}) · RH ${rh.started ? 'next' : 'start on'}: <b>${next}</b>${lhBest}`;
       return;
     }
@@ -1363,7 +1373,8 @@ export class App {
     fill('tensionAt', SPLIT_ATS.map((a): [string, string] => [a.id, a.name]));
     $('tensionAltSeg').innerHTML = ALT_COLOURS.map((a) => `<button type="button" data-v="${a.id}" data-tip="${a.tip}">${a.name}</button>`).join('');
     $('tensionAtSeg').innerHTML = SPLIT_ATS.map((a) => `<button type="button" data-v="${a.id}" data-tip="${a.tip}">${a.name}</button>`).join('');
-    for (const l of LEVELS) $(l.id === 'fundamentals' ? 'lvFundHelp' : 'lvBeyondHelp').textContent = l.blurb.replace(/^[^:]*:\s*/, '');
+    const helpOf = { fundamentals: 'lvFundHelp', beyond: 'lvBeyondHelp', mine: 'lvMineHelp' } as const;
+    for (const l of LEVELS) $(helpOf[l.id]).textContent = l.blurb.replace(/^[^:]*:\s*/, '');
     this.fillDrills();
     this.initLevels();
     const notes = (ms: number[]) => ms.map((m): [string, string] => [String(m), noteLbl(midiName(m))]);
@@ -1507,6 +1518,7 @@ export class App {
     this.initMixer();
     this.initSettingsDialog();
     this.initRhythmEditor();
+    this.initVoicer();
     this.initSections();
     const wizard = new SetupWizard(s, { beforeOpen: () => this.stop(false), finish: () => this.finishSetup() });
     click('wizardBtn', () => { $('mixPanel').hidden = true; wizard.open(); });
@@ -1789,6 +1801,85 @@ export class App {
     });
   }
 
+  // ---------------------------------------------------------------- the player's own voicings
+
+  private voicer!: VoicingBuilder;
+  /** Where a voicing being built goes when saved: Comping's drill, or Together's left hand. */
+  private voicerFor: 'comp' | 'together' = 'comp';
+
+  private initVoicer(): void {
+    this.voicer = new VoicingBuilder({
+      chords: () => {
+        const cs = (this.chart ?? this.full)?.segments.map((g) => g.chord) ?? [];
+        return cs.length ? cs : ['Dm7', 'G7', 'Cmaj7'].map(parseChord);
+      },
+      range: (hands) => {
+        const s = this.settings;
+        return hands === 2 ? { lo: s.wideLo, hi: s.wideHi } : { lo: s.compLo, hi: s.compHi, reach: s.handSpan };
+      },
+      play: (notes) => this.playNotes(notes),
+      save: (spec) => this.saveSpec(spec),
+      remove: (id) => this.removeSpec(id),
+    });
+    $('vbNew').addEventListener('click', () => {
+      if (this.session) return;
+      this.openVoicer(null, this.settings.compHands === 'wide' ? 2 : 1, 'comp');
+    });
+    $('vbEdit').addEventListener('click', () => {
+      const sid = specIdOf(this.settings.exercise);
+      const spec = sid !== null && this.specs.find((x) => x.id === sid);
+      if (spec && !this.session) this.openVoicer(spec, spec.hands, 'comp');
+    });
+  }
+
+  /** Open the builder: on one of the player's voicings, or a new one for one hand or two. */
+  private openVoicer(spec: VoicingSpec | null, hands: 1 | 2, target: 'comp' | 'together'): void {
+    this.voicerFor = target;
+    this.voicer.open(spec ?? defaultSpec(newId(), target === 'together' ? 1 : hands), !spec);
+  }
+
+  /** The builder's Save: store the rules, re-register, and practise them (in the sub-tab their hands belong to). */
+  private saveSpec(spec: VoicingSpec): void {
+    const s = this.settings;
+    this.specs = registerSpecs(putSpec(this.specs, spec));
+    saveVoicingSpecs(this.specs);
+    const id = specDrillId(spec.id);
+    const wide = spec.hands === 2;
+    // a voicing that changed hands can't stay where it was
+    if (wide && s.compDrill === id) s.compDrill = DEFAULTS.compDrill;
+    if (wide && s.togetherLh === id) s.togetherLh = DEFAULTS.togetherLh;
+    if (!wide && s.wideDrill === id) s.wideDrill = DEFAULTS.wideDrill;
+    if (this.voicerFor === 'together' && !wide) s.togetherLh = id;
+    else {
+      if (wide) s.wideDrill = id; else s.compDrill = id;
+      if (s.mode === 'comping') s.compHands = wide ? 'wide' : 'left';
+    }
+    this.afterSpecs();
+  }
+
+  private removeSpec(specId: string): void {
+    const s = this.settings;
+    this.specs = registerSpecs(removeSpec(this.specs, specId));
+    saveVoicingSpecs(this.specs);
+    const id = specDrillId(specId);
+    if (s.compDrill === id) s.compDrill = DEFAULTS.compDrill;
+    if (s.wideDrill === id) s.wideDrill = DEFAULTS.wideDrill;
+    if (s.togetherLh === id) s.togetherLh = DEFAULTS.togetherLh;
+    this.afterSpecs();
+  }
+
+  /** The drills changed under their ids: forget their voicings, and show the drill now picked. */
+  private afterSpecs(): void {
+    const s = this.settings;
+    this.suggestCache = null;
+    this.shapeCache = null;
+    this.setMode(s.mode); // picks the open sub-tab's drill, and redraws the lists, rules and chart
+    this.fillDrills();
+    this.showDrill();
+    this.refreshChart();
+    this.showSummaries();
+  }
+
   private renderRhythmGrid(r: CustomRhythm): void {
     const lab = (k: number) => (k % 2 ? '&' : String(k / 2 + 1));
     const word = ['off', 'short', 'held'];
@@ -1970,7 +2061,7 @@ export class App {
 
   /** One sub-tab's voicing drills at one level, in list order. */
   private levelDrills(reach: Reach, level: Level): VoicingDrill[] {
-    return Object.values(VOICING_DRILLS).filter((d) => d.reach === reach && d.level === level);
+    return allVoicingDrills().filter((d) => d.reach === reach && d.level === level);
   }
 
   /** The last drill picked at each level (per sub-tab), so switching level and back returns to it. */
@@ -1986,6 +2077,11 @@ export class App {
         if (this.session) return;
         const lv = $<HTMLSelectElement>(levelSel).value as Level;
         const ids = this.levelDrills(reach(), lv).map((d) => d.id);
+        if (!ids.length) { // Mine, with nothing built yet for these hands: build one
+          this.fillDrills(); // the level stays where it was
+          this.openVoicer(null, reach() === 'wide' ? 2 : 1, levelSel === 'lhLevel' ? 'together' : 'comp');
+          return;
+        }
         const last = this.lastAtLevel.get(`${listSel}:${reach()}:${lv}`);
         const list = $<HTMLSelectElement>(listSel);
         list.value = last && ids.includes(last) ? last : ids[0];
@@ -2276,7 +2372,8 @@ export class App {
       if (!c) return null;
       const held = c.i > 0 && all[c.i].join() === all[c.i - 1].join();
       const notes = all[c.i] ?? [];
-      return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, nextChordOf(changes, c.i)));
+      const next = nextChordOf(changes, c.i);
+      return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next));
     });
   }
 
@@ -2322,6 +2419,13 @@ export class App {
   private showDrill(): void {
     const id = this.settings.exercise;
     const s = this.settings;
+    $('vbActions').hidden = s.mode !== 'comping';
+    $('vbEdit').hidden = specIdOf(id) === null;
+    // the player's own voicings set the root in their rules: Root OK has nothing to add
+    const mine = specIdOf(s.mode === 'together' ? s.togetherLh : id) !== null;
+    $<HTMLInputElement>('rootOk').disabled = mine;
+    $('rootOkRow').classList.toggle('off', mine);
+    $('rootOkRow').title = mine ? 'Your own voicing sets the root in its rules (edit it: Root)' : '';
     // the scale under each chord on the chart is the run's: say so where the run is explained
     $('exDesc').textContent = describeDrill(id) + (runsOn(s) ? ' The scale for each chord is under it on the chart: click it to pick another.' : '');
     const lh = s.togetherLh;

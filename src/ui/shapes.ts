@@ -3,7 +3,7 @@
 // Each keyboard shows only the voicing's keys and a little either side; keys are the same size on every chord.
 // Pure: builds markup.
 import { describe, spellIn, type Chord } from '../core/chords';
-import { noteLbl, pretty } from './format';
+import { abBadge, noteLbl, pretty } from './format';
 
 const BLACK = new Set([1, 3, 6, 8, 10]);
 const isBlack = (m: number) => BLACK.has(((m % 12) + 12) % 12);
@@ -34,9 +34,9 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 /** The keyboard's markup, and a hover title naming the notes bottom to top. Empty notes: nothing to draw. */
 /**
- * `triad`: an upper structure's triad in the voicing, bracketed over its keys with its name (A over A C♯ E on G7).
+ * `triad`: an upper structure's triad in the voicing, bracketed over its keys with its name (A over A C♯ E on G7). `form`: a rootless voicing's A or B, badged at the top right.
  */
-export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: { sym: string; degree: string; notes: number[] } | null): { html: string; title: string } {
+export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: { sym: string; degree: string; notes: number[] } | null, form?: 'A' | 'B' | null): { html: string; title: string } {
   if (!notes.length) return { html: '', title: '' };
   const span = shapeSpan(notes);
   const on = new Set(notes);
@@ -59,8 +59,10 @@ export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: {
     const a = Math.max(1, Math.min(...tx) - 3), b = Math.min(width - 1, Math.max(...tx) + 3);
     bracket = `<g class="grp"><path d="M${a} ${top - 1}V${top - 4}H${b}V${top - 1}"/><text x="${(a + b) / 2}" y="${top - 6}" text-anchor="middle">${esc(pretty(triad!.sym))}</text></g>`;
   }
-  const html = `<svg viewBox="0 0 ${width} ${H + top}" width="${width}" height="${H + top}" aria-hidden="true">${bracket}<g transform="translate(0 ${top})">${body}</g></svg>`;
+  // a rootless voicing's form, A or B, as a badge at the keyboard's top right
+  const html = abBadge(form) + `<svg viewBox="0 0 ${width} ${H + top}" width="${width}" height="${H + top}" aria-hidden="true">${bracket}<g transform="translate(0 ${top})">${body}</g></svg>`;
   const names = [...notes].sort((a, b) => a - b).map((n) => noteLbl(spellIn(n, chord))).join(' ');
   const tri = triad ? ` · ${pretty(triad.sym)} triad (${triad.degree}) on top: ${triad.notes.map((n) => noteLbl(spellIn(n, chord))).join(' ')}` : '';
-  return { html, title: (held ? 'Held from the chord before: ' : 'Suggested voicing: ') + names + tri };
+  const ab = form ? ` · ${form} voicing (${form === 'A' ? '3rd' : '7th'} at the bottom)` : '';
+  return { html, title: (held ? 'Held from the chord before: ' : 'Suggested voicing: ') + names + ab + tri };
 }

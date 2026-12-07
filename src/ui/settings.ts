@@ -3,6 +3,7 @@ import { FEELS, type Feel } from '../core/backing';
 import { isScaleMode, type ScaleMode } from '../core/chordId';
 import { DEFAULT_RHYTHM, isRhythm } from '../core/compRhythms';
 import { customId, parseRhythms, type CustomRhythm } from '../core/customRhythms';
+import { parseSpecs, type VoicingSpec } from '../core/customVoicings';
 import { ALL_DEVICES, evenMix, mixOf, type Mix } from '../core/licks';
 import { getSoloStyle, isStyle, type StyleId } from '../core/soloStyles';
 import { isAltColour, isApproach, isSplitAt, isTensionWhich, type AltColour, type Approach, type SplitAt, type TensionWhich } from '../core/reharm';
@@ -221,6 +222,24 @@ export function loadRhythms(): CustomRhythm[] {
 
 export function saveRhythms(list: readonly CustomRhythm[]): void {
   localStorage.setItem(RHYTHM_KEY, JSON.stringify(list));
+}
+
+const VOICING_KEY = 'toolshed-voicings';
+
+/**
+ * The player's own voicing rules, kept apart from the settings like the rhythms. Register them (as drills) before
+ * loading the settings, which check that the drills they name exist.
+ */
+export function loadVoicingSpecs(): VoicingSpec[] {
+  try {
+    return parseSpecs(JSON.parse(localStorage.getItem(VOICING_KEY) ?? '[]'));
+  } catch {
+    return [];
+  }
+}
+
+export function saveVoicingSpecs(list: readonly VoicingSpec[]): void {
+  localStorage.setItem(VOICING_KEY, JSON.stringify(list));
 }
 
 // Lessons and the practice routine: kept apart from the settings, like the progressions, so a reset never loses them.

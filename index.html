@@ -65,12 +65,14 @@
           <button id="lineTargets" class="tab" role="tab" data-kind="targets" title="Targets: guide tones, chord tones, the invented solo: the chord's notes, on the beat"><span class="tab-art" id="lineArtTargets"></span>Targets</button>
           <button id="lineRuns" class="tab" role="tab" data-kind="runs" title="Runs: the right hand through each chord's scale: steps, 3rds, triads, 7ths"><span class="tab-art" id="lineArtRuns"></span>Runs</button>
         </nav>
-        <select id="compLevel" hidden aria-label="Level"><option value="fundamentals">Fundamentals</option><option value="beyond">Beyond</option></select>
-        <div class="seg level-seg" id="compLevelSeg" data-for="compLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button></div>
+        <select id="compLevel" hidden aria-label="Level"><option value="fundamentals">Fundamentals</option><option value="beyond">Beyond</option><option value="mine">Mine</option></select>
+        <div class="seg level-seg" id="compLevelSeg" data-for="compLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button><button type="button" data-v="mine" class="lv-mine" data-tip="Mine" data-tip-from="lvMineHelp">Mine</button></div>
         <div id="lvFundHelp" class="tip-src"></div>
         <div id="lvBeyondHelp" class="tip-src"></div>
+        <div id="lvMineHelp" class="tip-src"></div>
         <div class="hand-h" id="rhHead"><span class="art" id="artRh"></span>Right hand</div>
-        <div class="drill-row"><select id="exercise" aria-label="Drill"></select><span class="info" data-icon="info" id="exInfo" data-tip-from="exDesc" aria-label="About this drill"></span></div>
+        <div class="drill-row"><select id="exercise" aria-label="Drill"></select><span class="info" data-icon="info" id="exInfo" data-tip-from="exDesc" aria-label="About this drill"></span>
+          <span class="icon-actions" id="vbActions"><button type="button" id="vbEdit" class="icon-btn" data-icon="pencil" data-tip="Edit this voicing's rules" aria-label="Edit voicing" hidden></button><button type="button" id="vbNew" class="icon-btn" data-icon="plus" data-tip="Build a voicing of your own: notes, root, tones, spacing, width" aria-label="New voicing"></button></span></div>
         <div id="exDesc" class="tip-src"></div>
         <div class="rule-chips" id="exRules" role="group" aria-label="Rules: click for examples" hidden></div>
         <div id="soloBox">
@@ -103,8 +105,8 @@
         </div>
         <div id="togetherBox">
           <div class="hand-h"><span class="art" id="artLh"></span>Left hand</div>
-          <select id="lhLevel" hidden aria-label="Level"><option value="fundamentals">Fundamentals</option><option value="beyond">Beyond</option></select>
-        <div class="seg level-seg" id="lhLevelSeg" data-for="lhLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button></div>
+          <select id="lhLevel" hidden aria-label="Level"><option value="fundamentals">Fundamentals</option><option value="beyond">Beyond</option><option value="mine">Mine</option></select>
+        <div class="seg level-seg" id="lhLevelSeg" data-for="lhLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button><button type="button" data-v="mine" class="lv-mine" data-tip="Mine" data-tip-from="lvMineHelp">Mine</button></div>
           <div class="drill-row"><select id="togetherLh" aria-label="Left hand"></select><span class="info" data-icon="info" data-tip-from="lhDesc" aria-label="About this drill"></span></div>
           <div id="lhDesc" class="tip-src"></div>
           <div class="rule-chips" id="lhRules" role="group" aria-label="Left-hand rules: click for examples" hidden></div>
@@ -301,12 +303,12 @@
       </div>
     </div>
     <h3 id="wizDrillHead">Drill</h3>
-    <div class="wiz-seg level-seg" id="wizCompLevel"><button type="button" data-v="fundamentals" class="lv-fund">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond">Beyond the basics</button></div>
+    <div class="wiz-seg level-seg" id="wizCompLevel"><button type="button" data-v="fundamentals" class="lv-fund">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond">Beyond the basics</button><button type="button" data-v="mine" class="lv-mine">Mine</button></div>
     <select id="wizExercise" class="full" aria-label="Drill"></select>
     <div id="wizExDesc" class="help desc"></div>
     <div id="wizLhBox">
       <h3>Left hand</h3>
-      <div class="wiz-seg level-seg" id="wizLhLevel"><button type="button" data-v="fundamentals" class="lv-fund">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond">Beyond the basics</button></div>
+      <div class="wiz-seg level-seg" id="wizLhLevel"><button type="button" data-v="fundamentals" class="lv-fund">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond">Beyond the basics</button><button type="button" data-v="mine" class="lv-mine">Mine</button></div>
       <select id="wizTogetherLh" class="full" aria-label="Left hand"></select>
     </div>
   </section>
@@ -409,6 +411,17 @@
   <label class="row"><span>While playing, Space</span><select id="spaceKey"><option value="pause">pauses and resumes</option><option value="stop">stops</option></select></label>
   <div class="help">Space always starts. A resume counts in a bar, then goes on from the next beat.</div>
   <div class="dlg-actions"><button id="settingsClose" class="primary">Done</button></div>
+</dialog>
+
+<dialog id="voicer" aria-label="Voicing builder">
+  <div class="vb-head"><h2 id="vbTitle">New voicing</h2><input id="vbName" type="text" maxlength="60" autocomplete="off" aria-label="Name"><select id="vbTemplate" aria-label="Start from a template"></select>
+    <div class="vb-foot"><button type="button" id="vbDelete" class="danger">Delete</button><button type="button" id="vbReset" data-tip="Reset to defaults" data-tip-body="Every rule back to the default for one hand or two (whichever this is). The name stays. Cancel still throws away all your changes.">Reset</button><button type="button" id="vbCancel">Cancel</button><button type="button" id="vbSave" class="primary">Save</button></div></div>
+  <p class="vb-note" id="vbNote" role="status" hidden></p>
+  <div class="vb-body">
+    <div class="vb-form" id="vbForm"></div>
+    <div class="vb-preview"><h3>On this chart</h3><p class="vb-status" id="vbStatus"></p><div class="rx-row" id="vbPics"></div>
+      <p class="help">Click a keyboard to hear it. Any voicing that keeps your rules counts in play; these are the ones it suggests.</p></div>
+  </div>
 </dialog>
 
 <dialog id="rulesDlg" aria-label="Rules, by example">

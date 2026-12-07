@@ -17,7 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'toolshed-smoke-'));
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'rootok', 'shapes', 'upper', 'monitor', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'rootok', 'voicings', 'shapes', 'upper', 'monitor', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -73,7 +73,7 @@ try {
   await evaluate(`window.__smokeBase = () => {
     const $ = (id) => document.getElementById(id);
     const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-    for (const d of ['summary', 'wizard', 'settingsDlg', 'builder', 'lessons']) if ($(d).open) $(d).close();
+    for (const d of ['summary', 'wizard', 'settingsDlg', 'builder', 'lessons', 'voicer']) if ($(d).open) $(d).close();
     if (window.__toolshed.session) window.__toolshed.app.stop(false); // a running session folds the sidebar
     window.__toolshed.app.setLoop(null);
     if ($('stopGo').checked) $('stopGo').click();
@@ -1050,6 +1050,137 @@ try {
     check(r.before.includes('no root') && !r.after.includes('no root') && r.drillAttr === 'lh-rootless-4+root', 'root OK: the rules chips allow the root: ' + r.before + ' → ' + r.after);
     check(r.sum.includes('root OK'), 'root OK: in the Playing summary: ' + r.sum);
     check(r.graded === 'lh-rootless-4+root', 'root OK: the session grades with the root version: ' + r.graded);
+  });
+
+  // The player's own voicings: built from a template, saved under Mine, graded by its rules (and why not), edited to
+  // two hands, kept across a reload's storage, deleted; Mine with nothing built opens the builder
+  await section('voicings', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const pressed = (seg) => $(seg).querySelector('[aria-pressed=true]')?.dataset.v;
+      const chips = () => [...$('exRules').querySelectorAll('.rchip')].map((b) => b.textContent).join();
+      const T = window.__toolshed;
+      const before = localStorage.getItem('toolshed-voicings');
+      $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('handSpan', '14');
+      const out = { newShown: !$('vbActions').hidden && !$('vbNew').hidden, editHidden: $('vbEdit').hidden };
+      $('vbNew').click();
+      out.open = $('voicer').open; out.title = $('vbTitle').textContent;
+      const tpl = $('vbTemplate'); tpl.value = 'shell'; tpl.dispatchEvent(new Event('change'));
+      out.root = $('vbForm').querySelector('[data-k=root][aria-pressed=true]')?.dataset.v;
+      // hover help shows over the modal (in its top layer), with the words
+      $('vbForm').querySelector('[data-k=root][data-v=top]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      const card = $('voicer').querySelector(':scope > .tip');
+      out.tip = !!card && !card.hidden && card.getBoundingClientRect().width > 0 ? card.textContent : 'none';
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      // shells hold three Musts (root, 3rd, 7th): two notes is greyed out, and a click says why
+      const two = $('vbForm').querySelector('[data-k=notes][data-v="2"]');
+      out.twoBlocked = two.getAttribute('aria-disabled'); two.click();
+      out.blockedSays = $('vbNote').textContent + ' ' + T.app.voicer.current().notes;
+      // the 9th made a Must: the notes rise to hold it; Never again: back down to the tones left
+      $('vbForm').querySelector('[data-k="tone:9"][data-v=must]').click();
+      out.raised = T.app.voicer.current().notes + ' ' + $('vbNote').textContent;
+      $('vbForm').querySelector('[data-k="tone:9"][data-v=never]').click();
+      out.lowered = String(T.app.voicer.current().notes);
+      // width: press on the 8ve, drag to the 9th; the arrow key nudges the top end back; Avoid toggles flip
+      const keyAt = (label) => {
+        const svg = $('vbForm').querySelector('#vbWidth svg'), r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+        const mk = [...svg.querySelectorAll('.mk')].find((t) => t.textContent === label);
+        return { clientX: r.left + ((+mk.getAttribute('x') - vb.x) / vb.width) * r.width, clientY: r.top + 10, bubbles: true };
+      };
+      $('vbForm').querySelector('#vbWidth svg').dispatchEvent(new PointerEvent('pointerdown', keyAt('8ve')));
+      out.widthDown = T.app.voicer.current().maxSpan;
+      document.dispatchEvent(new PointerEvent('pointermove', keyAt('9th')));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      out.widthDrag = T.app.voicer.current().maxSpan + ' ' + $('vbForm').querySelector('.vb-width-words').textContent;
+      $('vbForm').querySelector('#vbWidth svg').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      out.widthKey = T.app.voicer.current().maxSpan + ' ' + (document.activeElement?.closest('#vbWidth') !== null);
+      const m9 = () => $('vbForm').querySelector('[data-k=noMinor9]');
+      const was = m9().getAttribute('aria-pressed'); m9().click();
+      out.avoid = was + '>' + m9().getAttribute('aria-pressed') + ' ' + T.app.voicer.current().noMinor9;
+      m9().click();
+      T.app.voicer.showPreview();
+      out.status = $('vbStatus').className + ' ' + $('vbStatus').textContent; out.pics = $('vbPics').querySelectorAll('.vb-pic').length;
+      $('vbName').value = 'Smoke shells'; $('vbName').dispatchEvent(new Event('input'));
+      $('vbSave').click();
+      out.closed = !$('voicer').open;
+      out.drill = $('exercise').value; out.option = $('exercise').selectedOptions[0]?.textContent; out.level = pressed('compLevelSeg');
+      out.chips = chips(); out.editShown = !$('vbEdit').hidden; out.rootOkOff = $('rootOk').disabled;
+      out.stored = JSON.parse(localStorage.getItem('toolshed-voicings') || '[]').map((x) => x.name).join();
+      // play it: D F C on Dm7 (right), B F G on G7 (right notes, the root not on the bottom)
+      $('startBtn').click();
+      const S = T.session;
+      out.graded = S.grading.grader?.drill?.id;
+      const at = async (beat) => { const t = S.tempoMap.beatToTime(beat); while (T.heardNow() < t) await sleep(2); };
+      const down = (ns) => ns.forEach((n, i) => T.app.noteOn(n, 90, performance.now() + i * 8));
+      const up = (ns) => ns.forEach((n) => T.app.noteOff(n));
+      await at(0.1); down([50, 53, 60]);
+      await at(3.8); up([50, 53, 60]); down([59, 65, 67]);
+      await at(4.6); out.fb = $('fbMain').textContent;
+      await at(5); up([59, 65, 67]);
+      T.app.stop(false);
+      out.log = [...document.querySelectorAll('#log div')].reverse().map((d) => d.className + ': ' + d.innerText);
+      // edit: two hands now: it moves to the Two hands sub-tab
+      $('vbEdit').click();
+      out.editTitle = $('vbTitle').textContent; out.editName = $('vbName').value; out.delShown = !$('vbDelete').hidden;
+      $('vbForm').querySelector('[data-k=hands][data-v="2"]').click();
+      $('vbSave').click();
+      out.wide = $('handWide').getAttribute('aria-selected') + ' ' + ($('exercise').value === out.drill) + ' ' + T.app.settings.compDrill;
+      // delete: back to the default two-hand drill, nothing under Mine; Mine then opens the builder
+      const conf = window.confirm; window.confirm = () => true;
+      $('vbEdit').click(); $('vbDelete').click(); window.confirm = conf;
+      out.afterDelete = $('exercise').value + ' ' + localStorage.getItem('toolshed-voicings');
+      $('compLevelSeg').querySelector('[data-v=mine]').click();
+      out.mineOpens = $('voicer').open + ' ' + $('vbTitle').textContent + ' ' + $('vbDelete').hidden + ' ' + pressed('compLevelSeg');
+      $('vbCancel').click();
+      if (before === null) localStorage.removeItem('toolshed-voicings'); else localStorage.setItem('toolshed-voicings', before);
+      return out;
+    })()`);
+    if (VERBOSE) console.log(r);
+    check(r.newShown && r.editHidden && r.open && r.title === 'New voicing' && r.root === 'bottom', `builder opens; a template sets the rules: ${JSON.stringify(r)}`);
+    check(r.tip.startsWith('Root on top') && r.tip.includes('highest note'), `hover help shows inside the builder: ${r.tip}`);
+    check(r.twoBlocked === 'true' && r.blockedSays.includes("Can't: 3 tones are Must") && r.blockedSays.endsWith(' 3'), `too few notes for the Musts is greyed out and explained: ${r.blockedSays}`);
+    check(r.raised.startsWith('4 Also set: Notes: 4') && r.lowered === '3', `a new Must raises the notes, a Never lowers them: ${r.raised} / ${r.lowered}`);
+    check(r.widthDown === 12 && r.widthDrag.startsWith('14 ') && r.widthDrag.includes('a 9th') && r.widthKey === '13 true', `width: drag the band's end, arrow keys nudge it: ${r.widthDown} / ${r.widthDrag} / ${r.widthKey}`);
+    check(/^(true>false false|false>true true)$/.test(r.avoid), `an Avoid toggle flips: ${r.avoid}`);
+    check(r.status.startsWith('vb-status good') && r.pics === 3, `live preview on the chart's changes: ${r.status} (${r.pics})`);
+    check(r.closed && r.drill.startsWith('my:') && r.option === 'Smoke shells' && r.level === 'mine' && r.stored.includes('Smoke shells'), `saved under Mine and stored: ${JSON.stringify(r)}`);
+    check(r.chips.includes('3 notes') && r.chips.includes('root low') && r.editShown && r.rootOkOff, `rule chips read off it; Root OK steps aside: ${r.chips}`);
+    check(r.graded === r.drill, `the session grades it: ${r.graded}`);
+    const tones = r.log.map((l) => l.split(':')[0]);
+    check(tones[0] === 'good' && tones[1] === 'bad' && r.fb.includes('Right notes, but the bottom note must be the root'), `graded by its rules, and why not: ${r.log.join(' / ')} · ${r.fb}`);
+    check(r.editTitle === 'Edit voicing' && r.editName === 'Smoke shells' && r.delShown, `edit opens on it: ${JSON.stringify(r)}`);
+    check(r.wide === 'true true lh-guide-pairs', `two hands moves it to the Two hands sub-tab: ${r.wide}`);
+    check(r.afterDelete === 'wide-drop2 []', `delete falls back to the default: ${r.afterDelete}`);
+    check(r.mineOpens === 'true New voicing true fundamentals', `Mine with nothing built opens the builder: ${r.mineOpens}`);
+    const rs = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), V = window.__toolshed.app.voicer;
+      $('tabComping').click(); $('vbNew').click();
+      const out = { fresh: $('vbReset').disabled };
+      const t = $('vbTemplate'); t.value = 'quartal'; t.dispatchEvent(new Event('change'));
+      $('vbName').value = 'Kept'; $('vbName').dispatchEvent(new Event('input'));
+      out.changed = $('vbReset').disabled;
+      $('vbReset').click();
+      const s = V.current();
+      out.after = [s.notes, s.root, s.maxSpan, s.steps.length, s.name, $('vbReset').disabled, $('vbNote').textContent].join(' ');
+      $('vbCancel').click();
+      return out;
+    })()`);
+    check(rs.fresh === true && rs.changed === false && rs.after === '4 none 12 11 Kept true Reset: every rule back to the default.', `Reset puts the rules back, keeps the name: ${JSON.stringify(rs)}`);
+    if (SHOTS) { // the builder, one hand and two
+      for (const [tpl, name, hover] of [['shell', 'voicer-one-hand', '[data-k=notes][data-v="2"]'], ['spread', 'voicer-two-hands', '[data-k="tone:11"][data-v=must]']]) {
+        await evaluate(`(() => {
+          const $ = (id) => document.getElementById(id);
+          $('tabComping').click(); $('vbNew').click();
+          const t = $('vbTemplate'); t.value = '${tpl}'; t.dispatchEvent(new Event('change'));
+          window.__toolshed.app.voicer.showPreview(); $('vbName').blur();
+          ${name === 'voicer-two-hands' ? "$('voicer').scrollTop = 300;" : "$('vbForm').querySelector('[data-k=width][data-v=\"10-16\"]').click();"}
+          $('vbForm').querySelector('${hover}').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        })()`);
+        await shot(name);
+        await evaluate(`document.getElementById('vbCancel').click()`);
+      }
+    }
   });
 
   await section('shapes', async () => {

@@ -197,7 +197,7 @@ export function artTogether(): string {
 }
 
 /** A right hand seen from above, palm down (thumb on the left), in a 36×40 box; `mirror` makes it a left hand. */
-function hand(x: number, mirror: boolean, cls: string): string {
+export function hand(x: number, mirror: boolean, cls: string): string {
   const fingers = [[9, 8], [14.4, 4], [19.8, 5.5], [25.2, 10]] // index, middle, ring, pinky: x, top
     .map(([fx, top]) => `<rect x="${fx}" y="${top}" width="4.6" height="${22 - top}" rx="2.3"/>`).join('');
   const body = `<rect x="8.6" y="16" width="21.4" height="21" rx="6"/>${fingers}`

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { parseChartText } from '../core/chart';
 import { ConstantTempoMap } from '../core/tempoMap';
 import { createVoicingGrader } from '../core/voicingGrader';
-import { LH_RANGE } from '../core/voicings';
-import { axis, changeDetail, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText, voiceChips } from './report';
+import { getVoicingDrill, LH_RANGE, voicingForm } from '../core/voicings';
+import { abBadge } from './format';
+import { axis, changeDetail, changeTip, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText, voiceChips } from './report';
 
 const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
 function session(voicings: (number[] | null)[]) {
@@ -47,7 +48,8 @@ describe('session report', () => {
     expect(movementChart(many, 300)).toContain('width="' + (26 + 6 + 120 * 10) + '"'); // 10 px per change, scrolls
   });
   it('explains a change in the tooltip', () => {
-    expect(tooltipText(tl[2])).toBe('<b>Cmaj7</b> · bar 3<br>moved 5 · smoothest 3 · <b>+2</b> (planning ahead)');
+    expect(tooltipText(tl[2])).toBe(`<b>Cmaj7</b> · bar 3 ${abBadge('A')}<br>moved 5 · smoothest 3 · <b>+2</b> (planning ahead)`);
+    expect(tooltipText(tl[1])).toContain(abBadge('B')); // F A B E
     expect(tooltipText(tl[0])).toContain('first voicing');
   });
   it('shows both voicings on keyboards, with a chip per voice', () => {
@@ -56,6 +58,16 @@ describe('session report', () => {
     expect(html).toContain('Smoothest');
     expect(html).toContain('+2');
     expect(html.match(/<svg class="minikbd/g)).toHaveLength(2);
+  });
+  it('badges each voicing A or B', () => {
+    const four = getVoicingDrill('lh-rootless-4');
+    const e = tl[2], c = e.change.chord;
+    const html = changeDetail(e, {}, (notes) => voicingForm(notes, c, four));
+    // you: E G B D (A); smoothest: E A B D (A)
+    expect(html).toContain(`You played ${abBadge('A')}`);
+    expect(html).toContain(`Smoothest ${abBadge('A')}`);
+    const tip = changeTip({ chord: c, bar: 2, played: e, suggested: [47, 50, 52, 57], from: [53, 57, 59, 64], held: false, form: (notes) => voicingForm(notes, c, four) });
+    expect(tip).toContain(`Suggested ${abBadge('B')}`); // B D E A: the 7th at the bottom
   });
   it('names each voice move', () => {
     const e = tl[2];

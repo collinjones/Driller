@@ -5,8 +5,8 @@ import type { GradeEvent, Slot, Summary } from '../core/grader';
 import { midiName } from '../core/notes';
 import { upperTriad } from '../core/voicingShapes';
 import type { VoicingEvent, VoicingSummary } from '../core/voicingGrader';
-import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, type Range, type RuleException, type Shape, type VoicingDrill } from '../core/voicings';
-import { noteLbl, pretty, signedMs } from './format';
+import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, voicingForm, type Range, type RuleException, type Shape, type VoicingDrill } from '../core/voicings';
+import { abBadge, noteLbl, pretty, signedMs } from './format';
 
 export type Tone = 'good' | 'bad' | 'warn' | 'miss';
 
@@ -145,7 +145,8 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
     return { tone: 'miss', log: `<b>${pretty(r.change.chord.sym)}</b> bar ${r.change.seg.bar + 1}: no voicing` };
   }
   if (r.kind === 'voicingHeld') {
-    return { tone: 'good', log: `<b>${pretty(r.change.chord.sym)}</b> bar ${r.change.seg.bar + 1}: held ${names(r.notes, r.change.chord)}` };
+    const f = voicingForm(r.notes, r.change.chord, drill);
+    return { tone: 'good', log: `<b>${pretty(r.change.chord.sym)}</b> bar ${r.change.seg.bar + 1}: held ${names(r.notes, r.change.chord)}${f ? ` · ${f}` : ''}` };
   }
   const c = r.change.chord;
   const sym = pretty(c.sym);
@@ -157,11 +158,17 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   const m = r.move;
   const top = r.top ? ' ' + topText(r.top.from, r.top.to, c) : '';
   const moveLog = !m ? '' : m.sameChord ? (m.moved ? ` · re-voiced, moved ${m.moved}` : " · same voicing") : ` · moved ${m.moved} (smoothest ${m.best})`;
-  const log = `<b>${sym}</b> ${loc}: ${names(r.notes, c)}${moveLog}${again}`;
   const ck = r.check;
+  // rootless A/B: a badge on every verdict's headline (the hand shape played, right or wrong), a letter in the log
+  const ab = ck.form ? ` ${abBadge(ck.form)}` : '';
+  const log = `<b>${sym}</b> ${loc}: ${names(r.notes, c)}${ck.form ? ` · ${ck.form}` : ''}${moveLog}${again}`;
+  const bestForm = m && !m.sameChord ? voicingForm(m.bestVoicing, c, drill, r.next) : null;
+  const best = m ? `${bestForm ? `${abBadge(bestForm)} ` : ''}<b>${names(m.bestVoicing, c)}</b>` : '';
+  const switchAB = bestForm && ck.form && bestForm !== ck.form ? ` The smoothest was the ${bestForm} form, not ${ck.form}.` : '';
 
   if (r.verdict === 'wrong') {
     let main: string;
+    const why = ck.badShape ? drill.whyNot?.([...r.notes].sort((a, b) => a - b), c, r.next) ?? null : null;
     if (ck.unaltered) {
       main = `✗ Alter ${sym}: it resolves to ${pretty(r.next!.sym)}, so use ${pretty('b9')}, ${pretty('#9')} or ${pretty('b13')}`;
     } else if (ck.wrong.length === 1) {
@@ -174,19 +181,21 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
       main = `✗ Missing the ${andList(ds.map((d) => fn(d.label)))} (${ds.map((d) => noteLbl(d.name)).join(', ')})`;
     } else if (ck.count !== ck.size) {
       main = `✗ Play ${ck.size} notes (you played ${ck.count})`;
+    } else if (why) {
+      main = `✗ Right notes, but ${why}`; // the player's own rules: say which one
     } else if (ck.badShape) {
       main = `✗ Right notes, but not ${drill.shapes!(c, r.next).some((sh) => sh.name) ? drill.shapeWord : 'in close position'}`;
     } else {
       main = `✗ Use ${ck.size} different notes`;
     }
-    return { tone: 'bad', main: main + again, sub: voicingRecipe(c, drill, range, r.next), log: log + (ck.unaltered ? ' · not altered' : ' · wrong notes') };
+    return { tone: 'bad', main: main + ab + again, sub: voicingRecipe(c, drill, range, r.next), log: log + (ck.unaltered ? ' · not altered' : ' · wrong notes') };
   }
 
   if (r.verdict === 'range') {
     if (ck.tooWide && range.reach !== undefined) {
       const span = r.notes[r.notes.length - 1] - r.notes[0];
       return {
-        tone: 'warn', main: '~ Right notes, but wider than your hand',
+        tone: 'warn', main: '~ Right notes, but wider than your hand' + ab,
         sub: `It spans ${plural(span, 'semitone')}; your hand span is set to ${handSpanName(range.reach)} (${range.reach}). Use a shape that fits under your hand.`,
         log: log + ' · too wide',
       };
@@ -195,14 +204,14 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
       const gap = r.notes[1] - r.notes[0];
       const name = ({ 1: 'half step', 2: 'whole step', 3: 'minor 3rd', 4: 'major 3rd' } as Record<number, string>)[gap];
       return {
-        tone: 'warn', main: '~ Right notes, but muddy at the bottom',
+        tone: 'warn', main: '~ Right notes, but muddy at the bottom' + ab,
         sub: `A ${name} at the bottom blurs below ${noteLbl(midiName(LOW_INTERVAL_LIMITS[gap]))}. Use the other shape or move up an octave.`,
         log: log + ' · muddy',
       };
     }
     const low = ck.below.length > 0;
     return {
-      tone: 'warn', main: `~ Right notes, but too ${low ? 'low' : 'high'}`,
+      tone: 'warn', main: `~ Right notes, but too ${low ? 'low' : 'high'}${ab}`,
       sub: `Keep ${drill.reach === 'left' ? 'left-hand ' : ''}voicings between ${rangeText(ck.stretch?.range ?? range)}${ck.stretch ? ' (stretched for this chord: nothing fits the range)' : ''}. When the smoothest path runs out of room, jump ${low ? 'up' : 'down'} an octave and start again.`,
       log: log + ` · too ${low ? 'low' : 'high'}`,
     };
@@ -210,8 +219,8 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
 
   if (r.verdict === 'vl') {
     return {
-      tone: 'warn', main: `~ Right notes, but not the closest move`,
-      sub: `You moved ${plural(m!.moved, 'semitone')}. Smoothest: <b>${names(m!.bestVoicing, c)}</b> (${plural(m!.best, 'semitone')}).${top}`,
+      tone: 'warn', main: `~ Right notes, but not the closest move${ab}`,
+      sub: `You moved ${plural(m!.moved, 'semitone')}. Smoothest: ${best} (${plural(m!.best, 'semitone')}).${switchAB}${top}`,
       log: log + ' · big move',
     };
   }
@@ -221,10 +230,11 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
   else if (m.sameChord) sub = m.moved === 0 ? 'Same chord, same voicing.' : `Same chord, re-voiced: moved ${plural(m.moved, 'semitone')}. Fine on a held chord.`;
   else if (m.moved <= m.best) sub = `Smoothest move: ${plural(m.moved, 'semitone')} in total${m.common ? `, ${plural(m.common, 'note')} held` : ''}.`;
   else if (m.planned) sub = `A bigger move than the closest (${m.moved} vs ${m.best}), but it sets up the next changes without a jump. Good planning.`;
-  else sub = `Moved ${m.moved}; the smoothest was ${m.best} (<b>${names(m.bestVoicing, c)}</b>). Close enough.`;
+  else sub = `Moved ${m.moved}; the smoothest was ${m.best} (${best}). Close enough.${switchAB}`;
   // the notes' functions are on the keyboard picture below the text, so the headline stays short
   const triad = ck.shape ? upperTriad(ck.shape, c) : null; // name the triad: "A triad (II)", not just "II triad"
-  const shape = !ck.shape ? '' : triad ? ` · ${pretty(triad.sym)} triad (${triad.degree})` : ` · ${ck.shape.length <= 2 ? 'shape ' : ''}${ck.shape}`;
+  const shape = ck.form ? `${ab}${ck.shape?.endsWith('+ R') ? ' + root' : ''}` // rootless: its A/B badge
+    : !ck.shape ? '' : triad ? ` · ${pretty(triad.sym)} triad (${triad.degree})` : ` · ${ck.shape.length <= 2 ? 'shape ' : ''}${ck.shape}`;
   const ex = ck.exception && ck.stretch ? ` ${exceptionWords(sym, ck.stretch, range)}` : '';
   return { tone: 'good', main: `✓ ${sym}${shape}${again}`, sub: sub + top + ex, log: log + (ex ? ' · exception' : '') };
 }
@@ -255,6 +265,13 @@ export function voicingSummaryParagraphs(sum: VoicingSummary): { paragraphs: str
   if (sum.vlChecked) {
     const close = sum.leeway ? `, and within ${plural(sum.leeway, 'semitone')} of it <b>${sum.vlOk}/${sum.vlChecked}</b>` : '';
     p.push(`You found the smoothest move <b>${sum.vlBest}/${sum.vlChecked}</b> times${close}.`);
+  }
+  // rootless A/B: how many of each, and whether the hand alternated between them at the changes
+  const forms = sum.timeline.flatMap((e) => (e.kind === 'voicing' && e.check.form ? [e.check.form] : []));
+  if (forms.length >= 2) {
+    const a = forms.filter((f) => f === 'A').length, b = forms.length - a;
+    const switches = forms.slice(1).filter((f, i) => f !== forms[i]).length;
+    p.push(`You played <b>${a}</b> ${abBadge('A')} and <b>${b}</b> ${abBadge('B')} voicings, switching form ${plural(switches, 'time')}${!a || !b ? `: try the ${a ? 'B' : 'A'} form too, it keeps the hand in one place` : ''}.`);
   }
   if (sum.outOfRange) p.push(`${plural(sum.outOfRange, 'voicing')} left the ${rangeText(sum.range)} range or got muddy at the bottom.`);
   if (sum.wrong) p.push(`${plural(sum.wrong, 'voicing')} had wrong or missing notes.`);

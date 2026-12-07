@@ -4,6 +4,7 @@ import { createGrader } from '../core/grader';
 import { ConstantTempoMap } from '../core/tempoMap';
 import { createVoicingGrader } from '../core/voicingGrader';
 import { getVoicingDrill, LH_RANGE } from '../core/voicings';
+import { abBadge } from './format';
 import { messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs } from './messages';
 
 const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
@@ -75,7 +76,7 @@ describe('voicing messages', () => {
   });
   it('praises the smoothest move and follows the top note', () => {
     const g = vg();
-    expect(msg(strike(g, [53, 57, 60, 64], 0)).main).toBe('✓ Dm7 · shape A');
+    expect(msg(strike(g, [53, 57, 60, 64], 0)).main).toBe(`✓ Dm7 ${abBadge('A')}`);
     const m = msg(strike(g, [53, 57, 59, 64], 3.5)); // anticipated
     expect(m.tone).toBe('good');
     expect(m.sub).toBe('Smoothest move: 1 semitone in total, 3 notes held. Top note stays on E4.');
@@ -86,7 +87,9 @@ describe('voicing messages', () => {
     strike(g, [53, 57, 60, 64], 0);
     const big = msg(strike(g, [59, 64, 65, 69], 4));
     expect(big.tone).toBe('warn');
-    expect(big.sub).toContain('Smoothest: <b>F3 A3 B3 E4</b> (1 semitone)');
+    expect(big.main).toBe(`~ Right notes, but not the closest move ${abBadge('A')}`); // B E F A: the 3rd at the bottom
+    expect(big.sub).toContain(`Smoothest: ${abBadge('B')} <b>F3 A3 B3 E4</b> (1 semitone). The smoothest was the B form, not A.`);
+    expect(big.log).toContain('B3 E4 F4 A4 · A');
     const wrong = msg(strike(g, [52, 55, 59, 60], 8));
     expect(wrong.main).toBe('✗ C is the root of Cmaj7');
     expect(msg(strike(g, [52, 55, 62, 71], 12)).main).toBe('✗ Right notes, but not an A or B shape'); // E G D B, spread; bar 4 (Cmaj7 again)
@@ -108,5 +111,12 @@ describe('voicing messages', () => {
     const sum = g.summary();
     expect(voicingStatBlocks(sum)[0].value).toBe('100%');
     expect(voicingSummaryParagraphs(sum).paragraphs[0]).toBe('You found the smoothest move <b>2/2</b> times, and within 2 semitones of it <b>2/2</b>.');
+    // F A C E (A), F A B E (B), E A B D (A)
+    expect(voicingSummaryParagraphs(sum).paragraphs[1]).toBe(`You played <b>2</b> ${abBadge('A')} and <b>1</b> ${abBadge('B')} voicings, switching form 2 times.`);
+  });
+  it('leaves A/B out of drills that don\'t voice in it', () => {
+    const pairs = getVoicingDrill('lh-guide-pairs');
+    const g = createVoicingGrader({ chart, drillId: 'lh-guide-pairs', tempoMap: vmap, range: LH_RANGE });
+    expect(voicingMessage(strike(g, [53, 60], 0), chart, pairs, LH_RANGE).main).not.toContain('class="ab');
   });
 });

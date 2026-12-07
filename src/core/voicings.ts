@@ -34,11 +34,12 @@ export interface Taste {
  * with nothing written stays unaltered. 'beyond': the player's own colours (altered dominants, sus, #11) and
  * style vocabularies.
  */
-export type Level = 'fundamentals' | 'beyond';
+export type Level = 'fundamentals' | 'beyond' | 'mine';
 
 export const LEVELS: { id: Level; name: string; blurb: string }[] = [
   { id: 'fundamentals', name: 'Fundamentals', blurb: 'Fundamentals: guide tones, shells and textbook colours (9 and 13). Unaltered dominants.' },
   { id: 'beyond', name: 'Beyond the basics', blurb: 'Beyond the basics: altered dominants, sus and ♯11, and the shapes of particular players.' },
+  { id: 'mine', name: 'Mine', blurb: 'Mine: voicings you build to your own rules: notes, root, tones, spacing, width.' },
 ];
 
 /** Colours a fundamentals drill leaves off a dominant with nothing written: b9, #9, #11, b13. */
@@ -67,6 +68,13 @@ export interface VoicingDrill {
   colors(chord: Chord, next?: Chord): number[];
   /** If set, the voicing must be one of these shapes, spanning at most maxSpan. */
   shapes?(chord: Chord, next?: Chord): Shape[];
+  /**
+   * A voicing (sorted low to high) in the drill's rules, when they reach past its listed shapes (the player's own
+   * voicings: any stacking that keeps the rules counts, not only the ones suggested). Overrides matching by shapes.
+   */
+  match?(sorted: number[], chord: Chord, next?: Chord): Shape | null;
+  /** Which spacing rule a voicing with the right notes breaks, in a few words (null: none). */
+  whyNot?(sorted: number[], chord: Chord, next?: Chord): string | null;
   /** A plain dominant that resolves (a 5th down, or a half step down) must take b9, #9 or b13. */
   alterResolving?: boolean;
   /** Widest voicing (semitones, bottom to top) the drill allows and suggests. */
@@ -473,14 +481,27 @@ export const VOICING_DRILLS: Record<string, VoicingDrill> = Object.fromEntries(D
 export const ROOT_SUFFIX = '+root';
 const baseId = (id: string) => (id.endsWith(ROOT_SUFFIX) ? id.slice(0, -ROOT_SUFFIX.length) : id);
 
-export const isVoicingDrill = (id: string): boolean => baseId(id) in VOICING_DRILLS;
+/** The player's own voicings (see customVoicings), registered by the app as it loads and after every edit. */
+let customDrills: Record<string, VoicingDrill> = {};
 
-/** The id a session and the rules use: the drill's own, or its root version when the player allows the root. */
-export const drillIdWithRoot = (id: string, rootOk: boolean): string => (rootOk && isVoicingDrill(id) ? baseId(id) + ROOT_SUFFIX : id);
+/** Replace the player's drills. Cached voicings of the old versions go. */
+export function setCustomDrills(list: VoicingDrill[]): void {
+  customDrills = Object.fromEntries(list.map((d) => [d.id, d]));
+  clearVoicingCaches();
+}
+
+/** Every drill, built-in first, then the player's own. */
+export const allVoicingDrills = (): VoicingDrill[] => [...DRILL_LIST, ...Object.values(customDrills)];
+
+export const isVoicingDrill = (id: string): boolean => baseId(id) in VOICING_DRILLS || id in customDrills;
+
+/** The id a session and the rules use: the drill's own, or its root version when the player allows the root (the player's own voicings set the root themselves). */
+export const drillIdWithRoot = (id: string, rootOk: boolean): string => (rootOk && baseId(id) in VOICING_DRILLS ? baseId(id) + ROOT_SUFFIX : id);
 
 const withRootCache = new Map<string, VoicingDrill>();
 
 export function getVoicingDrill(id: string): VoicingDrill {
+  if (id in customDrills) return customDrills[id];
   const d = VOICING_DRILLS[baseId(id)];
   if (!d) throw new Error('Unknown voicing drill ' + id);
   if (id === d.id) return d;
@@ -591,6 +612,8 @@ export interface VoicingCheck {
   shape: string | null;
   /** Right notes, but not one of the drill's shapes. */
   badShape: boolean;
+  /** Rootless A or B (see `voicingForm`): null when the drill doesn't voice in A/B or the notes aren't either. */
+  form: AbForm | null;
   /** The bottom two notes are closer than their low-interval limit allows. */
   muddy: boolean;
   /** Wider than the player's hand span. */
@@ -628,6 +651,7 @@ export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill,
   const exception = !!stretch && ok && inRange && (notes.some((n) => n < range.lo || n > range.hi) || mud);
   return {
     wrong, missing, doubled, count: notes.length, size, ok, shape: shape?.name ?? null, badShape,
+    form: drill.shapes ? formFrom(shape, notes, chord, drill, next) : null,
     below, above, muddy, tooWide, unaltered, inRange, stretch, exception,
   };
 }
@@ -644,9 +668,57 @@ export function voicingTriad(notes: number[], chord: Chord, drill: VoicingDrill,
   return triadKeys(sorted, drill.shapes ? matchShape(sorted, chord, drill, next)?.name ?? null : null, chord);
 }
 
+/** A rootless voicing's form: A has the 3rd at the bottom (3 · 5/13 · 7 · 9), B the 7th (7 · 9 · 3 · 5/13). */
+export type AbForm = 'A' | 'B';
+
+/** The form a shape's name gives: "A", "B", and Root OK's "A + R" / "B + R". */
+export const shapeForm = (name: string | null | undefined): AbForm | null => {
+  const m = name ? /^([AB])(?: \+ R)?$/.exec(name) : null;
+  return m ? (m[1] as AbForm) : null;
+};
+
+/**
+ * A or B read off the notes alone, whatever the drill: four different notes within an octave, no root, holding the
+ * 3rd and 7th (the 6th on a 6 chord, the 4th on sus); the 3rd at the bottom is A, the 7th B (Dm7: F A C E is A,
+ * C E F A is B). Diminished chords have no A/B (any inversion is the same shape). Null for anything else.
+ */
+export function rootlessForm(notes: number[], chord: Chord): AbForm | null {
+  const s = [...new Set(notes)].sort((a, b) => a - b);
+  if (s.length !== 4 || s[3] - s[0] >= 12 || chord.type === 'dim7') return null;
+  const rels = s.map((n) => relOf(n, chord));
+  if (new Set(rels).size !== 4 || rels.includes(0) || !rels.includes(chord.third) || !rels.includes(chord.seventh)) return null;
+  return rels[0] === chord.third ? 'A' : rels[0] === chord.seventh ? 'B' : null;
+}
+
+/** Does the drill voice this chord in A/B? Its shapes here are A and B, or it's the player's own one-hand voicing. */
+export function voicesAB(drill: VoicingDrill, chord: Chord, next?: Chord): boolean {
+  if (!drill.shapes) return false;
+  if (drill.id.startsWith('my:')) return drill.reach !== 'wide';
+  return drill.shapes(chord, next).some((sh) => shapeForm(sh.name));
+}
+
+function formFrom(shape: Shape | null, notes: number[], chord: Chord, drill: VoicingDrill, next?: Chord): AbForm | null {
+  if (!voicesAB(drill, chord, next)) return null;
+  // a shape the drill knows names its form; the player's own voicings, and voicings off the drill's shapes
+  // (wrong notes, too wide), are read off the notes
+  if (shape && !drill.id.startsWith('my:')) return shapeForm(shape.name);
+  return rootlessForm(notes, chord);
+}
+
+/**
+ * A voicing's rootless form, A or B, as the drill sees it: by the shape it matches, or read off the notes when it
+ * matches none. Null when the drill doesn't voice this chord in A/B (shells, 4ths, drop 2, diminished…).
+ */
+export function voicingForm(notes: number[], chord: Chord, drill: VoicingDrill, next?: Chord): AbForm | null {
+  if (!notes.length || !drill.shapes) return null;
+  const sorted = [...notes].sort((a, b) => a - b);
+  return formFrom(matchShape(sorted, chord, drill, next), sorted, chord, drill, next);
+}
+
 /** The shape a voicing (sorted low to high) is in, if it's one of the drill's shapes within its span. */
 function matchShape(sorted: number[], chord: Chord, drill: VoicingDrill, next?: Chord): Shape | null {
   if (!sorted.length || !drill.shapes || sorted[sorted.length - 1] - sorted[0] > drill.maxSpan) return null;
+  if (drill.match) return drill.match(sorted, chord, next);
   const rels = sorted.map((n) => relOf(n, chord));
   const steps = sorted.slice(1).map((n, i) => n - sorted[i]);
   return drill.shapes(chord, next).find((sh) => sh.rels.length === rels.length && sh.rels.every((r, i) => r === rels[i])
@@ -753,7 +825,16 @@ export interface RuleException { kind: 'register' | 'mud'; by: number; range: Ra
 /** How far the register may stretch: an octave, so any shape the hand can hold finds a place. */
 export const MAX_STRETCH = 12;
 
-const cache = new Map<string, { list: Candidate[]; ex: RuleException | null }>();
+/**
+ * Each drill's voicings, by chord and range. Keyed by the drill itself, not its id: the player's own voicings keep
+ * their id through every edit, and each edit builds a new drill.
+ */
+let cache = new WeakMap<VoicingDrill, Map<string, { list: Candidate[]; ex: RuleException | null }>>();
+
+/** Forget every drill's cached voicings. */
+export function clearVoicingCaches(): void {
+  cache = new WeakMap();
+}
 
 /** How the rules bend for `chord` in `range` (null: a legal voicing fits). */
 export function ruleException(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): RuleException | null {
@@ -766,8 +847,10 @@ function candidates(chord: Chord, drill: VoicingDrill, range: Range, next?: Chor
 }
 
 function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): { list: Candidate[]; ex: RuleException | null } {
-  const key = `${drill.id}|${chord.sym}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
-  const hit = cache.get(key);
+  const key = `${chord.sym}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
+  let mine = cache.get(drill);
+  if (!mine) cache.set(drill, (mine = new Map()));
+  const hit = mine.get(key);
   if (hit) return hit;
   const stretched = (by: number): Range => ({ ...range, lo: range.lo - by, hi: range.hi + by });
   let found: { list: Candidate[]; ex: RuleException | null } = { list: legalIn(chord, drill, range, range, next, false), ex: null };
@@ -778,8 +861,8 @@ function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Ch
       if (list.length) found = { list, ex: { kind, by, range: r } };
     }
   }
-  if (cache.size > 500) cache.clear();
-  cache.set(key, found);
+  if (mine.size > 500) mine.clear();
+  mine.set(key, found);
   return found;
 }
 

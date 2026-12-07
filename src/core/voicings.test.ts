@@ -5,7 +5,7 @@ import { ConstantTempoMap } from './tempoMap';
 import { chartChanges, createVoicingGrader, type VoicingEvent } from './voicingGrader';
 import {
   voicingTriad,
-  candidateVoicings, checkVoicing, colorTones, fixRange, lookahead, LH_RANGE_PRESETS, MIN_RANGE_SPAN, rootlessShapes, getVoicingDrill, LH_RANGE, movement, smoothest, startingVoicing,
+  candidateVoicings, checkVoicing, rootlessForm, shapeForm, voicesAB, voicingForm, colorTones, fixRange, lookahead, LH_RANGE_PRESETS, MIN_RANGE_SPAN, rootlessShapes, getVoicingDrill, LH_RANGE, movement, smoothest, startingVoicing,
 } from './voicings';
 
 const pairs = getVoicingDrill('lh-guide-pairs');
@@ -321,5 +321,50 @@ suite('voicingTriad', () => {
   it('is null off the triad shapes', () => {
     expect(voicingTriad([53, 57, 60, 64], parseChord('Dm7'), drill)).toBeNull(); // rootless on a minor chord
     expect(voicingTriad([59, 65, 69, 73, 76], parseChord('G7'), getVoicingDrill('wide-drop2'))).toBeNull();
+  });
+});
+
+suite('A/B forms', () => {
+  const dm7 = ch('Dm7'), g7 = ch('G7'), c = ch('Cmaj7');
+  it('reads the form off the notes: 3rd at the bottom is A, 7th is B', () => {
+    expect(rootlessForm([53, 57, 60, 64], dm7)).toBe('A'); // F A C E
+    expect(rootlessForm([48, 52, 53, 57], dm7)).toBe('B'); // C E F A
+    expect(rootlessForm([57, 53, 64, 60], dm7)).toBe('A'); // any order
+    expect(rootlessForm([47, 52, 53, 57], g7)).toBe('A'); // B E F A
+    expect(rootlessForm([53, 57, 59, 64], g7)).toBe('B'); // F A B E
+    expect(rootlessForm([50, 52, 53, 57], ch('Bm7b5'))).toBe('A'); // D E F A
+    expect(rootlessForm([45, 50, 52, 53], ch('Bm7b5'))).toBe('B'); // A D E F
+    expect(rootlessForm([52, 57, 59, 62], ch('C6'))).toBe('A'); // E A B D: the 6th stands in for the 7th
+  });
+  it('is neither for other voicings', () => {
+    expect(rootlessForm([50, 53, 57, 60], dm7)).toBeNull(); // root in it
+    expect(rootlessForm([53, 57, 60], dm7)).toBeNull(); // three notes
+    expect(rootlessForm([53, 60, 64, 69], dm7)).toBeNull(); // spread past an octave
+    expect(rootlessForm([57, 60, 64, 65], dm7)).toBeNull(); // the 5th at the bottom
+    expect(rootlessForm([47, 50, 53, 56], ch('Bdim7'))).toBeNull(); // diminished: no A/B
+  });
+  it('names shapes and Root OK shapes', () => {
+    expect(shapeForm('A')).toBe('A');
+    expect(shapeForm('B + R')).toBe('B');
+    expect(shapeForm('drop 2')).toBeNull();
+    expect(shapeForm('')).toBeNull();
+  });
+  it('only where the drill voices in A/B', () => {
+    expect(voicesAB(four, dm7)).toBe(true);
+    expect(voicesAB(getVoicingDrill('lh-rootless-alt'), g7, c)).toBe(true);
+    expect(voicesAB(getVoicingDrill('lh-rootless-4+root'), dm7)).toBe(true);
+    expect(voicesAB(pairs, dm7)).toBe(false);
+    expect(voicesAB(getVoicingDrill('lh-quartal'), dm7)).toBe(false);
+    expect(voicesAB(four, ch('Bdim7'))).toBe(false);
+    expect(voicingForm([53, 57, 60, 64], dm7, getVoicingDrill('lh-quartal'))).toBeNull();
+  });
+  it('rides on every check, right or wrong', () => {
+    expect(checkVoicing([53, 57, 60, 64], dm7, four, LH_RANGE).form).toBe('A');
+    expect(checkVoicing([48, 52, 53, 57], dm7, four, LH_RANGE).form).toBe('B');
+    expect(checkVoicing([29, 33, 36, 40], dm7, four, LH_RANGE)).toMatchObject({ form: 'A', inRange: false }); // too low, still A
+    expect(checkVoicing([48, 52, 53, 56], dm7, four, LH_RANGE)).toMatchObject({ ok: false, form: 'B' }); // G# for A: a wrong colour, still a B hand
+    expect(checkVoicing([53, 57], dm7, pairs, LH_RANGE).form).toBeNull();
+    const rootOk = getVoicingDrill('lh-rootless-4+root');
+    expect(checkVoicing([50, 53, 57, 60], dm7, rootOk, LH_RANGE).form).toBe('A'); // D F A C: the root for the 9, an A
   });
 });

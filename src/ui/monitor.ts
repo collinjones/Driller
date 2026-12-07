@@ -3,7 +3,9 @@
 // one to see its notes), each note named over the root. A key and mode, if set, spell the notes, rank the readings
 // that belong to the key first, give each chord its Roman numeral, and dot the key's scale on the piano.
 import { identifyChord, intervalName, noteName, SCALE_MODES, scalePcs, tonicName, isScaleMode, type ChordReading, type KeyCtx } from '../core/chordId';
-import { pretty, noteLbl } from './format';
+import { parseChord } from '../core/chords';
+import { rootlessForm, type AbForm } from '../core/voicings';
+import { abBadge, pretty, noteLbl } from './format';
 import type { Settings } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,6 +18,12 @@ const HISTORY_MAX = 24;
 const RELEASE_MS = 150;
 
 /** A symbol with real accidentals, the slash bass included (C7/B♭; 6/9 is not a bass). */
+/** A rootless reading's A or B form (3rd or 7th at the bottom, four notes within an octave); null for anything else. */
+export function readingForm(notes: number[], r: Pick<ChordReading, 'symbol' | 'rootless'>): AbForm | null {
+  if (!r.rootless || r.symbol.includes('/')) return null;
+  try { return rootlessForm(notes, parseChord(r.symbol)); } catch { return null; }
+}
+
 export function prettySymbol(sym: string): string {
   const m = /^(.*)\/([A-G](?:b|#)?)$/.exec(sym);
   return m ? pretty(m[1]) + '/' + noteLbl(m[2]) : pretty(sym);
@@ -159,6 +167,7 @@ export class ChordMonitor {
       const bits = [
         r.numeral ? `<b class="mon-num">${esc(pretty(r.numeral))}</b>` : '',
         r.rootless ? `<span class="mon-tag">rootless: no ${esc(noteLbl(r.rootName))} played</span>` : '',
+        abBadge(readingForm(n, r)),
         k && r.diatonic === false ? `<span class="mon-tag out">outside ${esc(this.keyName())}</span>` : '',
       ];
       sub.innerHTML = bits.filter(Boolean).join(' ');
@@ -188,7 +197,8 @@ export class ChordMonitor {
     $('monHist').innerHTML = this.history.length
       ? this.history.map((h, i) => {
         const r = identifyChord(h.notes, k, 1, this.opts())[0];
-        return `<button type="button" class="mon-h" data-h="${i}" title="Play it again">${esc(prettySymbol(r.symbol))}${r.numeral ? `<small>${esc(pretty(r.numeral))}</small>` : ''}</button>`;
+        const f = readingForm(h.notes, r);
+        return `<button type="button" class="mon-h" data-h="${i}" title="Play it again">${esc(prettySymbol(r.symbol))}${f ? ` ${abBadge(f)}` : ''}${r.numeral ? `<small>${esc(pretty(r.numeral))}</small>` : ''}</button>`;
       }).join('')
       : '<span class="help">The chords you play line up here.</span>';
   }
