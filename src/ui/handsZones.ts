@@ -9,19 +9,21 @@ export interface Handle { id: 'runSplit' | 'runTop'; at: number; edge: 'left' | 
 
 const name = (m: number) => noteLbl(midiName(m));
 
-/** The left hand below the split (as far down as its range reaches), the right hand's run from the split to the top. */
+/**
+ * Hands together: the left hand below the split (as far down as its range reaches), the right hand's run from the split
+ * to the top. Lines' runs are the right hand alone: only the run.
+ */
 export function handZones(s: Settings): Zone[] {
+  const rh: Zone = { lo: s.runSplit, hi: s.runTop, label: `RH run · ${name(s.runSplit)}–${name(s.runTop)} ⇄`, cls: 'rh' };
+  if (s.mode !== 'together') return [rh];
   const lo = togetherLhLo(s);
-  return [
-    { lo, hi: s.runSplit - 1, label: `LH · ${name(lo)}–${name(s.runSplit - 1)}`, cls: 'lh' },
-    { lo: s.runSplit, hi: s.runTop, label: `RH run · ${name(s.runSplit)}–${name(s.runTop)} ⇄`, cls: 'rh' },
-  ];
+  return [{ lo, hi: s.runSplit - 1, label: `LH · ${name(lo)}–${name(s.runSplit - 1)}`, cls: 'lh' }, rh];
 }
 
-/** The split (the run's lowest note; the left hand plays below it) and the run's top. */
+/** The split (the run's lowest note; under Hands together the left hand plays below it) and the run's top. */
 export function handHandles(s: Settings): Handle[] {
   return [
-    { id: 'runSplit', at: s.runSplit, edge: 'left', allowed: RUN_SPLITS, label: name(s.runSplit), aria: 'Split: the left hand plays below it, the right hand runs from it up' },
+    { id: 'runSplit', at: s.runSplit, edge: 'left', allowed: RUN_SPLITS, label: name(s.runSplit), aria: s.mode === 'together' ? 'Split: the left hand plays below it, the right hand runs from it up' : 'Bottom of the run' },
     { id: 'runTop', at: s.runTop, edge: 'right', allowed: RUN_TOPS, label: name(s.runTop), aria: 'Top of the right hand\'s run' },
   ];
 }

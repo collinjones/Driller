@@ -5,7 +5,7 @@ import { ConstantTempoMap } from './tempoMap';
 import { createVoicingGrader, type VoicingEvent } from './voicingGrader';
 import {
   candidateVoicings, checkVoicing, drillRange, hintWindow, getVoicingDrill, lookahead, LH_RANGE, LH_RANGE_PRESETS, movement, plannedVoicing, roughness,
-  shapesInReach, smoothest, soundCost, startingVoicing, VOICING_DRILLS, voicingSize, WIDE_RANGE,
+  drillIdWithRoot, shapeSpan, shapesInReach, smoothest, soundCost, startingVoicing, VOICING_DRILLS, voicingSize, WIDE_RANGE,
 } from './voicings';
 import { bossaShapes, chordScale, colourFit, drop2Shapes, stackShapes, QUARTAL_3, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, upperShapes } from './voicingShapes';
 
@@ -31,7 +31,7 @@ suite('every style covers every chord', () => {
         const scale = chordScale(c);
         const allowed = new Set([...scale.tones, ...scale.odd, c.third, c.seventh, ...c.fifths, 0]);
         if (c.dominant) [1, 3, 6, 8].forEach((r) => allowed.add(r)); // altered colours on any dominant
-        if (d.id === 'wide-herbie' && c.dominant) allowed.add(5); // Herbie's sus option
+        if (['wide-herbie', 'lh-neo-soul', 'wide-neo-soul'].includes(d.id) && c.dominant) allowed.add(5); // the sus option (Herbie, neo-soul's 13sus)
         for (const r of [...d.required(c), ...d.colors(c)]) expect(allowed.has(r), `${d.id} ${sym} rel ${r}`).toBe(true);
       }
     });
@@ -386,5 +386,80 @@ suite('hint stripes', () => {
     expect(hintWindow([53, 57, 60, 64], LH_RANGE)).toEqual({ lo: 51, hi: 66 });
     expect(hintWindow([47, 52], LH_RANGE)).toEqual({ lo: 46, hi: 54 }); // clipped to the range
     expect(hintWindow([], LH_RANGE)).toEqual(LH_RANGE);
+  });
+});
+
+suite('half-diminished: the 11 is its tension', () => {
+  it('every style with colours holds the 11 on Bm7♭5, written or not; rootless A/B: D E F A, A D E F', () => {
+    for (const d of Object.values(VOICING_DRILLS).filter((x) => x.shapes && !x.id.startsWith('lh-shells'))) {
+      for (const sym of ['Bm7b5', 'Em7b5', 'F#m7b5']) {
+        const shapes = d.shapes!(ch(sym));
+        expect(shapes.length, `${d.id} ${sym}`).toBeGreaterThan(0);
+        for (const sh of shapes) expect(sh.rels, `${d.id} ${sym} ${sh.name}`).toContain(5);
+      }
+    }
+    expect(drill('lh-rootless-4').shapes!(ch('Bm7b5')).map((sh) => sh.rels)).toEqual([[3, 5, 6, 10], [10, 3, 5, 6]]);
+  });
+});
+
+suite('neo-soul: the 11 and 13 whether written or not', () => {
+  const has = (d: string, sym: string, r: number[], primary = true) =>
+    drill(d).shapes!(ch(sym)).some((sh) => sh.rels.join() === r.join() && sh.primary === primary);
+  it('left hand: m11, maj13, 13 and 13sus (IV over V), any inversion', () => {
+    expect(has('lh-neo-soul', 'Dm7', [10, 2, 3, 5])).toBe(true); // C E F G
+    expect(has('lh-neo-soul', 'Cmaj7', [11, 2, 4, 9])).toBe(true); // B D E A
+    expect(has('lh-neo-soul', 'G7', [4, 9, 10, 2])).toBe(true); // B E F A
+    expect(has('lh-neo-soul', 'G7', [10, 2, 5, 9], false)).toBe(true); // F A C E: sus, a second choice on a plain G7
+    expect(has('lh-neo-soul', 'G7sus', [10, 2, 5, 9])).toBe(true); // first choice when written
+    expect(has('lh-neo-soul', 'Cmaj7#11', [4, 6, 11, 2])).toBe(true);
+  });
+  it('half-diminished: ♭3 ♭5 ♭7 11 (F A D E on Bm7♭5)', () => {
+    expect(has('lh-neo-soul', 'Bm7b5', [6, 10, 3, 5])).toBe(true);
+    for (const sh of drill('lh-neo-soul').shapes!(ch('Bm7b5'))) expect([3, 5, 6, 10].every((r) => sh.rels.includes(r))).toBe(true);
+  });
+  it('written alterations are played: the plain rootless shapes', () => {
+    for (const sh of drill('lh-neo-soul').shapes!(ch('G7b9'))) expect(sh.rels).toContain(1);
+    for (const sh of drill('wide-neo-soul').shapes!(ch('G7alt'))) expect(sh.rels.some((r) => [1, 3, 8].includes(r))).toBe(true);
+  });
+  it('two hands: R·7 under four notes with the 11 or 13 (5 notes on a sixth chord)', () => {
+    expect(has('wide-neo-soul', 'Dm7', [0, 10, 2, 3, 5, 7])).toBe(true); // D C | E F G A
+    expect(has('wide-neo-soul', 'G7', [0, 10, 2, 4, 7, 9])).toBe(true); // G F | A B D E
+    expect(has('wide-neo-soul', 'G7', [0, 10, 2, 5, 7, 9], false)).toBe(true); // G F | A C D E
+    expect(has('wide-neo-soul', 'Cmaj7', [0, 11, 2, 4, 7, 9])).toBe(true); // C B | D E G A
+    expect(has('wide-neo-soul', 'C6', [0, 7, 9, 2, 4])).toBe(true); // C G | A D E
+  });
+});
+
+suite('the root option', () => {
+  const rooted = (id: string) => drill(drillIdWithRoot(id, true));
+  it('adds each shape with a free colour given up for the root, never the 3rd or 7th', () => {
+    const d = rooted('lh-rootless-4');
+    expect(d.id).toBe('lh-rootless-4+root');
+    const cmaj = d.shapes!(ch('Cmaj7'));
+    expect(cmaj).toContainEqual(expect.objectContaining({ rels: [4, 7, 11, 0], primary: false })); // E G B C
+    for (const sh of cmaj) expect(sh.rels).toEqual(expect.arrayContaining([4, 11]));
+    expect(checkVoicing([52, 55, 59, 60], ch('Cmaj7'), d, LH_RANGE).ok).toBe(true);
+    expect(checkVoicing([52, 55, 59, 60], ch('Cmaj7'), drill('lh-rootless-4'), LH_RANGE).ok).toBe(false);
+  });
+  it('keeps what the rules require: written colours, the half-diminished 11, a resolving dominant\'s alteration', () => {
+    for (const sh of rooted('lh-rootless-4').shapes!(ch('Bm11b5'))) expect(sh.rels).toContain(5); // a written 11 stays
+    for (const sh of rooted('lh-rootless-4').shapes!(ch('Am9'))) expect(sh.rels).toContain(2);
+    for (const sh of rooted('lh-rootless-alt').shapes!(ch('G7'), ch('Cm7'))) expect(sh.rels.some((r) => [1, 3, 8].includes(r))).toBe(true);
+  });
+  it('the root may stand in for an unwritten half-diminished 11, in the stack where it fits: B♭maj7 D F A C → Bm7♭5 D F A B', () => {
+    const d = rooted('lh-rootless-4');
+    expect(d.shapes!(ch('Bm7b5'))).toContainEqual(expect.objectContaining({ rels: [3, 6, 10, 0] }));
+    expect(checkVoicing([50, 53, 57, 59], ch('Bm7b5'), d, LH_RANGE).ok).toBe(true);
+    expect(smoothest([50, 53, 57, 60], ch('Bm7b5'), d, LH_RANGE)).toMatchObject({ moved: 1, voicings: [[50, 53, 57, 59]] });
+    expect(checkVoicing([50, 53, 57, 59], ch('Bm7b5'), drill('lh-rootless-4'), LH_RANGE).ok).toBe(false); // off: the 11 stays
+  });
+  it('every drill: off by default, the same id back when off, guide-tone pairs unchanged', () => {
+    expect(drillIdWithRoot('lh-rootless-4', false)).toBe('lh-rootless-4');
+    expect(drillIdWithRoot('guide-half', true)).toBe('guide-half'); // not a voicing drill
+    expect(rooted('lh-guide-pairs').required(ch('Dm7'))).toEqual([3, 10]);
+    for (const d of Object.values(VOICING_DRILLS)) {
+      const r = rooted(d.id);
+      for (const sym of SYMS) for (const sh of r.shapes?.(ch(sym)) ?? []) expect(shapeSpan(sh), `${r.id} ${sym}`).toBeLessThanOrEqual(d.maxSpan);
+    }
   });
 });

@@ -1,10 +1,10 @@
 // Quick setup (it configures, it doesn't start): a three-page dialog (what to Practice · the changes · options). Every control in it mirrors a
 // sidebar control: picking a value sets the sidebar control and fires its own event, so the app saves and
 // reacts exactly as if the sidebar had been used. Nothing here stores settings itself.
-import type { Settings } from './settings';
+import { runsOn, type Settings } from './settings';
 import { handHandles, handZones } from './handsZones';
 import { KeyboardView } from './keyboardView';
-import { artComping, artFeel, artHands, artLines, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
+import { artComping, artFeel, artHands, artLines, artRuns, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const PAGES = 3;
@@ -152,8 +152,12 @@ export class SetupWizard {
     $('wizArtTogether').innerHTML = artTogether();
     $('wizArtLeft').innerHTML = artHands('left');
     $('wizArtWide').innerHTML = artHands('wide');
+    $('wizArtTargets').innerHTML = artLines();
+    $('wizArtRuns').innerHTML = artRuns();
     this.mirrorTabs('wizMode', { lines: 'tabLines', comping: 'tabComping', together: 'tabTogether' });
     this.mirrorTabs('wizHands', { left: 'handLeft', wide: 'handWide' });
+    this.mirrorTabs('wizLineKind', { targets: 'lineTargets', runs: 'lineRuns' });
+    this.syncs.push(() => { $('wizLineBox').hidden = s.mode !== 'lines'; });
     this.syncs.push(() => { $('wizHandsBox').hidden = s.mode !== 'comping'; $('wizCompLevel').hidden = s.mode !== 'comping'; });
     this.mirrorChoice('wizCompLevel', 'compLevel');
     this.mirrorSelect('wizExercise', 'exercise');
@@ -209,11 +213,14 @@ export class SetupWizard {
       this.refresh();
     };
     this.syncs.push(() => {
-      if (s.mode !== 'together') return;
+      if (!runsOn(s)) return;
+      $('wizHandsTxt').textContent = s.mode === 'together'
+        ? 'Drag the handles, or press a key: your left hand (LH) voices the chords below the split; your right hand (RH) runs from it up to the top note, turning around at both ends.'
+        : 'Drag the handles, or press a key: your right hand runs from the lower one up to the top note, turning around at both ends.';
       kb.showZones(handZones(s));
       kb.setHandles($<HTMLSelectElement>('runSplit').disabled ? null : handHandles(s), { move });
     });
-    this.art('wizArtRange', () => artRange(s.compLo, s.compHi));
+    this.art('wizArtRange', () => (s.compHands === 'wide' ? artRange(s.wideLo, s.wideHi) : artRange(s.compLo, s.compHi)));
     this.art('wizArtSpan', () => artSpan(s.handSpan));
     this.art('wizArtHints', () => artTargets(s.mode === 'comping'));
     this.art('wizArtSuggest', () => artSuggest(s.suggest));

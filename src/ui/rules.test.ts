@@ -10,8 +10,8 @@ const chips = (id: string, ex = 0) => ruleChips(drillRules(getVoicingDrill(id), 
 
 suite('rule chips', () => {
   it('say each rule in a few words', () => {
-    expect(chips('lh-rootless-4')).toEqual(['4 notes', 'no root', '≤ 11', 'smooth']);
-    expect(chips('lh-shells-2')).toEqual(['2 notes', 'root low', '≤ 14', 'smooth']);
+    expect(chips('lh-rootless-4')).toEqual(['4 notes', 'no root', '≤ 11']);
+    expect(chips('lh-shells-2')).toEqual(['2 notes', 'root low', '≤ 14']);
     expect(chips('lh-rootless-alt')).toContain('alt V→I');
   });
   it('warn of the chart\'s exceptions', () => {

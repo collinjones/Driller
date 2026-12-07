@@ -10,7 +10,10 @@ import { fnLabel, keyboardSpan, miniKeyboard } from './report';
 /** Which part of the rules dialog a chip opens. */
 export type RuleSection = 'shapes' | 'moves' | 'width' | 'mud' | 'dominants' | 'exceptions';
 
-export interface RuleChip { sec: RuleSection; text: string; tip: string; warn?: boolean }
+/** The chip's colour: one per kind of rule. */
+export type RuleKind = 'notes' | 'root' | 'width' | 'alt' | 'exception';
+
+export interface RuleChip { sec: RuleSection; kind: RuleKind; text: string; tip: string; warn?: boolean }
 
 const ROOT_CHIP = { bottom: 'root low', none: 'no root', inside: 'root inside', optional: 'root any' } as const;
 
@@ -18,13 +21,12 @@ const ROOT_CHIP = { bottom: 'root low', none: 'no root', inside: 'root inside', 
 export function ruleChips(r: DrillRules, drill: VoicingDrill, exceptions: number): RuleChip[] {
   const [usual, ...other] = r.sizes;
   const out: RuleChip[] = [
-    { sec: 'shapes', text: `${usual.size} notes`, tip: `${usual.size} notes${other.map((o) => `, ${o.size} on ${o.syms.map(pretty).join(', ')}`).join('')}. See the shapes` },
-    { sec: 'shapes', text: ROOT_CHIP[r.root.rule], tip: 'Where the root goes. See the shapes' },
-    { sec: 'width', text: `≤ ${r.width}`, tip: `At most ${r.width} semitones bottom to top${r.handSpan !== undefined && r.handSpan < r.maxSpan ? ' (your hand span)' : ''}` },
-    { sec: 'moves', text: 'smooth', tip: `Move as little as you can: within ${r.leeway} of the smoothest move` },
+    { sec: 'shapes', kind: 'notes', text: `${usual.size} notes`, tip: `${usual.size} notes${other.map((o) => `, ${o.size} on ${o.syms.map(pretty).join(', ')}`).join('')}. See the shapes` },
+    { sec: 'shapes', kind: 'root', text: ROOT_CHIP[r.root.rule], tip: 'Where the root goes. See the shapes' },
+    { sec: 'width', kind: 'width', text: `≤ ${r.width}`, tip: `At most ${r.width} semitones bottom to top${r.handSpan !== undefined && r.handSpan < r.maxSpan ? ' (your hand span)' : ''}` },
   ];
-  if (drill.alterResolving) out.push({ sec: 'dominants', text: 'alt V→I', tip: 'A dominant that resolves must be altered' });
-  if (exceptions) out.push({ sec: 'exceptions', text: `${exceptions} exception${exceptions === 1 ? '' : 's'}`, tip: `Nothing legal fits your range for ${exceptions === 1 ? 'a chord' : 'some chords'} here`, warn: true });
+  if (drill.alterResolving) out.push({ sec: 'dominants', kind: 'alt', text: 'alt V→I', tip: 'A dominant that resolves must be altered' });
+  if (exceptions) out.push({ sec: 'exceptions', kind: 'exception', text: `${exceptions} exception${exceptions === 1 ? '' : 's'}`, tip: `Nothing legal fits your range for ${exceptions === 1 ? 'a chord' : 'some chords'} here`, warn: true });
   return out;
 }
 

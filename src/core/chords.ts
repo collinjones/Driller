@@ -121,7 +121,6 @@ export function describe(midi: number, chord: Chord): PitchDescription {
   const rel = mod(midi - chord.root.pc, 12);
   const member = chord.members.find((mb) => mb.semis === rel);
   if (member) return { label: member.label, name: member.name, member, rel };
-  const natFifth = chord.fifths.includes(7);
   const table: Record<number, [string, number]> = {
     0: ['R', 1],
     1: ['b9', 2],
@@ -131,7 +130,7 @@ export function describe(midi: number, chord: Chord): PitchDescription {
     5: ['11', 4],
     6: ['#11', 4],
     7: ['5', 5],
-    8: natFifth ? ['b13', 6] : ['#5', 5],
+    8: ['b13', 6], // a ♯5 is a chord member (C+, C7♯5), named above; on Bm7♭5 or C7♭5 this is the ♭13 (G, not F𝄪)
     9: [chord.isSixth ? '6' : '13', 6],
     10: ['b7', 7],
     11: ['maj7', 7],

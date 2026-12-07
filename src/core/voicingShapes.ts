@@ -32,7 +32,8 @@ export function rootlessColors(c: Chord): { ninths: number[]; fifths: number[] }
     case 'mMaj7': return { ninths: [2], fifths: [7, 9] };
     case 'm7': return { ninths: [2], fifths: [...(c.flags.n11 ? [5] : []), ...(c.flags.n13 ? [9] : []), 7] };
     case '6': case 'm6': return { ninths: [2], fifths: [7] };
-    case 'm7b5': return { ninths: [0, 2], fifths: [6] }; // b3 b5 b7 R, or the 9 (locrian #2)
+    // the 11 is the half-diminished chord's tension: every voicing holds it (b3 11 b5 b7, Bm7b5: D E F A)
+    case 'm7b5': return { ninths: [5], fifths: [6] };
     case 'dim7': return { ninths: [0], fifths: [6] };
     case 'aug': return { ninths: [2], fifths: [8] };
     case '7':
@@ -51,9 +52,13 @@ export function rootlessColors(c: Chord): { ninths: number[]; fifths: number[] }
   }
 }
 
-/** The two rootless shapes (Bill Evans style): A = 3 · 5/13 · 7 · 9, B = 7 · 9 · 3 · 5/13. Diminished: any inversion. */
+/**
+ * The two rootless shapes (Bill Evans style): A = 3 · 5/13 · 7 · 9, B = 7 · 9 · 3 · 5/13. Diminished: any inversion.
+ * Half-diminished: the 11 for the 9, close beside the ♭3 (A = ♭3 11 ♭5 ♭7, B = ♭7 ♭3 11 ♭5; Bm7♭5: D E F A, A D E F).
+ */
 export function rootlessShapes(c: Chord): Shape[] {
   if (c.type === 'dim7') return closeShapes(c, 4);
+  if (c.type === 'm7b5') return [{ name: 'A', rels: [3, 5, 6, 10], primary: true }, { name: 'B', rels: [10, 3, 5, 6], primary: true }];
   const { ninths, fifths } = rootlessColors(c);
   const out: Shape[] = [];
   for (const n of ninths) {
@@ -526,4 +531,86 @@ export function sixShapes(c: Chord): Shape[] {
   }
   const shapes = playableSpreads(dedupe(whole(out, 6)).map((sh) => ({ sh, lh: lhOf.get(sh.rels.join()) ?? 2 })));
   return shapes.length ? shapes : fallbackShapes(c, 5);
+}
+
+// ---------------------------------------------------------------- neo-soul (11ths and 13ths)
+
+/** A neo-soul colour set: its rels (any inversion), a name, and its cost (0 = the first choice). */
+interface NeoSet { name: string; rels: number[]; odd: number }
+
+/**
+ * The neo-soul sets by chord, rootless, four notes: the 11 and 13 played whether written or not. Minor: ♭3 ♭7 9 11
+ * (Dm7: C E F G), or ♭3 11 5 ♭7. Half-diminished: ♭3 ♭5 ♭7 11. Major: 3 7 9 13 (maj13), 3 5 6 9 (6/9), the ♯11 now and then. Plain dominants:
+ * 3 7 9 13, or 13sus, IV over V (♭7 9 11 13: Fmaj7 over G). Null: the chord isn't neo-soul's (written alterations,
+ * diminished, augmented): the style falls back on its plain shapes.
+ */
+function neoSets(c: Chord): NeoSet[] | null {
+  const f = c.flags;
+  // a written alteration (or a dominant's written ♯11) is played: the plain shapes carry it
+  const altered = f.b9 || f.s9 || f.b13 || f.alt || (c.dominant && f.s11) || (c.type !== 'm7b5' && c.fifths.some((x) => x !== 7));
+  if (altered) return null;
+  switch (c.type) {
+    case 'm7': case 'm6': case 'mMaj7':
+      return [
+        { name: 'm11', rels: [c.third, c.seventh, 2, 5], odd: 0 },
+        { name: 'm11 (5)', rels: [c.third, 5, 7, c.seventh], odd: 1 },
+        ...(c.type === 'm6' ? [] : [{ name: 'dorian 13', rels: [c.third, c.seventh, 2, 9], odd: f.n13 ? 0 : 2 }]),
+      ];
+    case 'm7b5':
+      return [{ name: 'ø11', rels: [3, 6, 10, 5], odd: 0 }]; // the 11 is its tension (Bm7♭5: D F A E)
+    case 'maj7':
+      return [
+        { name: 'maj13', rels: [4, 11, 2, 9], odd: f.s11 ? 1 : 0 },
+        { name: 'maj9♯11', rels: [4, 11, 2, 6], odd: f.s11 ? 0 : 2 },
+        { name: '6/9', rels: [4, 7, 9, 2], odd: 2 },
+      ];
+    case '6':
+      return [{ name: '6/9', rels: [4, 7, 9, 2], odd: 0 }];
+    case '7':
+      if (c.third === 5) return [
+        { name: '13sus (IV/V)', rels: [10, 2, 5, 9], odd: 0 },
+        { name: '9sus', rels: [5, 7, 10, 2], odd: 1 },
+      ];
+      return [
+        { name: '13', rels: [4, 10, 2, 9], odd: 0 },
+        ...(plainDominant(c) ? [{ name: '13sus (IV/V)', rels: [10, 2, 5, 9], odd: 1 }] : []),
+      ];
+    default:
+      return null;
+  }
+}
+
+const asShapes = (sets: NeoSet[], lh: number[] = []): Shape[] =>
+  sets.flatMap((s) => inversions(s.rels).map((rels) => ({ name: s.name, rels: [...lh, ...rels], primary: s.odd === 0, ...(s.odd ? { odd: s.odd } : {}) })));
+
+/** Neo-soul, left hand: four notes, no root, the 11 and 13 in the sound (see neoSets), any inversion. */
+export function neoSoulShapes(c: Chord): Shape[] {
+  const sets = neoSets(c);
+  if (!sets) return rootlessShapes(c);
+  return dedupe(whole(asShapes(sets), 4));
+}
+
+/**
+ * Neo-soul, two hands: the root and 7th below (the 6th on sixth chords; the root and 5th on sixth chords), a neo-soul set
+ * above, filled out to four notes (Dm11: D C | E F G A; G13: G F | A B D E; G13sus: G F | A C D E). The hands within
+ * SPREAD_GAP, no half step on top.
+ */
+export function neoSoulWideShapes(c: Chord): Shape[] {
+  const sets = neoSets(c);
+  if (!sets) return sixShapes(c);
+  const lh = [0, c.isSixth && c.type === '6' ? 7 : c.seventh];
+  const out: { sh: Shape; lh: number }[] = [];
+  for (const s of sets) {
+    const rh = s.rels.filter((r) => !lh.includes(r));
+    // the right hand needs four notes: a set that loses one to the left hand takes the 5th, the 9th, the 13th…
+    // from the chord's scale (no 11 beside a major 3rd)
+    const { tones } = chordScale(c);
+    const extra = [7, 2, 9, 5, 8].find((r) => tones.includes(r) && !lh.includes(r) && !rh.includes(r) && (c.third !== 4 || r !== 5));
+    const full = rh.length === 4 ? rh : extra !== undefined ? [...rh, extra] : rh;
+    for (const sh of asShapes([{ ...s, rels: full }], lh)) out.push({ sh, lh: 2 });
+  }
+  // six notes where the chord has them; a sixth chord has five to give (C6: C G | A D E)
+  const size = Math.max(0, ...out.map((x) => x.sh.rels.length));
+  const shapes = playableSpreads(out.filter((x) => size >= 5 && x.sh.rels.length === size && new Set(x.sh.rels).size === size));
+  return shapes.length ? dedupe(shapes) : sixShapes(c);
 }

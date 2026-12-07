@@ -201,6 +201,23 @@ export class ChartView {
     chart.form?.played.forEach((p, i) => this.barEls.set(i, this.pageEls.get(p.written)!));
   }
 
+  /**
+   * Under each chord name, its voicing's shape (`shape(chartBeat)`: markup and a title, or null for none); null
+   * clears them all. Redrawn in place, so changing the drill doesn't rebuild the chart.
+   */
+  setShapes(shape: ((chartBeat: number) => { html: string; title: string } | null) | null): void {
+    this.el.classList.toggle('with-shapes', !!shape);
+    for (const sp of this.el.querySelectorAll<HTMLElement>('.chords span[data-beat]')) {
+      const s = shape?.(Number(sp.dataset.beat));
+      let box = sp.querySelector<HTMLElement>(':scope > .shape');
+      if (!s?.html) { box?.remove(); sp.classList.remove('with-shape'); continue; }
+      if (!box) { box = document.createElement('div'); box.className = 'shape'; sp.appendChild(box); }
+      if (box.innerHTML !== s.html) box.innerHTML = s.html;
+      box.title = s.title;
+      sp.classList.add('with-shape');
+    }
+  }
+
   /** Colour the mark for a chart-local beat. */
   mark(chartBeat: number, cls: MarkClass): void {
     const i = document.getElementById('mk-' + (this.chart ? pageBeat(this.chart, chartBeat) : chartBeat));

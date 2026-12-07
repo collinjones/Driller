@@ -5,6 +5,7 @@ import { customId, findRhythm, type CustomRhythm } from '../core/customRhythms';
 import { EXERCISES } from '../core/exercises';
 import { getSoloDrill, isSoloDrill } from '../core/solo';
 import { chartKeys } from '../core/keys';
+import { SCALE_MODES, tonicName } from '../core/chordId';
 import { midiName } from '../core/notes';
 import { ALT_COLOURS, APPROACHES } from '../core/reharm';
 import { getRunDrill, isRunDrill } from '../core/runs';
@@ -12,10 +13,10 @@ import { PRESETS } from '../core/presets';
 import { find, savedId, type SavedProgression } from '../core/progressions';
 import { HAND_SPANS, isVoicingDrill, getVoicingDrill } from '../core/voicings';
 import { noteLbl } from './format';
-import { autoOn, type Settings } from './settings';
+import { autoOn, runsOn, type Settings } from './settings';
 
-export type Section = 'drill' | 'changes' | 'time' | 'playing' | 'tension' | 'auto';
-export const SECTIONS: Section[] = ['drill', 'changes', 'time', 'playing', 'tension', 'auto'];
+export type Section = 'monitor' | 'drill' | 'changes' | 'time' | 'playing' | 'tension' | 'auto';
+export const SECTIONS: Section[] = ['monitor', 'drill', 'changes', 'time', 'playing', 'tension', 'auto'];
 
 const note = (m: number) => noteLbl(midiName(m));
 
@@ -26,7 +27,10 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   const drillName = isVoicingDrill(s.exercise) ? getVoicingDrill(s.exercise).name : EXERCISES[s.exercise]?.name ?? (isSoloDrill(s.exercise) ? getSoloDrill(s.exercise).name : s.exercise);
   const together = s.mode === 'together';
   const lhName = isVoicingDrill(s.togetherLh) ? getVoicingDrill(s.togetherLh).name : s.togetherLh;
-  const drill = together ? `${isRunDrill(s.runDrill) ? getRunDrill(s.runDrill).name : s.runDrill} · LH ${lhName}`
+  const runs = runsOn(s); // Lines · Runs or Hands together
+  const run = together ? s.runDrill : s.lineRun;
+  const runName = isRunDrill(run) ? getRunDrill(run).name : run;
+  const drill = together ? `${runName} · LH ${lhName}` : runs ? `Runs · ${runName}`
     : comping ? `${wide ? 'Two hands' : 'Left hand'} · ${drillName}` : drillName;
 
   const p = PRESETS.find((x) => x.id === s.preset);
@@ -46,17 +50,20 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   const time = [`${s.tempo} bpm`, feel, loop, choruses, comping ? '' : `±${s.tol} ms`].filter(Boolean).join(' · ');
 
   const parts: string[] = [];
-  if (together) {
-    parts.push(`LH below ${note(s.runSplit)}`, `RH ${note(s.runSplit)}–${note(s.runTop)}`, s.runNotes === 'eighths' ? '8ths' : 'quarters',
+  if (runs) {
+    if (together) parts.push(`LH below ${note(s.runSplit)}`);
+    parts.push(`RH ${note(s.runSplit)}–${note(s.runTop)}`, s.runNotes === 'eighths' ? '8ths' : 'quarters',
       s.runTurn === 'change' ? 'turn at each chord' : 'turn at the edges', s.runStart === 'down' ? 'start down' : 'start up');
   }
   if (comping && !wide) {
     const span = HAND_SPANS.find((h) => h.semis === s.handSpan)?.label ?? `${s.handSpan} st`;
     parts.push(`${note(s.compLo)}–${note(s.compHi)}`, `reach ${span.toLowerCase()}`);
   }
-  if (!comping && !together) parts.push(s.split ? `from ${note(s.split)}` : 'all notes');
+  if (comping && wide) parts.push(`${note(s.wideLo)}–${note(s.wideHi)}`);
+  if (!comping && !runs) parts.push(s.split ? `from ${note(s.split)}` : 'all notes');
   parts.push(s.hints ? (comping && s.suggest === 'smoothest' ? 'smoothest shown' : 'targets on') : 'targets off');
   if (comping && s.stopGo && !s.autoPlay) parts.push('stop & go'); // auto-play turns it off
+  if ((comping || together) && s.rootOk) parts.push('root OK');
   if (comping && s.approach !== 'off') parts.push(`approach ${APPROACHES.find((a) => a.id === s.approach)!.name.toLowerCase()}`);
   if (s.walking && s.feel === 'swing') parts.push('walking bass');
   // Auto-play (Comping only)
@@ -67,5 +74,9 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   const tension = !s.tension ? 'off' : ['on', ALT_COLOURS.find((a) => a.id === s.tensionAlt)!.name,
     s.tensionAt === 'half' ? '' : s.tensionAt === 'last' ? 'last beat' : 'last 2 beats',
     s.tensionWhich === 'all' ? 'every V' : '', s.tensionOver ? 'overrides' : ''].filter(Boolean).join(' · ');
-  return { drill, changes, time, playing: parts.join(' · '), tension, auto };
+  const monMode = SCALE_MODES.find((m) => m.id === s.monMode)?.name.toLowerCase() ?? s.monMode;
+  const monitor = [s.monKey < 0 ? 'no key' : `${noteLbl(tonicName({ tonic: s.monKey, mode: s.monMode }))} ${monMode}`,
+    s.monHold ? 'hold' : '', s.monRootless ? 'rootless' : ''].filter(Boolean).join(' · ');
+
+  return { monitor, drill, changes, time, playing: parts.join(' · '), tension, auto };
 }

@@ -4,6 +4,7 @@ import { parseChord } from './chords';
 import { ConstantTempoMap } from './tempoMap';
 import { chartChanges, createVoicingGrader, type VoicingEvent } from './voicingGrader';
 import {
+  voicingTriad,
   candidateVoicings, checkVoicing, colorTones, fixRange, lookahead, LH_RANGE_PRESETS, MIN_RANGE_SPAN, rootlessShapes, getVoicingDrill, LH_RANGE, movement, smoothest, startingVoicing,
 } from './voicings';
 
@@ -20,7 +21,7 @@ suite('colour tones', () => {
     expect(colorTones(ch('G13'))).toEqual([2, 7, 9]); // a written 13: natural
     expect(colorTones(ch('G7b9'))).toEqual([1, 7, 8, 9]); // b9 with either 13, or the 5
     expect(colorTones(ch('G7alt'))).toEqual([1, 3, 8]);
-    expect(colorTones(ch('Am7b5'))).toEqual([0, 2, 6]);
+    expect(colorTones(ch('Am7b5'))).toEqual([5, 6]); // the 11 is its tension
     expect(colorTones(ch('G7sus4'))).toEqual([2, 7, 9]);
   });
   it('builds the A and B rootless shapes', () => {
@@ -38,7 +39,7 @@ suite('checking a voicing', () => {
   });
   it('applies low-interval limits: a 3rd may sit lower than a 2nd', () => {
     expect(checkVoicing([46, 50, 53, 57], ch('Gm7'), four, LH_RANGE)).toMatchObject({ ok: true, shape: 'A', inRange: true }); // Bb2 D3 F3 A3
-    expect(checkVoicing([46, 48, 51, 54], ch('Cm7b5'), four, LH_RANGE)).toMatchObject({ ok: true, shape: 'B', muddy: true }); // Bb2 C3 Eb3 Gb3
+    expect(checkVoicing([50, 52, 53, 57], ch('Bm7b5'), four, LH_RANGE)).toMatchObject({ ok: true, shape: 'A', muddy: true }); // D3 E3 F3 A3: a 2nd below Eb3
   });
   it('rejects the right notes in another arrangement', () => {
     expect(checkVoicing([53, 60, 64, 69], dm7, four, LH_RANGE)).toMatchObject({ ok: false, badShape: true, wrong: [] }); // F C E A
@@ -307,5 +308,18 @@ suite('voicing grader', () => {
     strike(g, [60, 65], 0);
     expect(only(strike(g, [59, 65], 4, [60, 65]))).toMatchObject({ verdict: 'good' });
     expect(only(strike(g, [52, 59], 8, [59, 65]))).toMatchObject({ verdict: 'vl', move: { moved: 13, best: 1 } });
+  });
+});
+
+suite('voicingTriad', () => {
+  const drill = getVoicingDrill('wide-upper');
+  it('names the upper structure on top of the tritone, with its keys', () => {
+    // G7: B F | A C# E, the II triad
+    const t = voicingTriad([59, 65, 69, 73, 76], parseChord('G7'), drill);
+    expect(t).toEqual({ sym: 'A', degree: 'II', notes: [69, 73, 76] });
+  });
+  it('is null off the triad shapes', () => {
+    expect(voicingTriad([53, 57, 60, 64], parseChord('Dm7'), drill)).toBeNull(); // rootless on a minor chord
+    expect(voicingTriad([59, 65, 69, 73, 76], parseChord('G7'), getVoicingDrill('wide-drop2'))).toBeNull();
   });
 });

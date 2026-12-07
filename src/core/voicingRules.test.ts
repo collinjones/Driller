@@ -2,7 +2,7 @@ import { describe as suite, expect, it } from 'vitest';
 import { parseChord } from './chords';
 import { chartExceptions, drillRules, rootRule, ruleExamples } from './voicingRules';
 import {
-  candidateVoicings, checkVoicing, drillRange, getVoicingDrill, HAND_SPANS, hintWindow, LH_RANGE, LH_RANGE_PRESETS, MAX_STRETCH,
+  candidateVoicings, checkVoicing, drillRange, getVoicingDrill, HAND_SPANS, hintWindow, LH_RANGE, LH_RANGE_PRESETS, MAX_STRETCH, WIDE_RANGE_PRESETS,
   plannedVoicing, ruleException, shapeSpan, VOICING_DRILLS, type Range,
 } from './voicings';
 
@@ -11,9 +11,9 @@ const QUALS = ['maj7', '6', 'm7', 'm6', 'mMaj7', 'm7b5', 'dim7', '7', '9', '13',
 const ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const FIFTH_DOWN: Record<string, string> = { C: 'F', Db: 'Gb', D: 'G', Eb: 'Ab', E: 'A', F: 'Bb', Gb: 'B', G: 'C', Ab: 'Db', A: 'D', Bb: 'Eb', B: 'E' };
 
-/** Every range a player can set for a drill: each left-hand preset at each hand span; the wide range. */
+/** Every range a player can set for a drill: each left-hand preset at each hand span; each two-hand preset. */
 function rangesFor(reach: 'left' | 'wide'): Range[] {
-  if (reach === 'wide') return [drillRange({ reach } as never, LH_RANGE)];
+  if (reach === 'wide') return WIDE_RANGE_PRESETS.map((p) => drillRange({ reach } as never, LH_RANGE, p.range));
   return LH_RANGE_PRESETS.flatMap((p) => HAND_SPANS.map((h) => ({ ...p.range, reach: h.semis })));
 }
 
@@ -92,8 +92,8 @@ suite('stated rules', () => {
   const rules = (id: string, range: Range = { ...LH_RANGE, reach: 14 }) => drillRules(getVoicingDrill(id), drillRange(getVoicingDrill(id), range));
 
   it('say where the root goes', () => {
-    // half-diminished rootless shapes keep the root as a colour (♭3 ♭5 ♭7 R), in place of the 9
-    expect(rules('lh-rootless-4').root).toEqual({ rule: 'none', except: [{ sym: 'Cm7b5', rule: 'inside' }, { sym: 'Cdim7', rule: 'optional' }] });
+    // half-diminished rootless shapes take the 11, not the root (♭3 11 ♭5 ♭7)
+    expect(rules('lh-rootless-4').root).toEqual({ rule: 'none', except: [{ sym: 'Cdim7', rule: 'optional' }] });
     expect(rules('lh-guide-pairs').root).toEqual({ rule: 'none', except: [] });
     expect(rules('lh-shells-2').root).toEqual({ rule: 'bottom', except: [] });
     expect(rules('wide-six').root.rule).toBe('bottom');

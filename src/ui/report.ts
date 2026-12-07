@@ -1,7 +1,7 @@
 // The comping session report: a chart of hand movement at every chord change, and a voice-leading
 // detail for one change (mini keyboards: what you played vs the smoothest voicing). Pure: builds markup.
 import { describe, spellIn, type Chord } from '../core/chords';
-import type { Range } from '../core/voicings';
+import { triadKeys, type Range } from '../core/voicings';
 import type { VoicingEvent, VoiceMove } from '../core/voicingGrader';
 import { noteLbl, pretty } from './format';
 
@@ -253,11 +253,16 @@ export function liveVoicingFigure(e: VoicingEvent, range: Range): string {
   const span = keyboardSpan([[range.lo, range.hi], e.notes, prev]);
   const labels: Record<number, string> = {};
   for (const n of e.notes) labels[n] = fnLabel(describe(n, c).label);
-  const kbd = miniKeyboard(e.notes, prev, span, 'you', { labels, bad: e.check.wrong });
+  const kbd = miniKeyboard(e.notes, prev, span, 'you', { labels, bad: e.check.wrong, group: triadGroup(triadKeys(e.notes, e.check.shape, c)) });
   if (!m || prev.length !== e.notes.length) return `<div class="lv-fig">${kbd}</div>`;
   const total = `<span class="chip total">= ${m.moved} in total${m.sameChord ? '' : m.moved <= m.best ? ' · smoothest' : ` · smoothest ${m.best}`}</span>`;
   return `<div class="lv-fig">${kbd}<div class="chips">${voiceChips(prev, e.notes, m.prevChord, c)}${total}</div></div>`;
 }
+
+type Triad = { sym: string; degree: string; notes: number[] };
+/** An upper structure's triad as a keyboard's bracket: "A (II)" over A C♯ E. */
+export const triadGroup = (t: Triad | null): { notes: number[]; text: string } | undefined =>
+  t ? { notes: t.notes, text: `${pretty(t.sym)} (${pretty(t.degree)})` } : undefined;
 
 /** A function label short enough for a key: "♭7", "Δ7". */
 export const fnLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
@@ -266,7 +271,7 @@ export const fnLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(lab
  * The chart's hover card for one change: what you last played there (if anything), and the suggested voicing,
  * leading from `from` (the voicing of the change before: yours if you played it). Keys carry their function.
  */
-export function changeTip(o: { chord: Chord; bar: number; played?: VoicingEvent; suggested: number[]; from: number[]; held: boolean }): string {
+export function changeTip(o: { chord: Chord; bar: number; played?: VoicingEvent; suggested: number[]; from: number[]; held: boolean; triad?: (notes: number[]) => Triad | null }): string {
   const { chord, played, suggested, from } = o;
   const mine = played && played.kind !== 'voicingMissed' ? played.notes : [];
   const shown = [mine, suggested, from].filter((v) => v.length);
@@ -274,7 +279,7 @@ export function changeTip(o: { chord: Chord; bar: number; played?: VoicingEvent;
   const kbd = (notes: number[], cls: 'you' | 'best', bad: number[] = []) => {
     const labels: Record<number, string> = {};
     for (const n of notes) labels[n] = fnLabel(describe(n, chord).label);
-    return miniKeyboard(notes, from, span, cls, { labels, bad });
+    return miniKeyboard(notes, from, span, cls, { labels, bad, group: triadGroup(o.triad?.(notes) ?? null) });
   };
   const names = (notes: number[]) => notes.map((n) => noteLbl(spellIn(n, chord))).join(' ');
   let html = `<div class="ct-head"><b>${esc(pretty(chord.sym))}</b> · bar ${o.bar + 1}</div>`;

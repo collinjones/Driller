@@ -115,3 +115,11 @@ suite('presets', () => {
     expect(presetChartText('blues', 'F')).toContain('| Bdim7 |');
   });
 });
+
+suite('a ♭13 beside a ♭5', () => {
+  it('is a ♭13, not a ♯5 (G on Bm7♭5, A♭ on C7♭5); a written ♯5 stays one', () => {
+    expect(describe(67, parseChord('Bm7b5'))).toMatchObject({ label: 'b13', name: 'G' });
+    expect(describe(68, parseChord('C7b5'))).toMatchObject({ label: 'b13', name: 'Ab' });
+    expect(describe(68, parseChord('C+')).label).toBe('#5');
+  });
+});

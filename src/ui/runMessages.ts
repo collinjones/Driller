@@ -66,32 +66,43 @@ export function runMessage(r: RunEvent, chart: Chart): Message {
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '—');
 
 /** Live stats: the run's notes and timing, then the left hand's voicings. */
-export function togetherStatBlocks(run: Pick<RunStats, 'played' | 'missed' | 'correct' | 'off' | 'offbeat' | 'extras' | 'timing'>, lh: Pick<VoicingStats, 'played' | 'missed' | 'correct' | 'vlChecked' | 'vlOk'>): StatBlock[] {
+type RunStatsIn = Pick<RunStats, 'played' | 'missed' | 'correct' | 'off' | 'offbeat' | 'extras' | 'timing'>;
+type LhStatsIn = Pick<VoicingStats, 'played' | 'missed' | 'correct' | 'vlChecked' | 'vlOk'>;
+
+/** The run's stats (Lines · Runs); Hands together adds the left hand's. */
+export function runStatBlocks(run: RunStatsIn): StatBlock[] {
   const graded = run.played + run.missed;
   const t = run.timing;
   const mean = t.length ? (t.reduce((a, b) => a + b, 0) / t.length) * 1000 : 0;
-  const voiced = lh.played + lh.missed;
   return [
     { value: pct(run.correct, graded), label: `run notes right (of ${graded})` },
     { value: String(run.off), label: 'off the run (in the scale)' },
     { value: t.length ? Math.round(mean) + ' ms' : '—', label: 'run timing (+ = late)' },
     { value: String(run.offbeat + run.extras), label: 'off-beat / extra notes' },
+  ];
+}
+
+export function togetherStatBlocks(run: RunStatsIn, lh: LhStatsIn): StatBlock[] {
+  const voiced = lh.played + lh.missed;
+  return [
+    ...runStatBlocks(run),
     { value: pct(lh.correct, voiced), label: `LH voicings right (of ${voiced})` },
     { value: lh.vlChecked ? pct(lh.vlOk, lh.vlChecked) : '—', label: 'LH smooth moves' },
   ];
 }
 
-export function togetherSummaryParagraphs(run: RunSummary, lh: VoicingStats): { paragraphs: string[]; worst: string[] } {
+/** The summary's words: the run's, and (Hands together) the left hand's. */
+export function togetherSummaryParagraphs(run: RunSummary, lh: VoicingStats | null): { paragraphs: string[]; worst: string[] } {
   const p: string[] = [];
   const graded = run.played + run.missed;
-  if (graded) p.push(`Right hand: <b>${run.correct}/${graded}</b> notes of the run, ${run.off} off it (in the scale), ${run.wrong} outside the scale, ${run.missed} missed.`);
+  if (graded) p.push(`${lh ? 'Right hand: ' : ''}<b>${run.correct}/${graded}</b> notes of the run, ${run.off} off it (in the scale), ${run.wrong} outside the scale, ${run.missed} missed.`);
   if (run.timing.length >= 4) {
     if (run.meanMs < -15) p.push(`The run is <b>rushing</b>: about ${Math.round(-run.meanMs)} ms early on average.`);
     else if (run.meanMs > 15) p.push(`The run is <b>dragging</b>: about ${Math.round(run.meanMs)} ms late on average. If that feels wrong, run Calibrate.`);
     else p.push('The run sits on the beat. Nice.');
   }
-  const voiced = lh.played + lh.missed;
-  if (voiced) p.push(`Left hand: <b>${lh.correct}/${voiced}</b> voicings right${lh.vlChecked ? `, ${lh.vlOk}/${lh.vlChecked} smooth moves` : ''}.`);
-  const worst = run.worst.map((w) => `<b>${pretty(w.sym)}</b> (run): ${w.errors} of ${w.attempts} notes off`);
+  const voiced = lh ? lh.played + lh.missed : 0;
+  if (lh && voiced) p.push(`Left hand: <b>${lh.correct}/${voiced}</b> voicings right${lh.vlChecked ? `, ${lh.vlOk}/${lh.vlChecked} smooth moves` : ''}.`);
+  const worst = run.worst.map((w) => `<b>${pretty(w.sym)}</b>${lh ? ' (run)' : ''}: ${w.errors} of ${w.attempts} notes off`);
   return { paragraphs: p, worst };
 }

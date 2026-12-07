@@ -70,9 +70,9 @@ export function artSplit(split: number): string {
   return svg(keysBody(SPLIT_LO, SPLIT_HI, (m) => (split > 0 && m < split ? 'dim' : 'on')) + line);
 }
 
-/** Comping range: the keys a left-hand voicing should sit in. */
+/** Comping range: the keys a voicing should sit in (C2–C6, further up for a two-hand range that goes higher). */
 export function artRange(lo: number, hi: number): string {
-  return svg(keysBody(SPLIT_LO, SPLIT_HI, (m) => (m >= lo && m <= hi ? 'on' : 'dim')));
+  return svg(keysBody(SPLIT_LO, Math.max(SPLIT_HI, hi), (m) => (m >= lo && m <= hi ? 'on' : 'dim')));
 }
 
 /**
@@ -138,6 +138,13 @@ export function artStopGo(): string {
   );
 }
 
+/** Root OK: a rootless Cmaj7 with the root in place of the 9 (E G B C), the root marked. */
+export function artRootOk(): string {
+  const lo = 48, hi = 64;
+  const labels: Record<number, string> = { 52: '3', 55: '5', 59: '7', 60: 'R' };
+  return svg(keysBody(lo, hi, (m) => (m === 60 ? 'on' : labels[m] ? 'rose' : ''), { labels }));
+}
+
 /** Walking bass: a note on every beat; off = the two-feel, two notes a bar. */
 export function artWalking(on: boolean): string {
   const xs = on ? [12, 40, 68, 96] : [12, 68];
@@ -171,6 +178,13 @@ export function artLines(): string {
 export function artComping(): string {
   const stacks = [[30, 22, 14], [28, 20, 12, 6], [31, 23, 15], [29, 21, 13]];
   return svg(stacks.map((ys, i) => ys.map((y) => `<rect class="note" x="${10 + i * 28}" y="${y}" width="18" height="6" rx="2"/>`).join('')).join(''));
+}
+
+/** Lines · Runs: a run up the scale and back down, step by step. */
+export function artRuns(): string {
+  const ys = [32, 28, 24, 20, 16, 12, 8, 12, 16, 20, 24, 20, 16];
+  const pts = ys.map((y, i) => [8 + i * 8.8, y]);
+  return svg(`<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>` + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="2.6"/>`).join(''));
 }
 
 /** Hands together: a run climbing and falling over a voicing per chord. */

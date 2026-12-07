@@ -1,5 +1,6 @@
 // User settings, persisted in localStorage.
 import { FEELS, type Feel } from '../core/backing';
+import { isScaleMode, type ScaleMode } from '../core/chordId';
 import { DEFAULT_RHYTHM, isRhythm } from '../core/compRhythms';
 import { customId, parseRhythms, type CustomRhythm } from '../core/customRhythms';
 import { ALL_DEVICES, evenMix, mixOf, type Mix } from '../core/licks';
@@ -10,30 +11,34 @@ import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
 import { isRunDrill, type Turn } from '../core/runs';
 import { parsePicks, type ScalePicks } from '../core/scales';
-import { getVoicingDrill, isVoicingDrill, MIN_RANGE_SPAN, type Reach } from '../core/voicings';
+import { getVoicingDrill, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Reach } from '../core/voicings';
 
-export type Mode = 'lines' | 'comping' | 'together';
+export type Mode = 'lines' | 'comping' | 'together' | 'monitor';
+/** Lines' sub-tabs: target-note lines (guide tones, chord tones, the invented solo), or right-hand runs through the scales. */
+export type LineKind = 'targets' | 'runs';
 
 export interface Settings {
   mode: Mode; // which tab is open
   exercise: string; // the active drill (the open tab's)
-  lineDrill: string; // last drill used on each tab
+  lineDrill: string; // last drill used on each tab: Lines · Targets
+  lineRun: string; // Lines · Runs: the right hand's run, alone
+  lineKind: LineKind; // which Lines sub-tab is open
   compDrill: string; // Comping · left hand
   wideDrill: string; // Comping · two hands
   compHands: Reach; // which Comping sub-tab is open
   runDrill: string; // Hands together: the right hand's run
   togetherLh: string; // Hands together: the left hand's voicing drill (a left-hand Comping drill)
-  runTurn: Turn; // the run turns at the range's edges only, or at every new chord too
+  runTurn: Turn; // (runs, in Lines and Together) the run turns at the range's edges only, or at every new chord too
   runStart: 'up' | 'down'; // which way the run sets off
   runNotes: 'eighths' | 'quarters';
-  runSplit: number; // Hands together: the left hand plays below this note, the right hand runs from it up
+  runSplit: number; // runs: the left hand plays below this note (Lines: free, not graded), the right hand runs from it up
   runTop: number; // ...up to this note, where it turns around
   soloMix: Mix; // Lines · Invented solo: how strongly it uses each device of its vocabulary (0 = off)
   soloSeed: number; // which solo (the dice pick another)
   soloStyle: StyleId; // whose manner it's in: picking one sets soloMix to its mix
   soloEach: 'same' | 'new'; // every chorus the same solo (to learn it), or a new one
   /** Hands together: the player's own scale for a chart position, by progression ('251-long', 'saved:…', 'custom'). */
-  scalePicks: Record<string, ScalePicks>;
+  scalePicks: Record<string, ScalePicks>; // (shared by every run and the invented solo)
   preset: string; // built-in preset id, 'saved:<id>' (the player's own) or 'custom'
   key: string; // 'all' | 'default' | key name
   customChart: string;
@@ -48,11 +53,15 @@ export interface Settings {
   split: number; // Lines: grade only notes at/above this MIDI note, so the left hand can comp (0 = off)
   compLo: number; // Comping: the left-hand range (MIDI, inclusive). Notes above it are the right hand.
   compHi: number;
+  wideLo: number; // Comping · two hands: the range two-hand voicings are graded in (MIDI, inclusive)
+  wideHi: number;
   handSpan: number; // Comping · left hand: the widest voicing the hand plays (semitones)
   hints: boolean;
   suggest: 'smoothest' | 'plan'; // Comping: the best-sounding plan a few chords ahead, or the smoothest move (what's graded)
   walking: boolean; // swing only
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
+  chartShapes: boolean; // Comping and Together: each chord's suggested voicing drawn under it on the chart
+  rootOk: boolean; // Comping and Together's left hand: any style may give a free colour up for the root
   tension: boolean; // Comping: resolving dominants split in two, natural (13) then altered
   tensionOver: boolean; // 13 → alt: the picked colour replaces a dominant's written colours too
   tensionAlt: AltColour; // 13 → alt: what a plain dominant's altered half is called
@@ -70,6 +79,10 @@ export interface Settings {
   midiOutMine: boolean; // send the player's own notes there (instead of "My notes")
   midiOutAuto: boolean; // send Auto-play's voicings there (instead of the built-in piano)
   midiOutVel: number; // Auto-play's MIDI velocity at full strength (1-127); its accents scale it
+  monKey: number; // Monitor: the key's tonic (pitch class), -1 = none
+  monMode: ScaleMode; // Monitor: the key's mode
+  monHold: boolean; // Monitor: the last chord stays up after the keys are let go
+  monRootless: boolean; // Monitor: voicings are heard as rootless (named for the root they imply) first
   openSecs: string[]; // sidebar sections left open
   vBass: number;
   vComp: number;
@@ -78,8 +91,8 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, openSecs: ['drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, rootOk: false, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -101,8 +114,11 @@ export function loadSettings(): Settings {
     if (!isVoicingDrill(s.compDrill) || getVoicingDrill(s.compDrill).reach !== 'left') s.compDrill = DEFAULTS.compDrill;
     if (!isVoicingDrill(s.wideDrill) || getVoicingDrill(s.wideDrill).reach !== 'wide') s.wideDrill = DEFAULTS.wideDrill;
     if (s.compHands !== 'wide') s.compHands = 'left';
-    if (s.mode !== 'comping' && s.mode !== 'together') s.mode = 'lines';
+    if (!(+s.wideLo >= WIDE_LIMITS.lo && +s.wideHi <= WIDE_LIMITS.hi && s.wideHi - s.wideLo >= MIN_WIDE_SPAN)) { s.wideLo = DEFAULTS.wideLo; s.wideHi = DEFAULTS.wideHi; }
+    if (s.mode !== 'comping' && s.mode !== 'together' && s.mode !== 'monitor') s.mode = 'lines';
     if (!isRunDrill(s.runDrill)) s.runDrill = DEFAULTS.runDrill;
+    if (!isRunDrill(s.lineRun)) s.lineRun = DEFAULTS.lineRun;
+    if (s.lineKind !== 'runs') s.lineKind = 'targets';
     if (!isVoicingDrill(s.togetherLh) || getVoicingDrill(s.togetherLh).reach !== 'left') s.togetherLh = DEFAULTS.togetherLh;
     if (s.runTurn !== 'edges') s.runTurn = 'change';
     if (s.runStart !== 'down') s.runStart = 'up';
@@ -135,6 +151,10 @@ export function loadSettings(): Settings {
     const lp = s.loop as Partial<NonNullable<Settings['loop']>> | null;
     s.loop = lp && typeof lp.prog === 'string' && Number.isInteger(lp.from) && Number.isInteger(lp.to) && lp.from! >= 0 && lp.to! >= lp.from!
       ? { prog: lp.prog, from: lp.from!, to: lp.to! } : null;
+    s.monKey = Number.isInteger(s.monKey) && s.monKey >= -1 && s.monKey < 12 ? s.monKey : -1;
+    if (!isScaleMode(s.monMode)) s.monMode = 'major';
+    s.monHold = s.monHold !== false;
+    s.monRootless = s.monRootless === true;
     if (!Array.isArray(s.openSecs)) s.openSecs = [...DEFAULTS.openSecs];
     s.exercise = activeDrill(s);
     return s;
@@ -143,11 +163,15 @@ export function loadSettings(): Settings {
   }
 }
 
-/** The drill of the open tab (and, in Comping, the open sub-tab). Hands together: the right hand's run. */
+/** The drill of the open tab (and, in Comping and Lines, the open sub-tab). Hands together: the right hand's run. */
 export function activeDrill(s: Settings): string {
   if (s.mode === 'together') return s.runDrill;
-  return s.mode !== 'comping' ? s.lineDrill : s.compHands === 'wide' ? s.wideDrill : s.compDrill;
+  if (s.mode !== 'comping') return s.lineKind === 'runs' ? s.lineRun : s.lineDrill;
+  return s.compHands === 'wide' ? s.wideDrill : s.compDrill;
 }
+
+/** Is the right hand running scales: Hands together, or Lines · Runs (the right hand alone)? */
+export const runsOn = (s: Settings): boolean => s.mode === 'together' || (s.mode === 'lines' && s.lineKind === 'runs');
 
 /** Auto-play is set for each tab apart: is it on in the open one? */
 export function autoOn(s: Settings): boolean {

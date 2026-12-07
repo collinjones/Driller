@@ -170,6 +170,16 @@ export function chartChanges(chart: Chart): LocalChange[] {
   return out;
 }
 
+/** The next different chord after change `i` of one chorus (past repeats of it), the form coming round. */
+export function nextChordOf(changes: LocalChange[], i: number): Chord | undefined {
+  const sym = changes[i]?.seg.sym;
+  for (let k = 1; k < changes.length; k++) {
+    const ch = changes[(i + k) % changes.length];
+    if (ch.seg.sym !== sym) return ch.seg.chord;
+  }
+  return undefined;
+}
+
 export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   const { chart, tempoMap: map, range } = opts;
   const drill = getVoicingDrill(opts.drillId);

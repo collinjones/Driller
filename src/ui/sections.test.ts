@@ -47,6 +47,19 @@ describe('sectionSummaries', () => {
     expect(sectionSummaries(with_({ mode: 'lines', autoPlay: true })).auto).toBe('off'); // each tab has its own
   });
 
+  it('shows the Monitor key, mode and switches', () => {
+    expect(sectionSummaries(with_({ monKey: -1, monHold: true, monRootless: false })).monitor).toBe('no key · hold');
+    expect(sectionSummaries(with_({ monKey: 2, monMode: 'major', monHold: false, monRootless: true })).monitor).toBe('D major · rootless');
+  });
+
+  it('shows the right hand alone for Lines · Runs', () => {
+    const s = sectionSummaries(with_({ mode: 'lines', lineKind: 'runs', lineRun: 'run-sevenths', exercise: 'run-sevenths', runNotes: 'quarters', runTurn: 'edges' }));
+    expect(s.drill).toBe('Runs · Broken 7th chords');
+    expect(s.time).toBe('100 bpm · 1 chorus · ±100 ms');
+    expect(s.playing).toBe('RH D4–D6 · quarters · turn at the edges · start up · targets on');
+    expect(sectionSummaries(with_({ mode: 'lines', lineKind: 'targets', lineRun: 'run-sevenths' })).drill).toBe('Guide tones, half notes');
+  });
+
   it('names a feel other than swing, where walking bass doesn\'t apply', () => {
     const s = sectionSummaries(with_({ feel: 'brazilian', walking: true }));
     expect(s.time).toBe('100 bpm · Brazilian · 1 chorus · ±100 ms');
@@ -80,10 +93,10 @@ describe('sectionSummaries', () => {
     expect(sectionSummaries(s, [], []).auto).toBe('on · Charleston');
   });
 
-  it('drops the left-hand range under Two hands', () => {
+  it('shows the two-hand range, not the left-hand one, under Two hands', () => {
     const s = sectionSummaries(with_({ mode: 'comping', compHands: 'wide', exercise: 'wide-drop2', suggest: 'smoothest' }));
     expect(s.drill).toMatch(/^Two hands · /);
-    expect(s.playing).toBe('smoothest shown');
+    expect(s.playing).toBe('A2–C6 · smoothest shown');
   });
 
   it('calls a typed-in chart custom, with its key', () => {

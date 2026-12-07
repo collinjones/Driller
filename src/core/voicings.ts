@@ -3,8 +3,8 @@
 import { type Chord } from './chords';
 import { mod } from './notes';
 import {
-  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, QUARTAL_3, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
-  closeShapes, plainDominant, resolvesTo, type Shape,
+  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, neoSoulShapes, neoSoulWideShapes, QUARTAL_3, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
+  closeShapes, plainDominant, resolvesTo, upperTriad, type Shape,
 } from './voicingShapes';
 
 export { rootlessColors, rootlessShapes, type Shape } from './voicingShapes';
@@ -111,17 +111,28 @@ export const LH_RANGE_PRESETS: { id: string; name: string; range: Range }[] = [
   { id: 'c3-g4', name: 'C3 – G4 · room for the right hand', range: { lo: 48, hi: 67 } },
   { id: 'd3-a4', name: 'D3 – A4 · centred', range: { lo: 50, hi: 69 } },
 ];
+/** Two-hand ranges to choose from: how much of the piano two-hand voicings may use. The first is the default. */
+export const WIDE_RANGE_PRESETS: { id: string; name: string; range: Range }[] = [
+  { id: 'full', name: 'A2 – C6 · full', range: WIDE_RANGE },
+  { id: 'c3-c6', name: 'C3 – C6 · clear bass', range: { lo: 48, hi: 84 } },
+  { id: 'a2-a5', name: 'A2 – A5 · darker', range: { lo: 45, hi: 81 } },
+  { id: 'c3-a5', name: 'C3 – A5 · compact', range: { lo: 48, hi: 81 } },
+];
 /** A range narrower than this leaves 4-note voicings no room to move. */
 export const MIN_RANGE_SPAN = 14;
+/** Two hands: a 6-note spread needs two octaves, and room to move. */
+export const MIN_WIDE_SPAN = 24;
+/** Custom two-hand ranges: C2 to C7. */
+export const WIDE_LIMITS: Range = { lo: 36, hi: 96 };
 
 /** Keep a range playable: if it's too narrow, move the end that wasn't just changed. */
-export function fixRange(lo: number, hi: number, changed: 'lo' | 'hi'): Range {
-  if (hi - lo >= MIN_RANGE_SPAN) return { lo, hi };
-  return changed === 'lo' ? { lo, hi: lo + MIN_RANGE_SPAN } : { lo: hi - MIN_RANGE_SPAN, hi };
+export function fixRange(lo: number, hi: number, changed: 'lo' | 'hi', min = MIN_RANGE_SPAN): Range {
+  if (hi - lo >= min) return { lo, hi };
+  return changed === 'lo' ? { lo, hi: lo + min } : { lo: hi - min, hi };
 }
 
-/** The range a drill is graded in: the player's left-hand range, or WIDE_RANGE for two-hand drills. */
-export const drillRange = (drill: VoicingDrill, leftHand: Range): Range => (drill.reach === 'wide' ? WIDE_RANGE : leftHand);
+/** The range a drill is graded in: the player's left-hand range, or the two-hand range (WIDE_RANGE unless chosen) for two-hand drills. */
+export const drillRange = (drill: VoicingDrill, leftHand: Range, wide: Range = WIDE_RANGE): Range => (drill.reach === 'wide' ? wide : leftHand);
 
 /** Suggested voicings fit under one hand (drills without shapes). */
 export const MAX_SPAN = 12;
@@ -150,11 +161,21 @@ export function writtenColours(c: Chord): number[] {
 }
 
 /**
+ * The colours a voicing must carry: what the symbol spells out, and on a half-diminished chord its 11, written or
+ * not (Bm7♭5 without the E is just a bare chord).
+ */
+export function wantedColours(c: Chord): number[] {
+  const want = writtenColours(c);
+  return c.type === 'm7b5' && !want.includes(5) ? [...want, 5] : want;
+}
+
+/**
  * A written colour is played: of a style's shapes, keep those holding the most of what the symbol spells out
- * (drop 2's R 3 5 7 isn't a B7#9). A style with no shape holding any of them keeps them all.
+ * (drop 2's R 3 5 7 isn't a B7#9), and a half-diminished chord's 11. A style with no shape holding any of them
+ * (the shells) keeps them all.
  */
 function withWritten(all: Shape[], c: Chord): Shape[] {
-  const want = writtenColours(c);
+  const want = wantedColours(c);
   if (!want.length) return all;
   const score = (sh: Shape) => want.filter((r) => sh.rels.includes(r)).length;
   const best = Math.max(0, ...all.map(score));
@@ -185,15 +206,16 @@ function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'ta
     const natural = all.filter((sh) => !sh.rels.some((r) => ALTERED.includes(r)));
     return natural.length ? natural : all;
   };
+  return { ...d, shapes, leeway: d.leeway ?? 2, taste: { ...DEFAULT_TASTE, ...d.taste }, ...fromShapes(shapes) };
+}
+
+/** A shape drill's required tones (what every shape holds) and colours (the rest), read off its shapes. */
+function fromShapes(shapes: (c: Chord, next?: Chord) => Shape[]): Pick<VoicingDrill, 'required' | 'colors'> {
   const required = (c: Chord, next?: Chord) => {
     const all = shapes(c, next);
     return all.length ? all[0].rels.filter((r) => all.every((sh) => sh.rels.includes(r))).sort((a, b) => a - b) : [];
   };
   return {
-    ...d,
-    shapes,
-    leeway: d.leeway ?? 2,
-    taste: { ...DEFAULT_TASTE, ...d.taste },
     required,
     colors: (c, next) => {
       const req = new Set(required(c, next));
@@ -262,7 +284,7 @@ const DRILL_LIST: VoicingDrill[] = [
     id: 'lh-rootless-4',
     name: 'Rootless A/B · Wynton Kelly, Bill Evans',
     level: 'fundamentals',
-    description: 'Four notes, no root, in the two rootless shapes: A = 3 · 5 or 13 · 7 · 9, B = 7 · 9 · 3 · 5 or 13. Move to the closest one at each change; on a ii–V–I that means switching between A and B. Dominants take the natural 9 and 13 unless the chart writes an alteration.',
+    description: 'Four notes, no root, in the two rootless shapes: A = 3 · 5 or 13 · 7 · 9, B = 7 · 9 · 3 · 5 or 13. Move to the closest one at each change; on a ii–V–I that means switching between A and B. Dominants take the natural 9 and 13 unless the chart writes an alteration. Half-diminished chords always take the 11, beside the ♭3: ♭3 11 ♭5 ♭7 (Bm7♭5: D E F A) or ♭7 ♭3 11 ♭5.',
     reach: 'left',
     size: 4,
     shapes: rootlessShapes,
@@ -331,6 +353,18 @@ const DRILL_LIST: VoicingDrill[] = [
     taste: { centre: 60, rough: 0.6 },
   }),
   shapeDrill({
+    id: 'lh-neo-soul',
+    name: 'Neo-soul · 11ths & 13ths',
+    level: 'beyond',
+    description: 'Four notes, no root, with the 11 and 13 in the sound whether the chart writes them or not, any inversion. Minor: ♭3 ♭7 9 11 (Dm7: C E F G). Major: 3 7 9 13 (Cmaj7: B D E A), or 6/9. Dominants: 3 7 9 13, or 13sus, IV over V (G7: F A C E). Half-diminished: ♭3 ♭5 ♭7 11 (Bm7♭5: D F A E). Written alterations take the plain rootless shapes.',
+    reach: 'left',
+    size: 4,
+    shapes: neoSoulShapes,
+    maxSpan: 11,
+    shapeWord: 'a neo-soul shape (11ths and 13ths)',
+    taste: { centre: 58, rough: 0.5 },
+  }),
+  shapeDrill({
     id: 'wide-drop2',
     name: 'Drop 2 · sax-section voicings',
     level: 'fundamentals',
@@ -370,7 +404,7 @@ const DRILL_LIST: VoicingDrill[] = [
     id: 'wide-spread',
     name: 'Spreads, 5 notes · Bill Evans',
     level: 'fundamentals',
-    description: 'Two hands, five notes. Left hand: the root and 7th (or the root and 3rd). Right hand: the other guide tone with the 9 and the 5 or 13, close together, in an inversion that starts within a 5th of the left hand, with no half step on top (Cmaj7: C B | E A D). Half-diminished chords take the 11 or ♭13 for the 9. Keep the top note moving smoothly.',
+    description: 'Two hands, five notes. Left hand: the root and 7th (or the root and 3rd). Right hand: the other guide tone with the 9 and the 5 or 13, close together, in an inversion that starts within a 5th of the left hand, with no half step on top (Cmaj7: C B | E A D). Half-diminished chords take the 11 for the 9 (the ♭13 may join it). Keep the top note moving smoothly.',
     reach: 'wide',
     size: 5,
     shapes: spreadShapes,
@@ -418,16 +452,83 @@ const DRILL_LIST: VoicingDrill[] = [
     leeway: 3,
     taste: { centre: 62 },
   }),
+  shapeDrill({
+    id: 'wide-neo-soul',
+    name: 'Neo-soul · two hands',
+    level: 'beyond',
+    description: 'Six notes. Left hand: the root and 7th (root and 5th on sixth chords). Right hand: four notes close together with the 11 and 13, within a 5th of the left hand, no half step on top. Dm7: D C | E F G A. G7: G F | A B D E, or 13sus: G F | A C D E. Cmaj7: C B | D E G A. C6: C G | A D E (five). Written alterations take the six-note spreads.',
+    reach: 'wide',
+    size: 6,
+    shapes: neoSoulWideShapes,
+    maxSpan: 30,
+    shapeWord: 'a neo-soul spread (R·7 below, four notes with the 11 or 13 above)',
+    leeway: 4,
+    taste: { centre: 60, top: 0.7, rough: 0.6 },
+  }),
 ];
 
 export const VOICING_DRILLS: Record<string, VoicingDrill> = Object.fromEntries(DRILL_LIST.map((d) => [d.id, d]));
 
-export const isVoicingDrill = (id: string): boolean => id in VOICING_DRILLS;
+/** A drill id with the root option on: `lh-rootless-4+root`. */
+export const ROOT_SUFFIX = '+root';
+const baseId = (id: string) => (id.endsWith(ROOT_SUFFIX) ? id.slice(0, -ROOT_SUFFIX.length) : id);
+
+export const isVoicingDrill = (id: string): boolean => baseId(id) in VOICING_DRILLS;
+
+/** The id a session and the rules use: the drill's own, or its root version when the player allows the root. */
+export const drillIdWithRoot = (id: string, rootOk: boolean): string => (rootOk && isVoicingDrill(id) ? baseId(id) + ROOT_SUFFIX : id);
+
+const withRootCache = new Map<string, VoicingDrill>();
 
 export function getVoicingDrill(id: string): VoicingDrill {
-  const d = VOICING_DRILLS[id];
+  const d = VOICING_DRILLS[baseId(id)];
   if (!d) throw new Error('Unknown voicing drill ' + id);
-  return d;
+  if (id === d.id) return d;
+  let r = withRootCache.get(d.id);
+  if (!r) withRootCache.set(d.id, (r = withRoot(d)));
+  return r;
+}
+
+/**
+ * The root option: besides its own shapes, a style accepts each one with a colour given up for the root (rootless A
+ * 3 5 7 9 → 3 5 7 R), where holding the root saves a jump. Only a colour the rules leave free gives way (an unwritten
+ * 9, 13, natural 5, or a half-diminished chord's unwritten 11): never the 3rd or 7th, a written colour, an altered
+ * 5th, or the last alteration a resolving dominant must keep. The root sits wherever in the stack it fits. These cost a little more than the style's own, so the root is
+ * suggested where it saves movement; it is always accepted. Drills without shapes (guide-tone pairs) are unchanged.
+ */
+function withRoot(d: VoicingDrill): VoicingDrill {
+  const own = d.shapes;
+  if (!own) return { ...d, id: d.id + ROOT_SUFFIX };
+  const shapes = (c: Chord, next?: Chord): Shape[] => {
+    const all = own(c, next);
+    // written colours stay; an unwritten half-diminished 11 may give way to the root (Bm7♭5: D F A B)
+    const keep = new Set([c.third, c.seventh, ...writtenColours(c), ...c.fifths.filter((f) => f !== 7)]);
+    const altered = c.dominant && all.length > 0 && all.every((sh) => sh.rels.some((r) => ALTERATIONS.includes(r)));
+    const out = [...all];
+    const seen = new Set(all.map((sh) => sh.rels.join()));
+    const add = (sh: Shape, rels: number[]) => {
+      if (altered && !rels.some((x) => ALTERATIONS.includes(x))) return;
+      const k = rels.join();
+      if (seen.has(k)) return;
+      const v: Shape = { name: sh.name ? `${sh.name} + R` : '+ R', rels, primary: false, odd: (sh.primary ? 0 : sh.odd ?? 1) + 1, ...(sh.gaps ? { gaps: sh.gaps } : {}) };
+      if (shapeSpan(v) > d.maxSpan) return;
+      seen.add(k);
+      out.push(v);
+    };
+    for (const sh of all) {
+      if (sh.rels.includes(0)) continue;
+      sh.rels.forEach((r, i) => {
+        if (keep.has(r)) return;
+        // a shape with exact spacing keeps the root where the colour was; otherwise it may sit anywhere in the stack
+        // that fits (Bm7♭5's A shape D E F A, the E given up: D F A B, not D B F A)
+        if (sh.gaps) { add(sh, sh.rels.map((x, j) => (j === i ? 0 : x))); return; }
+        const rest = sh.rels.filter((_, j) => j !== i);
+        for (let p = 0; p <= rest.length; p++) add(sh, [...rest.slice(0, p), 0, ...rest.slice(p)]);
+      });
+    }
+    return out;
+  };
+  return { ...d, id: d.id + ROOT_SUFFIX, shapes, ...fromShapes(shapes) };
 }
 
 /** How many notes a drill wants over a chord (upper structures use five on dominants, four elsewhere). */
@@ -529,6 +630,18 @@ export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill,
     wrong, missing, doubled, count: notes.length, size, ok, shape: shape?.name ?? null, badShape,
     below, above, muddy, tooWide, unaltered, inRange, stretch, exception,
   };
+}
+
+/** The keys of an upper structure's triad in a voicing, from the voicing's shape name ("II triad"); null for other shapes. */
+export function triadKeys(notes: number[], shape: string | null, chord: Chord): { sym: string; degree: string; notes: number[] } | null {
+  const t = shape ? upperTriad(shape, chord) : null;
+  return t && { sym: t.sym, degree: t.degree, notes: [...notes].sort((a, b) => a - b).filter((n) => t.pcs.includes(mod(n, 12))) };
+}
+
+/** The upper-structure triad a voicing puts on top, if it's in one of the drill's triad shapes (see `upperTriad`). */
+export function voicingTriad(notes: number[], chord: Chord, drill: VoicingDrill, next?: Chord): { sym: string; degree: string; notes: number[] } | null {
+  const sorted = [...notes].sort((a, b) => a - b);
+  return triadKeys(sorted, drill.shapes ? matchShape(sorted, chord, drill, next)?.name ?? null : null, chord);
 }
 
 /** The shape a voicing (sorted low to high) is in, if it's one of the drill's shapes within its span. */

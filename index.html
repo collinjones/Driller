@@ -13,6 +13,7 @@
     <button id="tabLines" class="tab" role="tab" data-mode="lines"><span class="tab-art" id="tabArtLines"></span>Lines</button>
     <button id="tabComping" class="tab" role="tab" data-mode="comping"><span class="tab-art" id="tabArtComping"></span>Comping</button>
     <button id="tabTogether" class="tab" role="tab" data-mode="together" title="Hands together: a run through each chord's scale over left-hand voicings"><span class="tab-art" id="tabArtTogether"></span>Together</button>
+    <button id="tabMonitor" class="tab" role="tab" data-mode="monitor" title="Monitor: play any chord and see what it is"><span class="tab-art mon-art" data-icon="keys"></span>Monitor</button>
   </nav>
   <div class="spacer"></div>
   <button id="midiStatus" class="pill midi-pill" title="MIDI settings"><span class="dot"></span><span class="midi-name">MIDI</span></button>
@@ -33,7 +34,6 @@
     <button id="settingsBtn" class="icon-btn ghost" data-icon="gear" title="Settings: MIDI, latency, space bar" aria-label="Settings"><span class="wiz-lbl">Settings</span></button>
   </div>
   <div class="hdr-transport">
-    <span class="help space-help" id="spaceHelp"></span>
     <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
     <button id="startBtn" class="primary">Start</button>
   </div>
@@ -42,12 +42,28 @@
 
 <div class="layout">
   <aside>
+    <div class="aside-head"><span class="aside-title">Setup</span><button type="button" id="collapseAll" class="fold-btn" data-icon="fold" data-tip="Fold every card to its one-line summary (C)" aria-label="Fold all cards"></button></div>
+    <details class="sec" id="secMonitor" data-sec="monitor">
+      <summary><span class="sec-ico" data-icon="keys" data-tip="Monitor: play a chord and see its likeliest name, with the other ways to hear it (* rootless: the root isn't played). Click one to see its notes; click a chord in the history to hear it again."></span><span class="sec-name">Monitor</span><span class="sec-sum" id="sumMonitor"></span></summary>
+      <div class="sec-body">
+        <label class="row" title="The key: notes are spelled as it has them, readings that belong to it come first, and each chord gets its Roman numeral"><span>Key</span><select id="monKey"></select></label>
+        <label class="row" title="The key's mode: which notes count as in the key (dotted on the piano)"><span>Mode</span><select id="monMode"></select></label>
+        <label class="row pic"><span class="row-ico" data-icon="loop" data-tip="Hold: the last chord stays up, dimmed, after you let go"></span><span>Hold</span><input id="monHold" type="checkbox"></label>
+        <label class="row pic"><span class="row-ico" data-icon="info" data-tip="Rootless: a bass player has the root. With a key set, the key is the root: whatever you play is named over it, from a two-note shell to a six-note spread (key C: E B♭ D F♯ A is C13♯11; E B♭ is C7). Change the key as the chords change. With no key, voicings holding a 3rd and a 7th (or 6th), and a colour if there are only three, are named for the root they imply: E G B D is Cmaj9, not Em7. Triads and sus chords stay as they are."></span><span>Rootless</span><input id="monRootless" type="checkbox"></label>
+        <div class="row"><span class="spacer"></span><button type="button" id="monClear">Clear history</button></div>
+      </div>
+    </details>
+
     <details class="sec" id="secDrill" data-sec="drill">
       <summary><span class="sec-ico" data-icon="target" data-tip="Drill: what you Practice"></span><span class="sec-name" id="drillHeading">Drill</span><span class="sec-sum" id="sumDrill"></span></summary>
       <div class="sec-body">
         <nav class="tabs subtabs" id="handTabs" role="tablist" aria-label="Comping hands">
           <button id="handLeft" class="tab" role="tab" data-hands="left" title="Left hand: shells, rootless, 4ths"><span class="tab-art" id="handArtLeft"></span>Left hand</button>
           <button id="handWide" class="tab" role="tab" data-hands="wide" title="Two hands: drop 2, So What, upper structures"><span class="tab-art" id="handArtWide"></span>Two hands</button>
+        </nav>
+        <nav class="tabs subtabs" id="lineTabs" role="tablist" aria-label="Lines">
+          <button id="lineTargets" class="tab" role="tab" data-kind="targets" title="Targets: guide tones, chord tones, the invented solo: the chord's notes, on the beat"><span class="tab-art" id="lineArtTargets"></span>Targets</button>
+          <button id="lineRuns" class="tab" role="tab" data-kind="runs" title="Runs: the right hand through each chord's scale: steps, 3rds, triads, 7ths"><span class="tab-art" id="lineArtRuns"></span>Runs</button>
         </nav>
         <select id="compLevel" hidden aria-label="Level"><option value="fundamentals">Fundamentals</option><option value="beyond">Beyond</option></select>
         <div class="seg level-seg" id="compLevelSeg" data-for="compLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button></div>
@@ -71,7 +87,7 @@
             <button type="button" id="soloLearned" class="icon-btn solo-new solo-learned" aria-pressed="false" data-tip="Stitched solo: built from real bars of jazz solos over these changes (needs the local server: python -m src.server)" aria-label="Stitched solo">AI</button>
           </div>
         </div>
-        <div id="togetherBox">
+        <div id="runBox">
           <select id="runTurn" hidden aria-label="Turn around"><option value="change">At each chord too</option><option value="edges">At the edges only</option></select>
           <div class="row"><span class="row-ico" data-icon="repeat" data-tip-from="runTurnHelp"></span>
             <div class="seg grow" id="runTurnSeg" data-for="runTurn" role="group" aria-label="Turn around">
@@ -84,6 +100,8 @@
             <div class="seg grow" id="runStartSeg" data-for="runStart" role="group" aria-label="Start"><button type="button" data-v="up" data-tip="Set off upward, from the root nearest the bottom of the range">↑ Up</button><button type="button" data-v="down" data-tip="Set off downward, from the root nearest the top of the range">↓ Down</button></div>
             <div class="seg grow" id="runNotesSeg" data-for="runNotes" role="group" aria-label="Notes"><button type="button" data-v="eighths" data-tip="Eighth notes, swung with the feel">8ths</button><button type="button" data-v="quarters" data-tip="One note a beat">Quarters</button></div>
           </div>
+        </div>
+        <div id="togetherBox">
           <div class="hand-h"><span class="art" id="artLh"></span>Left hand</div>
           <select id="lhLevel" hidden aria-label="Level"><option value="fundamentals">Fundamentals</option><option value="beyond">Beyond</option></select>
         <div class="seg level-seg" id="lhLevelSeg" data-for="lhLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button></div>
@@ -158,6 +176,8 @@
         <div id="suggestHelp" class="tip-src"></div>
         <label class="row pic" id="stopGoRow"><span class="art" id="artStopGo" data-tip="Stop &amp; go" data-tip-from="stopGoHelp"></span><span>Stop &amp; go</span><input id="stopGo" type="checkbox"></label>
         <div id="stopGoHelp" class="tip-src">The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.</div>
+        <label class="row pic" id="rootOkRow"><span class="art" id="artRootOk" data-tip="Root OK" data-tip-from="rootOkHelp"></span><span>Root OK</span><input id="rootOk" type="checkbox"></label>
+        <div id="rootOkHelp" class="tip-src">Any style may play the root in place of a free colour (an unwritten 9, 13 or 5), when holding it beats a jump: Cmaj7 rootless E G B C. The root may also stand in for a half-diminished chord's unwritten 11 (B♭maj7 D F A C → Bm7♭5 D F A B). The 3rd, the 7th and written colours always stay. Suggested where it saves movement, always accepted.</div>
         <label class="row pic" id="approachRow"><span class="row-ico" data-icon="approach" data-tip="Approach chords" data-tip-from="approachHelp"></span><span>Approach</span><select id="approach"></select></label>
         <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (side-slipping; Chromatic takes the side the bass is coming from), or its dominant. Added chords are shown small on the chart. A chord only one beat long has no beat to spare.</div>
         <div id="walkingHelp" class="tip-src"></div>
@@ -233,9 +253,18 @@
       </div>
     </div>
 
+    <div class="card named monitor-pane" id="monitorPane"><span class="card-name">Chord</span>
+      <div class="mon-chord" id="monChord">—</div>
+      <div class="mon-sub" id="monSub"></div>
+      <div class="mon-tones" id="monTones"></div>
+      <div class="mon-alts" id="monAlts"></div>
+    </div>
+
     <div class="card named"><span class="card-name">Piano</span><div class="kbd" id="kbd"></div></div>
 
-    <div class="pane-name">Progression <span class="loop-tag" id="loopTag" hidden><span id="loopTagText"></span> <button type="button" id="loopOff" title="Play the whole chart again">Whole chart</button></span><span class="loop-hint" id="loopHint" hidden></span></div>
+    <div class="card named monitor-pane"><span class="card-name">History</span><div class="mon-hist" id="monHist"></div></div>
+
+    <div class="pane-name">Progression <button type="button" class="shapes-btn" id="shapesBtn" aria-pressed="true" hidden data-tip="Under each chord, the shape of its suggested voicing on a small keyboard: its keys and a couple either side. Guide tones (3rd and 7th; 6th on 6 chords, 4th on sus) are gold. Hover one for the notes.">Shapes</button> <span class="loop-tag" id="loopTag" hidden><span id="loopTagText"></span> <button type="button" id="loopOff" title="Play the whole chart again">Whole chart</button></span><span class="loop-hint" id="loopHint" hidden></span></div>
     <div class="chart" id="chart"></div>
     <div class="chart-tip" id="chartTip" hidden></div>
     <div class="card scale-pick" id="scalePick" hidden role="dialog" aria-label="Scale"></div>
@@ -253,7 +282,7 @@
   <section class="wiz-page">
     <h2>What are you working on?</h2>
     <div class="wiz-cards" id="wizMode">
-      <button type="button" class="wiz-card" data-v="lines"><span class="art" id="wizArtLines"></span><b>Lines</b><span class="help">One note at a time over the changes: guide tones, chord tones.</span></button>
+      <button type="button" class="wiz-card" data-v="lines"><span class="art" id="wizArtLines"></span><b>Lines</b><span class="help">One note at a time over the changes: guide tones, chord tones, solos, scale runs.</span></button>
       <button type="button" class="wiz-card" data-v="comping"><span class="art" id="wizArtComping"></span><b>Comping</b><span class="help">Voicings, one per chord, graded on the notes and how far your hand moves.</span></button>
       <button type="button" class="wiz-card" data-v="together"><span class="art" id="wizArtTogether"></span><b>Hands together</b><span class="help">A run through each chord's scale in the right hand, voicings in the left.</span></button>
     </div>
@@ -262,6 +291,13 @@
       <div class="wiz-cards" id="wizHands">
         <button type="button" class="wiz-card small" data-v="left"><span class="art" id="wizArtLeft"></span><b>Left hand</b><span class="help">Shells, rootless, 4ths, under a right-hand line.</span></button>
         <button type="button" class="wiz-card small" data-v="wide"><span class="art" id="wizArtWide"></span><b>Two hands</b><span class="help">Drop 2, So What, upper structures: both hands voice the chord.</span></button>
+      </div>
+    </div>
+    <div id="wizLineBox">
+      <h3>Kind</h3>
+      <div class="wiz-cards" id="wizLineKind">
+        <button type="button" class="wiz-card small" data-v="targets"><span class="art" id="wizArtTargets"></span><b>Targets</b><span class="help">The chord's notes on the beat: guide tones, chord tones, an invented solo.</span></button>
+        <button type="button" class="wiz-card small" data-v="runs"><span class="art" id="wizArtRuns"></span><b>Runs</b><span class="help">The right hand through each chord's scale: steps, 3rds, triads, 7ths.</span></button>
       </div>
     </div>
     <h3 id="wizDrillHead">Drill</h3>
@@ -309,10 +345,10 @@
         <div class="txt"><b>Grade notes from</b><span>Only lit keys are graded, so your left hand can comp below.</span></div>
         <div class="ctl"><select id="wizSplit"></select></div></div>
       <div class="wiz-opt wiz-hands" data-row="runHandsRow">
-        <div class="txt"><b>Hands</b><span>Drag the handles, or press a key: your left hand (LH) voices the chords below the split; your right hand (RH) runs from it up to the top note, turning around at both ends.</span></div>
+        <div class="txt"><b>Hands</b><span id="wizHandsTxt">Drag the handles, or press a key: your left hand (LH) voices the chords below the split; your right hand (RH) runs from it up to the top note, turning around at both ends.</span></div>
         <div class="kbd mini" id="wizKbd"></div></div>
       <div class="wiz-opt" data-row="compRangeRow"><span class="art" id="wizArtRange"></span>
-        <div class="txt"><b>Range</b><span>Where left-hand voicings sit. Lower is "too low"; above is your right hand.</span></div>
+        <div class="txt"><b>Range</b><span>Where voicings sit. Left hand: lower is "too low", above is your right hand. Two hands: how much of the piano they may use.</span></div>
         <div class="ctl"><select id="wizCompRange"></select>
           <div class="sub" data-row="compCustomRow"><select id="wizCompLo" aria-label="From"></select> to <select id="wizCompHi" aria-label="To"></select></div></div></div>
       <div class="wiz-opt" data-row="handSpanRow"><span class="art" id="wizArtSpan"></span>
