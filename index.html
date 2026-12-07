@@ -267,6 +267,7 @@
     <div class="card named monitor-pane"><span class="card-name">History</span><div class="mon-hist" id="monHist"></div></div>
 
     <div class="pane-name">Progression <button type="button" class="shapes-btn" id="shapesBtn" aria-pressed="true" hidden data-tip="Under each chord, the shape of its suggested voicing on a small keyboard: its keys and a couple either side. Guide tones (3rd and 7th; 6th on 6 chords, 4th on sus) are gold. Hover one for the notes.">Shapes</button> <span class="loop-tag" id="loopTag" hidden><span id="loopTagText"></span> <button type="button" id="loopOff" title="Play the whole chart again">Whole chart</button></span><span class="loop-hint" id="loopHint" hidden></span></div>
+    <button type="button" class="graded-strip" id="gradedStrip" hidden data-tip="What's graded: every rule your voicings are held to right now. Click for all of them, where each comes from, and the switches that change them."></button>
     <div class="chart" id="chart"></div>
     <div class="chart-tip" id="chartTip" hidden></div>
     <div class="card scale-pick" id="scalePick" hidden role="dialog" aria-label="Scale"></div>
@@ -427,6 +428,11 @@
 <dialog id="rulesDlg" aria-label="Rules, by example">
   <div class="rx-head"><h2 id="rulesTitle"></h2><span class="spacer"></span><button id="rulesClose" type="button">Close</button></div>
   <div id="rulesBody"></div>
+</dialog>
+
+<dialog id="gradedDlg" aria-label="What's graded">
+  <div class="rx-head"><h2>What's graded</h2><span class="spacer"></span><button id="gradedClose" type="button">Close</button></div>
+  <div id="gradedBody"></div>
 </dialog>
 
 <dialog id="summary">

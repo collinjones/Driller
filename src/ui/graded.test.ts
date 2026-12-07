@@ -1,0 +1,77 @@
+import { describe as suite, expect, it } from 'vitest';
+import { drillIdWithRoot, drillRange, getVoicingDrill, LH_RANGE, VOICING_DRILLS, WIDE_RANGE, type Range } from '../core/voicings';
+import { drillRules } from '../core/voicingRules';
+import { gradedBody, gradedRules, gradedStrip, gradedStripHtml, type GradedInput } from './graded';
+
+const LH: Range = { ...LH_RANGE, reach: 14 };
+const input = (id: string, over: Partial<GradedInput> = {}): GradedInput => {
+  const drill = getVoicingDrill(id);
+  const range = drillRange(drill, LH, WIDE_RANGE);
+  return { drill, rules: drillRules(drill, range), mine: false, rootOk: false, forms: 0, tension: null, approach: null, exceptions: 0, locked: false, ...over };
+};
+const byId = (i: GradedInput) => Object.fromEntries(gradedRules(i).map((r) => [r.id, r]));
+
+suite('what\'s graded', () => {
+  it('lists the drill, the player\'s settings and the app\'s own, each with a tier', () => {
+    const r = byId(input('lh-rootless-4'));
+    expect(r.notes).toMatchObject({ source: 'drill', tier: 'style', text: '4 notes' });
+    expect(r.hold.text).toBe('holds 3rd + 7th (+ more by chord)');
+    expect(r.range.text).toMatch(/^B♭2–/); // spelled as the sidebar spells it
+    expect(r.root).toMatchObject({ source: 'drill', tier: 'pref', text: 'no root', control: { kind: 'switch', setting: 'rootOk', on: false } });
+    expect(r.range).toMatchObject({ source: 'yours', tier: 'fixed' });
+    expect(r.span).toMatchObject({ source: 'yours', tier: 'fixed', text: 'hand span a 9th' });
+    expect(r.mud).toMatchObject({ source: 'auto', tier: 'fixed' });
+    expect(r.forms).toBeUndefined(); // no picks: nothing to say
+    expect(r.exceptions).toBeUndefined();
+  });
+  it('Root OK shows on the root rule, read off the drill as graded', () => {
+    const r = byId(input(drillIdWithRoot('lh-rootless-4', true), { rootOk: true }));
+    expect(r.root.text).not.toBe('no root');
+    expect(r.root.control).toMatchObject({ setting: 'rootOk', on: true });
+  });
+  it('the chart\'s own: A/B picks, 13 → alt, approach chords, exceptions', () => {
+    const i = input('lh-rootless-4', { forms: 3, tension: { on: true, matters: true, split: 2 }, approach: { id: 'chromatic', added: 4 }, exceptions: 1 });
+    const r = byId(i);
+    expect(r.forms).toMatchObject({ source: 'chart', text: '3 chords with an A/B pick', control: { action: 'clearForms' } });
+    expect(r.tension.text).toBe('13 → alt: 2 dominants split');
+    expect(r.approach.text).toBe('approach chords: chromatic (4 added)');
+    expect(r.exceptions).toMatchObject({ source: 'auto', text: '1 chord stretch the range' });
+    expect(gradedStrip('Rootless A/B', gradedRules(i))).toEqual(['Rootless A/B', '4', 'no root', '±2', r.range.text, '9th', '3', 'alt', 'chromatic', '1']);
+  });
+  it('the strip: each rule an icon in its tier\'s colour, a word or two, its words in the hover', () => {
+    const html = gradedStripHtml('Rootless A/B', gradedRules(input('lh-rootless-4', { forms: 2 })));
+    expect([...html.matchAll(/class="gs-item t-(\w+)" data-rule="(\w+)"/g)].map((m) => `${m[2]}:${m[1]}`)).toEqual(['notes:style', 'root:pref', 'moves:pref', 'range:fixed', 'span:fixed', 'forms:pref']);
+    expect(html.match(/<svg/g)!.length).toBe(8); // the drill, six rules, the "more" mark
+    expect(html).toContain('data-tip="no root. The bass has the root');
+  });
+  it('each rule\'s picture: no root struck out, the root on the floor when it\'s played', () => {
+    expect(byId(input('lh-rootless-4')).root.icon).toBe('noRoot');
+    expect(byId(input('lh-shells-3')).root.icon).toBe('root');
+  });
+  it('13 → alt on a drill without colours can\'t be switched on', () => {
+    const r = byId(input('lh-shells-3', { tension: { on: false, matters: false, split: 0 } }));
+    expect(r.tension.control).toMatchObject({ kind: 'switch', off: expect.any(String) });
+    expect(gradedBody('Shells', gradedRules(input('lh-shells-3', { tension: { on: false, matters: false, split: 0 } })), false)).toMatch(/data-set="tension"[^>]*disabled/);
+  });
+  it('the player\'s own voicing edits its root, not Root OK', () => {
+    expect(byId(input('lh-rootless-4', { mine: true })).root.control).toMatchObject({ kind: 'action', action: 'editVoicing' });
+  });
+  it('two-hand drills have no hand span', () => {
+    expect(byId(input('wide-drop2')).span).toBeUndefined();
+  });
+  it('every built-in drill lists without gaps', () => {
+    for (const id of Object.keys(VOICING_DRILLS)) {
+      const rules = gradedRules(input(id));
+      for (const r of rules) expect(r.text && r.detail, `${id} ${r.id}`).toBeTruthy();
+      expect(new Set(rules.map((r) => r.id)).size).toBe(rules.length);
+    }
+  });
+  it('the dialog groups by source and locks while playing', () => {
+    const i = input('lh-rootless-4', { forms: 2, approach: { id: 'off', added: 0 } });
+    const html = gradedBody('Rootless A/B', gradedRules(i), true);
+    expect([...html.matchAll(/data-src="(\w+)"/g)].map((m) => m[1])).toEqual(['drill', 'yours', 'chart', 'auto']);
+    expect(html).toMatch(/data-set="rootOk"[^>]*disabled/);
+    expect(html).toMatch(/data-act="clearForms"[^>]*disabled/);
+    expect(html).toContain('Stop to change these');
+  });
+});

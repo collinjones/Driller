@@ -17,7 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'toolshed-smoke-'));
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -73,7 +73,7 @@ try {
   await evaluate(`window.__smokeBase = () => {
     const $ = (id) => document.getElementById(id);
     const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-    for (const d of ['summary', 'wizard', 'settingsDlg', 'builder', 'lessons', 'voicer']) if ($(d).open) $(d).close();
+    for (const d of ['summary', 'wizard', 'settingsDlg', 'builder', 'lessons', 'voicer', 'rulesDlg', 'gradedDlg']) if ($(d).open) $(d).close();
     if (window.__toolshed.session) window.__toolshed.app.stop(false); // a running session folds the sidebar
     window.__toolshed.app.setLoop(null);
     if ($('stopGo').checked) $('stopGo').click();
@@ -369,7 +369,7 @@ try {
     })()`);
     await shot('voicing-summary');
     const vtones = vres.log.map((l) => l.split(':')[0]);
-    check(vres.hint.startsWith('Play Dm7') && vres.hint.includes('start with') && vres.figBest === 'F3 A3 C4 E4' && !vres.hint.includes('A:'), `voicing hint: ${vres.hint}`);
+    check(vres.hint.startsWith('Play Dm7') && vres.hint.includes('start with') && vres.figBest === 'F3 A3 C4 E4' && !/[A-G][♭♯]?\d/.test(vres.hint.split('\n')[0]), `voicing hint: ${vres.hint.split('\n')[0]} · ${vres.figBest}`);
     check(JSON.stringify(vtones) === JSON.stringify(['good', 'good', 'bad', 'good']), `voicing verdicts ${vtones.join(',')}`);
     check(vres.log[1]?.includes('moved 1 (smoothest 1)'), `held common tones counted: ${vres.log[1]}`);
     check(vres.dialogOpen && vres.stats.startsWith('67%'), `voicing summary: ${vres.stats}`);
@@ -624,7 +624,7 @@ try {
       const T = window.__toolshed, out = {};
       const shown = (sel) => getComputedStyle(document.querySelector(sel)).display !== 'none';
       const aside = () => Math.round(document.querySelector('aside').getBoundingClientRect().width);
-      out.again = [...document.querySelectorAll('#chart .chords span.again')].map((x) => x.textContent);
+      out.again = [...document.querySelectorAll('#chart .chords span.again')].map((x) => x.firstChild.textContent);
       out.idle = [document.body.dataset.phase, shown('main .bottom'), aside(), getComputedStyle($('chart')).overflowY];
       $('startBtn').click();
       await sleep(400);
@@ -706,7 +706,7 @@ try {
       set('exercise', 'lh-rootless-4'); set('compRange', 'full');
       const labels = () => [...document.querySelectorAll('#chart .chords span')];
       const hover = (sym) => {
-        const sp = labels().find((s) => s.textContent === sym), r = sp.getBoundingClientRect();
+        const sp = labels().find((s) => s.firstChild.textContent === sym), r = sp.getBoundingClientRect();
         sp.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 2 }));
         const tip = $('chartTip');
         return { shown: !tip.hidden, text: tip.innerText, kbds: tip.querySelectorAll('svg.minikbd').length, you: !!tip.querySelector('svg.you'), dots: tip.querySelectorAll('.from').length };
@@ -815,7 +815,7 @@ try {
       const shift = (id) => $(id).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
       shift('bar-1'); out.anchor = $('bar-1').classList.contains('loop-anchor') && !$('loopHint').hidden;
       shift('bar-3');
-      out.shifted = [...document.querySelectorAll('#chart .chords span')].map((x) => x.textContent).join();
+      out.shifted = [...document.querySelectorAll('#chart .chords span')].map((x) => x.firstChild.textContent).join();
       $('loopOff').click();
       return out;
     })()`);
@@ -848,7 +848,7 @@ try {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const T = window.__toolshed, out = {};
       $('chartText').value = '3/4 | Cmaj7 , G7 | Dm7 |'; $('chartText').dispatchEvent(new Event('input'));
-      out.labels = [...document.querySelectorAll('#chart .chords span')].map((x) => x.textContent + ':' + x.style.flexGrow).join(' ');
+      out.labels = [...document.querySelectorAll('#chart .chords span')].map((x) => x.firstChild.textContent + ':' + x.style.flexGrow).join(' ');
       // the builder shows beat 2 split, G7 on its "and"
       $('buildChords').click();
       const cell = (bar, beat, half) => document.querySelector('#bldGrid .bld-cell[data-bar="' + bar + '"][data-beat="' + beat + '"]' + (half ? '[data-half]' : ':not([data-half])'));
@@ -1411,11 +1411,78 @@ try {
     }
   });
 
+  // What's graded: the strip over the chart sums up every rule in play; its dialog lists them by source, and its
+  // switches drive the sidebar's (Root OK, 13 → alt, approach chords), clear A/B picks, and wait while playing
+  await section('graded', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), app = window.__toolshed.app;
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const strip = () => [...$('gradedStrip').querySelectorAll('.gs-item')].map((s) => (s.dataset.rule ?? 'drill') + '=' + s.textContent + (s.querySelector('svg') ? '' : '(no icon)')).join(' | ');
+      const rows = () => [...document.querySelectorAll('#gradedBody .gr-row')].map((x) => x.dataset.rule);
+      const out = { lines: $('gradedStrip').hidden };
+      $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('handSpan', '14');
+      set('exercise', 'lh-rootless-4');
+      out.strip = strip();
+      $('gradedStrip').click();
+      out.open = $('gradedDlg').open;
+      out.srcs = [...document.querySelectorAll('#gradedBody .gr-sec')].map((x) => x.dataset.src).join();
+      out.rows = rows().join();
+      const sw = (k) => document.querySelector('#gradedBody [data-set="' + k + '"]');
+      sw('rootOk').click();
+      out.rootOk = $('rootOk').checked + ' ' + app.settings.rootOk + ' ' + strip();
+      sw('rootOk').click();
+      sw('tension').click();
+      out.tension = app.settings.tension + ' ' + app.chart.segments.filter((g) => g.added === 'tension').length;
+      sw('tension').click();
+      const ap = sw('approach'); ap.value = 'chromatic'; ap.dispatchEvent(new Event('change', { bubbles: true }));
+      out.approach = $('approach').value + ' ' + app.chart.segments.filter((g) => g.added === 'approach').length + ' ' + strip();
+      const ap2 = sw('approach'); ap2.value = 'off'; ap2.dispatchEvent(new Event('change', { bubbles: true }));
+      // an A/B pick shows, and Clear drops it
+      app.settings.formPicks['251-long'] = { 1: { sym: app.full.segments[1].sym, form: 'B' } };
+      app.refreshChart();
+      out.forms = rows().includes('forms') && strip().includes('forms=1');
+      document.querySelector('#gradedBody [data-act="clearForms"]').click();
+      out.cleared = !rows().includes('forms') && !app.settings.formPicks['251-long'];
+      document.querySelector('#gradedBody [data-sec="moves"]').click();
+      out.examples = $('rulesDlg').open && document.querySelector('#rulesBody .rx-sec.focus')?.dataset.sec;
+      $('rulesClose').click();
+      $('gradedClose').click();
+      app.start();
+      await new Promise((res) => setTimeout(res, 200));
+      $('gradedStrip').click();
+      out.locked = sw('rootOk').disabled && document.body.textContent.includes('Stop to change these');
+      $('gradedClose').click();
+      app.stop(false);
+      $('tabTogether').click();
+      out.together = !$('gradedStrip').hidden && strip();
+      return out;
+    })()`);
+    check(r.lines, 'graded: no strip on Lines');
+    check(/^drill=Rootless.* \| notes=4 \| root=no root \| moves=±2 \| range=.+–.+ \| span=9th$/.test(r.strip), 'graded: the strip sums up the drill, notes, root, moves, range, span, each with its icon: ' + r.strip);
+    check(r.open && r.srcs === 'drill,yours,chart,auto', 'graded: the dialog groups by source: ' + r.srcs);
+    check(/notes.*root.*range.*span.*tension.*approach.*mud/.test(r.rows), 'graded: every rule listed: ' + r.rows);
+    check(r.rootOk.startsWith('true true') && !r.rootOk.includes('root=no root'), 'graded: Root OK from the dialog sets the sidebar and the rules: ' + r.rootOk);
+    check(/^true [1-9]/.test(r.tension), 'graded: 13 → alt from the dialog splits the dominants: ' + r.tension);
+    check(/^chromatic [1-9]\d* .*approach=chromatic/.test(r.approach), 'graded: approach chords from the dialog: ' + r.approach);
+    check(r.forms && r.cleared, 'graded: A/B picks listed, and cleared: ' + JSON.stringify([r.forms, r.cleared]));
+    check(r.examples === 'moves', 'graded: examples › opens the rules dialog at the rule: ' + r.examples);
+    check(r.locked, 'graded: the switches wait while playing');
+    check(r.together && r.together.includes('span='), 'graded: Together shows the left hand\'s: ' + r.together);
+    if (SHOTS) {
+      await evaluate(`(() => { const $ = (id) => document.getElementById(id); const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+        $('tabComping').click(); set('exercise', 'lh-rootless-4'); })()`);
+      await shot('graded-strip');
+      await evaluate(`document.getElementById('gradedStrip').click()`);
+      await shot('graded-dialog');
+      await evaluate(`document.getElementById('gradedClose').click()`);
+    }
+  });
+
   await section('practice', async () => {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-      const labels = () => [...document.querySelectorAll('#chart .chords span')].map((s) => s.textContent + (s.classList.contains('approach') ? '*' : ''));
+      const labels = () => [...document.querySelectorAll('#chart .chords span')].map((s) => s.firstChild.textContent + (s.classList.contains('approach') ? '*' : ''));
       const out = {};
       out.hiddenInLines = $('secTension').style.display === 'none' && $('approachRow').style.display === 'none';
       $('tabComping').click(); set('exercise', 'lh-rootless-4');
@@ -1468,7 +1535,7 @@ try {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id);
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-      const labels = () => [...document.querySelectorAll('#chart .chords span')].map((s) => s.textContent);
+      const labels = () => [...document.querySelectorAll('#chart .chords span')].map((s) => s.firstChild.textContent);
       const rows = () => [...document.querySelectorAll('#tensionList li')].map((li) => li.className + ':' + li.textContent);
       const out = {};
       $('tabComping').click(); set('exercise', 'lh-rootless-4');

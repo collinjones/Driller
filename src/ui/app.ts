@@ -38,6 +38,7 @@ import { ChartView } from './chartView';
 import { changeDetail, changeTip, triadGroup, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText } from './report';
 import { abBadge, noteLbl, pretty } from './format';
 import { ruleChips, rulesBody, type RuleSection } from './rules';
+import { gradedBody, gradedRules, gradedStripHtml, type GradedInput } from './graded';
 import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules';
 import { handHandles, handZones } from './handsZones';
 import { KeyboardView } from './keyboardView';
@@ -1433,6 +1434,7 @@ export class App {
     if (!on) { this.showKeys(); this.showTension(); }
     this.showHandsPreview();
     this.showSegs();
+    this.showGraded(); // its switches wait while playing
   }
 
   private initControls(): void {
@@ -1563,6 +1565,7 @@ export class App {
     split.addEventListener('change', () => split.blur());
     this.initRangeControls();
     this.initRules();
+    this.initGraded();
     this.initTapTempo();
     this.initTempoBox();
     this.initPictures();
@@ -1645,7 +1648,7 @@ export class App {
 
     // Space starts, then pauses/resumes or stops (the Space bar setting); not while typing in the chart box
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open || $<HTMLDialogElement>('wizard').open || $<HTMLDialogElement>('lessons').open || $<HTMLDialogElement>('rulesDlg').open) return;
+      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open || $<HTMLDialogElement>('wizard').open || $<HTMLDialogElement>('lessons').open || $<HTMLDialogElement>('rulesDlg').open || $<HTMLDialogElement>('gradedDlg').open) return;
       e.preventDefault();
       if (e.repeat) return;
       (document.activeElement as HTMLElement | null)?.blur?.();
@@ -2422,6 +2425,7 @@ export class App {
     };
     chips('exRules', s.mode === 'comping' && isVoicingDrill(s.exercise) ? this.vid(s.exercise) : null);
     chips('lhRules', s.mode === 'together' && isVoicingDrill(s.togetherLh) ? this.vid(s.togetherLh) : null);
+    this.showGraded();
     this.showShapes(); // the drill, range or chart may have changed
   }
 
@@ -2456,6 +2460,96 @@ export class App {
       // the A/B badge picks the form here (not while playing)
       const pick = this.session ? undefined : { pinned: !!c.ch.seg.chord.form };
       return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next), span, pick);
+    });
+  }
+
+  /** The voicing drill being graded (Comping's, or Together's left hand), as the player picked it: no Root OK id. */
+  private gradedId(): string | null {
+    const s = this.settings;
+    const id = s.mode === 'comping' ? s.exercise : s.mode === 'together' ? s.togetherLh : '';
+    return isVoicingDrill(id) ? id : null;
+  }
+
+  /** What's graded, read off the drill as graded, the player's settings and this chart. */
+  private gradedInput(id: string): GradedInput {
+    const s = this.settings, comping = s.mode === 'comping';
+    const drill = getVoicingDrill(this.vid(id));
+    const range = this.session?.cfg.voicingRange ?? this.compRange();
+    const chart = this.session?.cfg.chart ?? this.chart;
+    const chords = chart?.segments.map((g) => g.chord) ?? [];
+    // A/B picks: each written chord once (13 → alt's two halves are one pick)
+    const forms = chart && this.written ? new Set(writtenIndexes(chart, this.written, this.loopOffset().seg).filter((i, j) => i !== null && chart.segments[j].chord.form)).size : 0;
+    const matters = comping && tensionMatters(getVoicingDrill(id));
+    const split = comping && this.written && s.tension && matters
+      ? tensionReport(this.written, { alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }).filter((n) => n.why === 'split').length : 0;
+    return {
+      drill, rules: drillRules(drill, range), mine: specIdOf(id) !== null, rootOk: s.rootOk, forms,
+      tension: comping ? { on: s.tension, matters, split } : null,
+      approach: comping ? { id: s.approach, added: chart?.segments.filter((g) => g.added === 'approach').length ?? 0 } : null,
+      exceptions: chartExceptions(chords, drill, range).length,
+      locked: !!this.session,
+    };
+  }
+
+  /** The strip above the chart, and the dialog when it's open. */
+  private showGraded(): void {
+    const id = this.gradedId();
+    const strip = $('gradedStrip');
+    strip.hidden = !id;
+    if (!id) { if ($<HTMLDialogElement>('gradedDlg').open) $<HTMLDialogElement>('gradedDlg').close(); return; }
+    const name = getVoicingDrill(id).name;
+    const rules = gradedRules(this.gradedInput(id));
+    const html = gradedStripHtml(name, rules);
+    if (strip.innerHTML !== html) strip.innerHTML = html;
+    if ($<HTMLDialogElement>('gradedDlg').open) {
+      const body = gradedBody(name, rules, !!this.session);
+      if ($('gradedBody').innerHTML !== body) $('gradedBody').innerHTML = body;
+    }
+  }
+
+  private openGraded(): void {
+    const dlg = $<HTMLDialogElement>('gradedDlg');
+    if (!dlg.open) dlg.showModal();
+    this.showGraded();
+  }
+
+  private initGraded(): void {
+    const s = this.settings, dlg = $<HTMLDialogElement>('gradedDlg');
+    $('gradedStrip').addEventListener('click', () => this.openGraded());
+    $('gradedClose').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) { dlg.close(); return; } // a click on the backdrop
+      const t = e.target as HTMLElement;
+      const ex = t.closest<HTMLElement>('[data-sec]');
+      const id = this.gradedId();
+      if (ex && id) { this.openRules(this.vid(id), ex.dataset.sec as RuleSection); return; }
+      const act = t.closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (act === 'clearForms' && !this.session) {
+        delete s.formPicks[s.preset];
+        saveSettings(s);
+        this.refreshChart();
+      } else if (act === 'range') {
+        dlg.close();
+        const sec = $<HTMLDetailsElement>('secPlaying');
+        sec.open = true;
+        sec.dispatchEvent(new Event('toggle'));
+        const row = s.mode === 'together' ? $('handSpanRow') : $('compRangeRow');
+        row.scrollIntoView({ block: 'center' });
+        row.querySelector<HTMLElement>('select')?.focus();
+      } else if (act === 'editVoicing' && id && !this.session) {
+        const sid = specIdOf(id);
+        const spec = sid !== null && this.specs.find((x) => x.id === sid);
+        if (spec) { dlg.close(); this.openVoicer(spec, spec.hands, s.mode === 'together' ? 'together' : 'comp'); }
+      }
+    });
+    // a switch or select here drives the sidebar's own control, so everything else follows as if it were clicked there
+    dlg.addEventListener('change', (e) => {
+      const el = e.target as HTMLInputElement | HTMLSelectElement;
+      const set = el.dataset.set;
+      if (!set) return;
+      const side = $<HTMLInputElement>(set);
+      if (el instanceof HTMLInputElement && el.type === 'checkbox') { side.checked = el.checked; side.dispatchEvent(new Event('change')); }
+      else { side.value = el.value; side.dispatchEvent(new Event('input')); }
     });
   }
 

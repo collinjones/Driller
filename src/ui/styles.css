@@ -1128,3 +1128,39 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .fp-kbd .w { fill: #59606b; } .fp-kbd .b { fill: #15181e; }
 .fp-kbd .w.on { fill: #d9c8ff; } .fp-kbd .b.on { fill: var(--accent); }
 .fp-kbd .w.on.g { fill: #ffd98a; } .fp-kbd .b.on.g { fill: #e0a630; }
+
+/* ---------------------------------------------------------------- What's graded: the strip over the chart and its dialog */
+/* a tier's colour: fixed grey, style blue, preference purple */
+.t-fixed { --t: #9aa4b2; } .t-style { --t: #6aa9ff; } .t-pref { --t: #c58cff; }
+.graded-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: -4px 0 -6px; padding: 4px 6px; text-align: left;
+  font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.graded-strip[hidden] { display: none; }
+.graded-strip:hover { border-color: var(--accent); }
+.gs-item { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 5px; border-radius: 999px; white-space: nowrap;
+  background: color-mix(in srgb, var(--t, var(--dim)) 13%, transparent); }
+.gs-item .ico { color: var(--t, var(--dim)); }
+.gs-item.gs-name { --t: var(--accent); font-weight: 600; background: none; padding-left: 2px; margin-right: 2px; }
+.graded-strip .gs-more { margin-left: auto; color: var(--dim); display: inline-flex; }
+.graded-strip:hover .gs-more { color: var(--accent); }
+#gradedDlg { width: 720px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); }
+.gr-legend { display: flex; gap: 14px; font-size: 12px; color: var(--dim); margin: 2px 0 6px; }
+.gr-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.gr-legend .ico { color: var(--t); }
+.gr-sec { margin: 10px 0; }
+.gr-sec h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+.gr-sec ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
+.gr-row { display: grid; grid-template-columns: 34px 1fr 30px minmax(30px, auto); align-items: center; gap: 10px; padding: 6px 10px; }
+.gr-row + .gr-row { border-top: 1px solid var(--line); }
+.gr-ico { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--t);
+  background: color-mix(in srgb, var(--t) 15%, transparent); }
+.gr-ico > .ico { width: 18px; height: 18px; }
+.gr-mark { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--panel2); border: 1px solid color-mix(in srgb, var(--t) 60%, transparent); }
+.gr-mark .ico { width: 9px; height: 9px; stroke-width: 2; }
+.gr-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.gr-text b { font-weight: 600; font-size: 13px; }
+.gr-text span { font-size: 12px; color: var(--dim); }
+.gr-row > select, .gr-row > .gr-btn, .gr-row > .gr-switch { justify-self: end; }
+.gr-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; background: none; border: 1px solid transparent; border-radius: 7px; color: var(--dim); cursor: pointer; }
+.gr-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--line); }
+.gr-switch { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; cursor: pointer; }
