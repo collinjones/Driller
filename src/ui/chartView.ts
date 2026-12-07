@@ -49,6 +49,7 @@ export class ChartView {
       const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-ab]');
       const at = ab?.closest<HTMLElement>('span[data-beat]');
       if (ab && at) { this.onForm?.(Number(at.dataset.beat), ab); return; }
+      if ((e.target as HTMLElement).closest('.shape .ab')) return; // a badge (a label while playing) never starts the band
       if (e.shiftKey && this.chart && (e.target as HTMLElement).closest('.bar')) {
         // the bar under the chord label pointed at (a joined tile holds several)
         const tile = (e.target as HTMLElement).closest<HTMLElement>('.bar')!;

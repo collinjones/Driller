@@ -40,7 +40,7 @@ import { abBadge, noteLbl, pretty } from './format';
 import { ruleChips, rulesBody, type RuleSection } from './rules';
 import { gradedBody, gradedRules, gradedStripHtml, type GradedInput } from './graded';
 import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules';
-import { handHandles, handZones } from './handsZones';
+import { handHandles, handZones, type Handle } from './handsZones';
 import { KeyboardView } from './keyboardView';
 import { ChordMonitor } from './monitor';
 import { SetupWizard } from './wizard';
@@ -49,7 +49,7 @@ import { scorePct, type Lesson } from '../core/lessons';
 import { fillIcons, icon } from './icons';
 import { initTips } from './tips';
 import { artComping, artFeel, artHands, artLines, artRuns, artTogether, artRange, artRhythm, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
-import { SECTIONS, sectionSummaries } from './sections';
+import { SECTIONS, sectionFlags, songInfo } from './sections';
 import { shapeKeys, shapeSpan } from './shapes';
 import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
@@ -250,6 +250,7 @@ export class App {
     this.waitingFor = null;
     $('splitCue').hidden = true;
     this.setControlsLocked(false);
+    this.showShapes(); // the A/B badges become pickers again (while playing they're plain labels)
     this.setPhase($('log').children.length ? 'done' : 'idle'); // results stay up until the settings change
     this.keyboard.clearHints();
     this.chartView.clearHighlight();
@@ -695,7 +696,7 @@ export class App {
       held: !!from.length && all[i].join() === from.join(),
       triad: (notes) => voicingTriad(notes, ch.seg.chord, drill, next),
       form: (notes) => voicingForm(notes, ch.seg.chord, drill, next),
-    });
+    }) + `<p class="ct-start">▶ Click to ${this.session ? 'start again' : 'start'} here</p>`;
     tip.hidden = false;
     const r = label.getBoundingClientRect();
     const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -1377,7 +1378,7 @@ export class App {
   /**
    * The A/B picker under a chord's shape: the chord's voicing as the plan would have it, in its A form and its B form,
    * each on a small keyboard; ▶ hears one, a click picks it for this chord in this progression (Auto: the plan
-   * decides). The pick goes to the whole chord, every bar of it, and is saved with the progression.
+   * decides). The pick is this bar's alone (a chord repeated over bars takes a pick per bar), saved with the progression.
    */
   private openFormPick(beat: number, anchor: HTMLElement): void {
     const chart = this.chart, written = this.written, full = this.full;
@@ -1390,10 +1391,8 @@ export class App {
     const idx = writtenIndexes(chart, written, this.loopOffset().seg);
     const at = idx[seg.index];
     if (at === null) return;
-    // the written chord, every bar of it
-    const sym = full.segments[at].sym;
-    const run: number[] = [];
-    for (let k = at; k < full.segments.length && full.segments[k].sym === sym; k++) run.push(k);
+    // this bar's chord only: a chord repeated over bars is picked bar by bar
+    const run = [at];
     const segsOf = chart.segments.filter((g) => idx[g.index] !== null && run.includes(idx[g.index]!));
     const change = chartChanges(chart).findIndex((ch) => ch.start === seg.startBeat);
     if (change < 0) return;
@@ -1451,7 +1450,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'loopFrom', 'loopTo', 'loopOff', 'buildChords']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'rangeBtn', 'rangeMore']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
@@ -1594,6 +1593,8 @@ export class App {
     this.initGraded();
     this.initTapTempo();
     this.initTempoBox();
+    this.initHeaderSong();
+    this.initRangeCtl();
     this.initPictures();
     this.initHandsPreview();
     this.monitor = new ChordMonitor(s, {
@@ -1727,10 +1728,103 @@ export class App {
 
   private pianoHover = false;
 
+  /** The Range control over the chart is on: the piano carries handles to drag. */
+  private rangeEdit = false;
+
+  /** Turn range editing on or off; on, the piano comes into view with a handle focused. */
+  private setRangeEdit(on: boolean): void {
+    const s = this.settings;
+    this.rangeEdit = on;
+    // Lines' targets with no split: editing starts one at middle C
+    if (on && s.mode === 'lines' && s.lineKind === 'targets' && s.split <= 0) {
+      const sel = $<HTMLSelectElement>('split'); sel.value = '60'; sel.dispatchEvent(new Event('input'));
+    }
+    this.showHandsPreview();
+    if (on) {
+      $('kbd').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      $('kbd').querySelector<HTMLElement>('.grip')?.focus({ preventScroll: true });
+    }
+  }
+
+  /** The select whose values the ▾ menu offers: Comping's range presets, or Lines' graded-from split (runs: none). */
+  private rangeSource(): HTMLSelectElement | null {
+    const s = this.settings;
+    return s.mode === 'comping' ? $<HTMLSelectElement>('compRange') : s.mode === 'lines' && s.lineKind === 'targets' ? $<HTMLSelectElement>('split') : null;
+  }
+
+  /** The Range control over the chart: the range in a word or two, pressed while editing, ▾ where there are presets. */
+  private showRangeCtl(): void {
+    const s = this.settings;
+    const name = (m: number) => noteLbl(midiName(m));
+    const k = this.rangeKind();
+    const text = s.mode === 'comping' ? `${name(k.lo)}–${name(k.hi)}`
+      : runsOn(s) ? `RH ${name(s.runSplit)}–${name(s.runTop)}`
+      : s.split > 0 ? `from ${name(s.split)}` : 'all notes';
+    $('rangeVal').textContent = text;
+    $('rangeCtl').hidden = s.mode === 'monitor';
+    $('rangeBtn').setAttribute('aria-pressed', String(this.rangeEdit));
+    $('rangeMore').hidden = !this.rangeSource();
+    $('rangeBtn').dataset.tip = s.mode === 'comping' ? `Range ${text}: click, then drag its ends on the piano`
+      : runsOn(s) ? `Hands: click, then drag the split and the run's top on the piano` : `Graded ${text}: click, then drag the split on the piano`;
+  }
+
+  private initRangeCtl(): void {
+    const menu = $('rangeMenu'), more = $('rangeMore');
+    const close = () => { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); };
+    $('rangeBtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); if (!this.session) this.setRangeEdit(!this.rangeEdit); });
+    $('rangeBtn').addEventListener('pointerenter', () => { this.handsPreview = true; this.showHandsPreview(); });
+    $('rangeBtn').addEventListener('pointerleave', () => { this.handsPreview = false; this.showHandsPreview(); });
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const src = this.rangeSource();
+      if (!src || this.session || !menu.hidden) { close(); return; }
+      menu.innerHTML = [...src.options].map((o) =>
+        `<button type="button" role="menuitemradio" aria-checked="${o.value === src.value}" data-v="${o.value}">${o.textContent}</button>`).join('');
+      menu.hidden = false;
+      more.setAttribute('aria-expanded', 'true');
+    });
+    menu.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-v]');
+      const src = this.rangeSource();
+      if (!b || !src) return;
+      close();
+      src.value = b.dataset.v!;
+      src.dispatchEvent(new Event('input'));
+      if (b.dataset.v === 'custom') this.setRangeEdit(true); // Custom: drag the ends
+      else this.showHandsPreview();
+    });
+    menu.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  }
+
+  /** Not playing: Comping's range (each end, keeping the narrowest range), or Lines' graded-from split, set on the piano. */
+  private pianoHandles(): Handle[] {
+    const s = this.settings;
+    const name = (m: number) => noteLbl(midiName(m));
+    if (!this.rangeEdit) return [];
+    if (s.mode === 'comping' && !$<HTMLSelectElement>('compLo').disabled) {
+      const k = this.rangeKind();
+      const span = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+      return [
+        { id: 'compLo', at: k.lo, edge: 'left', allowed: span(k.limits.lo, k.limits.hi - k.min), label: name(k.lo), aria: 'Bottom of the voicing range' },
+        { id: 'compHi', at: k.hi, edge: 'right', allowed: span(k.limits.lo + k.min, k.limits.hi), label: name(k.hi), aria: 'Top of the voicing range' },
+      ];
+    }
+    const split = $<HTMLSelectElement>('split');
+    if (s.mode === 'lines' && s.lineKind === 'targets' && s.split > 0 && !split.disabled) {
+      const allowed = [...split.options].map((o) => +o.value).filter((m) => m > 0);
+      return [{ id: 'split', at: s.split, edge: 'left', allowed, label: name(s.split), aria: 'Graded from: notes below are your left hand' }];
+    }
+    return [];
+  }
+
   private showHandsPreview(): void {
     const s = this.settings;
     const together = runsOn(s); // the run's range, with the left hand below it
-    const editable = together && !$<HTMLSelectElement>('runSplit').disabled;
+    const editable = together && this.rangeEdit && !$<HTMLSelectElement>('runSplit').disabled;
+    const handles = editable ? handHandles(s) : together ? [] : this.pianoHandles();
+    this.showRangeCtl();
     const name = (m: number) => noteLbl(midiName(m));
     $('runSplitVal').textContent = name(s.runSplit);
     $('runTopVal').textContent = name(s.runTop);
@@ -1740,8 +1834,8 @@ export class App {
     $('runHandsGo').dataset.tip = s.mode === 'together'
       ? 'Drag the handles on the piano (or press a key) to set where the left hand stops and how high the run goes'
       : 'Drag the handles on the piano (or press a key) to set where the run starts and how high it goes';
-    this.keyboard.setHandles(editable ? handHandles(s) : null, {
-      move: (id, m) => { const sel = $<HTMLSelectElement>(id); sel.value = String(m); sel.dispatchEvent(new Event('input')); },
+    this.keyboard.setHandles(handles.length ? handles : null, {
+      move: (id, m) => { const sel = $<HTMLSelectElement>(id); sel.value = String(m); sel.dispatchEvent(new Event('input')); this.showHandsPreview(); },
       end: () => this.showHandsPreview(),
     });
     const show = together && (this.handsPreview || (editable && (this.pianoHover || this.keyboard.isDragging)));
@@ -2048,6 +2142,37 @@ export class App {
     box.addEventListener('focus', () => box.select());
   }
 
+  /** The header's song (a click opens Changes) and tempo box (typed in, it drives the Time card's slider). */
+  private initHeaderSong(): void {
+    const box = $<HTMLInputElement>('hdrTempo');
+    const slider = $<HTMLInputElement>('tempo');
+    box.value = slider.value;
+    box.addEventListener('change', () => {
+      const v = Math.round(+box.value);
+      if (!box.value.trim() || !Number.isFinite(v)) { box.value = slider.value; return; }
+      const bpm = Math.min(+slider.max, Math.max(+slider.min, v));
+      box.value = String(bpm);
+      if (bpm === +slider.value) return;
+      slider.value = String(bpm);
+      slider.dispatchEvent(new Event('input'));
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') box.blur();
+      if (e.key === 'Escape') { box.value = slider.value; box.blur(); }
+    });
+    box.addEventListener('focus', () => box.select());
+    $('hdrSong').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.settings.sideFolded = false; // the Changes card must be in view, not just its icon
+      document.body.classList.remove('side-folded');
+      saveSettings(this.settings);
+      const sec = $<HTMLDetailsElement>('secChanges');
+      if (!sec.open) { sec.open = true; sec.dispatchEvent(new Event('toggle')); }
+      sec.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (!this.session) $('preset').focus({ preventScroll: true });
+    });
+  }
+
   /** Tap tempo: each tap sets the slider from the taps so far; a pause of 2 s starts a new count. */
   private initTapTempo(): void {
     const btn = $<HTMLButtonElement>('tapBtn');
@@ -2271,7 +2396,8 @@ export class App {
     preset.addEventListener('input', () => {
       const p = this.rangeKind().presets.find((x) => x.id === preset.value);
       if (this.twoHands()) this.customWide = !p; else this.customRange = !p;
-      if (p) apply(p.range); else this.showRange();
+      if (p) apply(p.range);
+      else { this.showRange(); this.setRangeEdit(true); } // Custom: drag the ends on the piano
     });
     preset.addEventListener('change', () => preset.blur());
     const span = $<HTMLSelectElement>('handSpan');
@@ -2304,8 +2430,9 @@ export class App {
     const wide = s.mode === 'comping' && this.twoHands();
     $<HTMLSelectElement>('compRange').value = custom ? 'custom' : p!.id;
     $('compRangeRow').style.display = s.mode === 'comping' ? '' : 'none';
-    $('compCustomRow').style.display = s.mode === 'comping' && custom ? '' : 'none';
+    $('compCustomRow').style.display = 'none'; // a custom range is dragged on the piano
     $('handSpanRow').style.display = (s.mode === 'comping' && !wide) || s.mode === 'together' ? '' : 'none';
+    this.showHandsPreview(); // the range's handles
     this.keyboard.markRange(s.mode === 'comping' ? this.compRange() : null);
     $<HTMLSelectElement>('compLo').value = String(k.lo);
     $<HTMLSelectElement>('compHi').value = String(k.hi);
@@ -2381,10 +2508,52 @@ export class App {
     this.syncFold = syncFold; // a tab change shows other cards
     syncFold();
     foldBtn.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); toggleAll(); });
+    // Compact the sidebar to its icons whenever the player likes (playing always does): a button in its head, or [
+    const sideBtn = $('sideFold');
+    const syncSide = (): void => {
+      const folded = this.settings.sideFolded;
+      document.body.classList.toggle('side-folded', folded);
+      sideBtn.setAttribute('aria-pressed', String(folded));
+      sideBtn.dataset.tip = folded ? 'Show the whole sidebar ([)' : 'Compact the sidebar to its icons ([)';
+      sideBtn.setAttribute('aria-label', folded ? 'Show the whole sidebar' : 'Compact the sidebar');
+    };
+    // Folded (compacted, or playing), the sidebar opens over the page while peeked: with a mouse while the pointer is
+    // over it; on a touch screen a tap on the strip opens it and a tap anywhere else closes it (no hover to go by)
+    // The tap that opens it does only that: the strip opens under the finger, so it would land on whatever appears there.
+    const aside = document.querySelector('aside')!;
+    const folded = (): boolean => this.settings.sideFolded || document.body.dataset.phase === 'playing';
+    const unpeek = (): void => {
+      aside.classList.remove('peek');
+      const f = document.activeElement;
+      if (f instanceof HTMLElement && aside.contains(f)) f.blur(); // a focused control would keep it open
+    };
+    let touch = false;
+    aside.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') aside.classList.add('peek'); });
+    aside.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') aside.classList.remove('peek'); });
+    document.addEventListener('pointerdown', (e) => {
+      touch = e.pointerType !== 'mouse';
+      if (!aside.contains(e.target as Node)) unpeek();
+    }, true);
+    aside.addEventListener('click', (e) => {
+      if (!touch || !folded() || aside.classList.contains('peek') || (e.target as Element).closest('#sideFold')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      aside.classList.add('peek');
+    }, true);
+    const toggleSide = (): void => {
+      this.settings.sideFolded = !this.settings.sideFolded;
+      saveSettings(this.settings);
+      unpeek(); // folding shows the strip at once, though the pointer is still over it
+      syncSide();
+    };
+    syncSide();
+    sideBtn.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); toggleSide(); });
     window.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
-      if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const k = e.key.toLowerCase();
+      if ((k !== 'c' && k !== '[') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || document.querySelector('dialog[open]')) return;
+      if (k === '[') { if (!this.session) toggleSide(); return; }
       toggleAll();
     });
     $('buildChords').addEventListener('click', (e) => {
@@ -2590,12 +2759,11 @@ export class App {
         this.refreshChart();
       } else if (act === 'range') {
         dlg.close();
-        const sec = $<HTMLDetailsElement>('secPlaying');
-        sec.open = true;
-        sec.dispatchEvent(new Event('toggle'));
-        const row = s.mode === 'together' ? $('handSpanRow') : $('compRangeRow');
-        row.scrollIntoView({ block: 'center' });
-        row.querySelector<HTMLElement>('select')?.focus();
+        this.setRangeEdit(true);
+      } else if (act === 'span') {
+        dlg.close();
+        $<HTMLDialogElement>('settingsDlg').showModal();
+        $('handSpan').focus();
       } else if (act === 'editVoicing' && id && !this.session) {
         const sid = specIdOf(id);
         const spec = sid !== null && this.specs.find((x) => x.id === sid);
@@ -2640,14 +2808,20 @@ export class App {
 
   private showSummaries(): void {
     this.showRules(); // the range or hand span may have changed
-    const sum = sectionSummaries(this.settings, this.saved, this.rhythms);
-    $('sumMonitor').textContent = sum.monitor;
-    $('sumDrill').textContent = sum.drill;
-    $('sumChanges').textContent = sum.changes;
-    $('sumTime').textContent = sum.time;
-    $('sumPlaying').textContent = sum.playing;
-    $('sumTension').textContent = sum.tension;
-    $('sumAuto').textContent = sum.auto;
+    const s = this.settings;
+    const flags = sectionFlags(s);
+    for (const [id, on] of [['flagAuto', flags.auto], ['flagApproach', flags.approach], ['flagTension', flags.tension]] as const) {
+      $(id).classList.toggle('on', on);
+      $(id).setAttribute('aria-label', `${$(id).dataset.tip}: ${on ? 'on' : 'off'}`);
+    }
+    // the header: what's being played, its key and the tempo, always in view
+    const song = songInfo(s, this.saved);
+    $('hdrSongName').textContent = song.song;
+    $('hdrSong').setAttribute('aria-label', `${song.song} ${song.key}: pick other changes`);
+    $('hdrKey').textContent = song.key;
+    $('hdrKey').hidden = !song.key;
+    const bpm = $<HTMLInputElement>('hdrTempo');
+    if (document.activeElement !== bpm) bpm.value = String(s.tempo);
     this.showPictures();
   }
 
@@ -2719,7 +2893,7 @@ export class App {
     if (id === 'spaceKey') return;
     if (id === 'midiOutVel') return;
     if (id === 'midiOutMine' || id === 'midiOutAuto') { this.midiOut.silence(); return; } // nothing left hanging
-    if (id === 'split') this.keyboard.markSplit(this.settings.split);
+    if (id === 'split') { this.keyboard.markSplit(this.settings.split); this.showHandsPreview(); }
     if (id === 'hints' || id === 'suggest') { this.updateHints(); this.showSuggestHelp(); }
     if (id === 'strictness') { this.showDrill(); this.updateHints(); }
     if (!(id in VOLUME_BUS) && id !== 'cal') this.showSummaries();

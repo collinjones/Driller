@@ -5,7 +5,7 @@ import type { Chord } from './chords';
 import { barHits, type Hit, type Rhythm } from './compRhythms';
 import { mod } from './notes';
 import { ANTICIPATE, chartChanges, type Suggest } from './voicingGrader';
-import { LOOKAHEAD, plannedVoicing, smoothest, startingVoicing, type Range, type VoicingDrill } from './voicings';
+import { LOOKAHEAD, plannedVoicing, smoothest, startingVoicing, holdsOver, type Range, type VoicingDrill } from './voicings';
 
 /** One strike of a voicing: at `beat` (global), held for `dur` beats. */
 export interface AutoVoicing {
@@ -57,7 +57,7 @@ export function suggestedVoicings(chart: Chart, drill: VoicingDrill, range: Rang
   for (let k = 0; k < per; k++) {
     const from = k > 0 ? played(k - 1) ?? out[k - 1] : played(per - 1) ?? null;
     const repeat = k > 0 ? local[k].repeat : local[per - 1].seg.sym === local[0].seg.sym;
-    if (repeat && from?.length) { out.push(from); continue; }
+    if (repeat && from?.length && holdsOver(from, chordOf(k), drill)) { out.push(from); continue; }
     const chords = [chordOf(k)];
     for (let j = k + 1; j <= k + LOOKAHEAD; j++) chords.push(chordOf(j));
     let next: Chord | undefined;
@@ -95,7 +95,7 @@ export function createAutoComper(o: AutoCompOptions): AutoComper {
       const k = ++done;
       const prev = k > 0 ? cache.get(k - 1) ?? [] : [];
       let v: number[];
-      if (repeat(k) && prev.length) v = prev;
+      if (repeat(k) && prev.length && holdsOver(prev, chordOf(k), drill)) v = prev;
       else {
         const chords = [chordOf(k)];
         for (let j = k + 1; j <= k + LOOKAHEAD && inRange(j); j++) chords.push(chordOf(j));

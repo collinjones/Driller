@@ -917,6 +917,14 @@ function formFrom(shape: Shape | null, notes: number[], chord: Chord, drill: Voi
  * A voicing's rootless form, A or B, as the drill sees it: by the shape it matches, or read off the notes when it
  * matches none. Null when the drill doesn't voice this chord in A/B (shells, 4ths, drop 2, diminished…).
  */
+/**
+ * A repeated chord keeps the voicing before it, unless its bar has an A/B form picked that the held voicing isn't in:
+ * each bar's pick stands on its own, so the chord is re-voiced in the picked form.
+ */
+export function holdsOver(held: number[], chord: Chord, drill: VoicingDrill): boolean {
+  return !chord.form || voicingForm(held, chord, drill) === chord.form;
+}
+
 export function voicingForm(notes: number[], chord: Chord, drill: VoicingDrill, next?: Chord): AbForm | null {
   if (!notes.length || !drill.shapes) return null;
   const sorted = [...notes].sort((a, b) => a - b);

@@ -91,6 +91,7 @@ export interface Settings {
   monHold: boolean; // Monitor: the last chord stays up after the keys are let go
   monRootless: boolean; // Monitor: voicings are heard as rootless (named for the root they imply) first
   openSecs: string[]; // sidebar sections left open
+  sideFolded: boolean; // the sidebar compacted to its icons when not playing (playing always compacts it)
   vBass: number;
   vComp: number;
   vDrums: number;
@@ -99,7 +100,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -167,6 +168,7 @@ export function loadSettings(): Settings {
     s.monHold = s.monHold !== false;
     s.monRootless = s.monRootless === true;
     if (!Array.isArray(s.openSecs)) s.openSecs = [...DEFAULTS.openSecs];
+    s.sideFolded = s.sideFolded === true;
     s.exercise = activeDrill(s);
     return s;
   } catch {

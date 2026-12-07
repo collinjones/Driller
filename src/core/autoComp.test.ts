@@ -5,7 +5,7 @@ import type { CustomRhythm } from './customRhythms';
 import { parseChartText } from './chart';
 import { ConstantTempoMap } from './tempoMap';
 import { chartChanges, createVoicingGrader, type Suggest, type VoicingEvent } from './voicingGrader';
-import { getVoicingDrill, LH_RANGE, plannedVoicing } from './voicings';
+import { getVoicingDrill, LH_RANGE, plannedVoicing, voicingForm } from './voicings';
 
 const AUTUMN = '| Am7b5 | D7 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 G7 |';
 
@@ -143,5 +143,40 @@ describe('suggested voicings (the chart\'s hover)', () => {
     const gm = other[2];
     const fromRepeat = suggestedVoicings(chart, drill, LH_RANGE, 'plan', (i) => (i === 2 ? [gm[0] + 1, ...gm.slice(1)] : undefined));
     expect(fromRepeat[3]).toEqual([gm[0] + 1, ...gm.slice(1)]); // a repeat keeps what you played
+  });
+});
+
+describe('A/B picks on a repeated chord', () => {
+  // each bar's pick stands alone: a chord over two bars can be A in one and B in the other
+  const drill = getVoicingDrill('lh-rootless-4');
+  for (const suggest of ['plan', 'smoothest'] as Suggest[]) {
+    it(`re-voices the second bar in its own picked form (${suggest})`, () => {
+      const chart = parseChartText('| Dm7 | Dm7 | G7 | Cmaj7 |');
+      const plain = suggestedVoicings(chart, drill, LH_RANGE, suggest);
+      expect(plain[1]).toEqual(plain[0]); // no pick: held over
+      const first = voicingForm(plain[0], chart.segments[0].chord, drill)!;
+      const other = first === 'A' ? 'B' : 'A';
+      chart.segments[1].chord = { ...chart.segments[1].chord, form: other };
+      const picked = suggestedVoicings(chart, drill, LH_RANGE, suggest);
+      expect(picked[0]).toEqual(plain[0]); // the first bar untouched
+      expect(voicingForm(picked[1], chart.segments[1].chord, drill)).toBe(other);
+      const auto = createAutoComper({ chart, drill, range: LH_RANGE, choruses: 1, suggest });
+      const bar2 = auto.between(4, 8).find((v) => v.beat === 4)!;
+      expect(voicingForm(bar2.notes, chart.segments[1].chord, drill)).toBe(other);
+    });
+  }
+
+  it('grades holding the first bar\'s form through a bar picked the other way as missed, not held', () => {
+    const chart = parseChartText('| Dm7 | Dm7 | G7 | Cmaj7 |');
+    const plain = suggestedVoicings(chart, drill, LH_RANGE, 'plan');
+    const first = voicingForm(plain[0], chart.segments[0].chord, drill)!;
+    chart.segments[1].chord = { ...chart.segments[1].chord, form: first === 'A' ? 'B' : 'A' };
+    const map = new ConstantTempoMap(0, 60);
+    const g = createVoicingGrader({ chart, drillId: 'lh-rootless-4', tempoMap: map, range: LH_RANGE, choruses: 1 });
+    const events: VoicingEvent[] = [];
+    plain[0].forEach((n, i) => events.push(...g.noteOn(n, 0.01 + i * 0.005)));
+    events.push(...g.tick(8.5));
+    expect(events.some((e) => e.kind === 'voicingMissed' && e.change.c === 1)).toBe(true);
+    expect(events.some((e) => e.kind === 'voicingHeld')).toBe(false);
   });
 });

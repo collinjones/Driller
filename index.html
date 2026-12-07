@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Toolshed — tools for shedding</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <meta name="color-scheme" content="dark">
@@ -38,6 +38,10 @@
     <button id="tabTogether" class="tab" role="tab" data-mode="together" title="Hands together: a run through each chord's scale over left-hand voicings"><span class="tab-art" id="tabArtTogether"></span>Together</button>
     <button id="tabMonitor" class="tab" role="tab" data-mode="monitor" title="Monitor: play any chord and see what it is"><span class="tab-art mon-art" data-icon="keys"></span>Monitor</button>
   </nav>
+  <div class="now-song" id="nowSong">
+    <button type="button" id="hdrSong" class="hs-song" data-tip="The changes and their key: click to pick others"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span></button>
+    <label class="hs-bpm" data-tip="Tempo: type a number (the Time card has the slider and Tap)"><span class="hs-ico" data-icon="metronome"></span><input id="hdrTempo" type="number" min="40" max="260" step="1" inputmode="numeric" aria-label="Tempo in bpm"><span>bpm</span></label>
+  </div>
   <div class="spacer"></div>
   <button id="midiStatus" class="pill midi-pill" title="MIDI settings"><span class="dot"></span><span class="midi-name">MIDI</span></button>
   <div class="hdr-tools">
@@ -65,9 +69,9 @@
 
 <div class="layout">
   <aside>
-    <div class="aside-head"><span class="aside-title">Setup</span><button type="button" id="collapseAll" class="fold-btn" data-icon="fold" data-tip="Fold every card to its one-line summary (C)" aria-label="Fold all cards"></button></div>
+    <div class="aside-head"><span class="aside-title">Setup</span><span class="aside-btns"><button type="button" id="sideFold" class="fold-btn" data-icon="sidebar" data-tip="Compact the sidebar to its icons ([)" aria-label="Compact the sidebar" aria-pressed="false"></button><button type="button" id="collapseAll" class="fold-btn" data-icon="fold" data-tip="Fold every card to its one-line summary (C)" aria-label="Fold all cards"></button></span></div>
     <details class="sec" id="secMonitor" data-sec="monitor">
-      <summary><span class="sec-ico" data-icon="keys" data-tip="Monitor: play a chord and see its likeliest name, with the other ways to hear it (* rootless: the root isn't played). Click one to see its notes; click a chord in the history to hear it again."></span><span class="sec-name">Monitor</span><span class="sec-sum" id="sumMonitor"></span></summary>
+      <summary><span class="sec-ico" data-icon="keys" data-tip="Monitor: play a chord and see its likeliest name, with the other ways to hear it (* rootless: the root isn't played). Click one to see its notes; click a chord in the history to hear it again."></span><span class="sec-name">Monitor</span></summary>
       <div class="sec-body">
         <label class="row" title="The key: notes are spelled as it has them, readings that belong to it come first, and each chord gets its Roman numeral"><span>Key</span><select id="monKey"></select></label>
         <div class="row pic mon-scale-lbl"><span class="row-ico" data-icon="keys" data-tip="The key's scale: which notes count as in the key (dotted on the piano). Pick a family, then a scale in it. The four parent families (major, melodic minor, harmonic minor, harmonic major) give seven modes each, every mode the parent started on its next note; the others are 5-, 6-, 8- and 9-note sets. Degrees are against the major scale: ♭ shaded, ♯ outlined, 𝄫 solid."></span><span>Scale</span></div>
@@ -79,7 +83,7 @@
     </details>
 
     <details class="sec" id="secDrill" data-sec="drill">
-      <summary><span class="sec-ico" data-icon="target" data-tip="Drill: what you Practice"></span><span class="sec-name" id="drillHeading">Drill</span><span class="sec-sum" id="sumDrill"></span></summary>
+      <summary><span class="sec-ico" data-icon="target" data-tip="Drill: what you Practice"></span><span class="sec-name" id="drillHeading">Drill</span></summary>
       <div class="sec-body">
         <nav class="tabs subtabs" id="handTabs" role="tablist" aria-label="Comping hands">
           <button id="handLeft" class="tab" role="tab" data-hands="left" title="Left hand: shells, rootless, 4ths"><span class="tab-art" id="handArtLeft"></span>Left hand</button>
@@ -139,7 +143,7 @@
     </details>
 
     <details class="sec" id="secChanges" data-sec="changes">
-      <summary><span class="sec-ico" data-icon="bars" data-tip="Changes: the chords you play over, and their key"></span><span class="sec-name">Changes</span><span class="sec-sum" id="sumChanges"></span></summary>
+      <summary><span class="sec-ico" data-icon="bars" data-tip="Changes: the chords you play over, and their key"></span><span class="sec-name">Changes</span></summary>
       <div class="sec-body">
         <div class="row preset-row"><select id="preset" aria-label="Progression"></select>
           <span id="progActions" class="icon-actions">
@@ -166,7 +170,7 @@
     </details>
 
     <details class="sec" id="secTime" data-sec="time">
-      <summary><span class="sec-ico" data-icon="metronome" data-tip="Time: tempo, feel and how many times through"></span><span class="sec-name">Time</span><span class="sec-sum" id="sumTime"></span></summary>
+      <summary><span class="sec-ico" data-icon="metronome" data-tip="Time: tempo, feel and how many times through"></span><span class="sec-name">Time</span></summary>
       <div class="sec-body">
         <div class="row tempo-row"><label for="tempo" class="row-ico" data-icon="metronome" aria-label="Tempo" data-tip="Tempo, in beats per minute: drag, type a number, or tap it in."></label><input id="tempo" type="range" min="40" max="260" step="1" aria-label="Tempo"><span class="bpm"><input id="tempoVal" type="number" min="40" max="260" step="1" aria-label="Tempo in bpm" inputmode="numeric"><span>bpm</span></span><button id="tapBtn" class="tap" type="button" title="Tap at least twice in time to set the tempo">Tap</button></div>
         <select id="feel" hidden aria-label="Feel"></select>
@@ -180,38 +184,20 @@
         <div class="row loop-row"><span class="row-ico" data-icon="loop" data-tip="Loop a section: those bars over and over (Choruses counts times round the loop). Or shift-click a bar on the chart, then another."></span>
           <select id="loopFrom" aria-label="Loop from bar"></select><span class="loop-to" id="loopToWrap">to <select id="loopTo" aria-label="Loop to bar"></select></span>
         </div>
+        <div id="walkingHelp" class="tip-src"></div>
+        <label class="row pic" id="walkingRow"><span class="art" id="artWalking" data-tip="Walking bass: quarter notes instead of the two-feel" data-tip-from="walkingHelp"></span><span>Walking bass</span><input id="walking" type="checkbox"></label>
+        <label class="row pic" id="stopGoRow"><span class="art" id="artStopGo" data-tip="Stop &amp; go" data-tip-from="stopGoHelp"></span><span>Stop &amp; go</span><input id="stopGo" type="checkbox"></label>
+        <div id="stopGoHelp" class="tip-src">The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.</div>
         <label class="row pic" id="tolRow"><span class="art" id="artTol" data-tip="Timing: how far off the beat a note can land and still count"></span><input id="tol" type="range" min="40" max="200" step="5" aria-label="Timing window"><span class="val" id="tolVal"></span></label>
       </div>
     </details>
 
-    <details class="sec" id="secPlaying" data-sec="playing">
-      <summary><span class="sec-ico" data-icon="keys" data-tip="Playing: what is graded and what is shown"></span><span class="sec-name">Playing</span><span class="sec-sum" id="sumPlaying"></span></summary>
-      <div class="sec-body">
-        <label class="row pic" id="compRangeRow"><span class="art" id="artRange" data-tip="Range" data-tip-from="splitHelp"></span><span>Range</span><select id="compRange"></select></label>
-        <div class="row" id="compCustomRow"><span>From</span><select id="compLo"></select><span>to</span><select id="compHi"></select></div>
-        <label class="row pic" id="handSpanRow"><span class="art" id="artSpan" data-tip="Hand span: your widest stretch. Nothing wider is suggested or accepted."></span><span>Span</span><select id="handSpan"></select></label>
-        <div class="row pic" id="runHandsRow"><span class="art" id="artRunHands" data-tip="Hands" data-tip-from="splitHelp"></span><span class="hand-tag lh">LH</span><b class="hand-val" id="runSplitVal"></b><span class="hand-tag rh">RH</span><span class="to">to</span><b class="hand-val" id="runTopVal"></b><button type="button" class="link" id="runHandsGo" data-tip="Drag the handles on the piano (or press a key) to set where the left hand stops and how high the run goes">Set on piano ↓</button><select id="runSplit" aria-label="Split" hidden></select><select id="runTop" aria-label="Top of the run" hidden></select></div>
-        <label class="row pic" id="splitRow"><span class="art" id="artSplit" data-tip="Grade notes from" data-tip-from="splitHelp"></span><span>Graded from</span><select id="split">
-          <option value="0">Off</option><option value="48">C3</option><option value="55">G3</option><option value="60">C4 (middle C)</option><option value="67">G4</option>
-        </select></label>
-        <div id="splitHelp" class="tip-src"></div>
-        <label class="row pic"><span class="art" id="artHints" data-tip="Show targets: light up the notes to aim for on the keyboard while you play"></span><span>Targets</span><input id="hints" type="checkbox"></label>
-        <label class="row pic" id="suggestRow"><span class="art" id="artSuggest" data-tip="Suggest" data-tip-from="suggestHelp"></span><span>Suggest</span><select id="suggest">
-          <option value="plan">Best voicing</option><option value="smoothest">Smoothest</option>
-        </select></label>
-        <div id="suggestHelp" class="tip-src"></div>
-        <label class="row pic" id="stopGoRow"><span class="art" id="artStopGo" data-tip="Stop &amp; go" data-tip-from="stopGoHelp"></span><span>Stop &amp; go</span><input id="stopGo" type="checkbox"></label>
-        <div id="stopGoHelp" class="tip-src">The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.</div>
-        <label class="row pic" id="approachRow"><span class="row-ico" data-icon="approach" data-tip="Approach chords" data-tip-from="approachHelp"></span><span>Approach</span><select id="approach"></select></label>
-        <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (side-slipping; Chromatic takes the side the bass is coming from), or its dominant. Added chords are shown small on the chart. A chord only one beat long has no beat to spare.</div>
-        <div id="walkingHelp" class="tip-src"></div>
-        <label class="row pic" id="walkingRow"><span class="art" id="artWalking" data-tip="Walking bass: quarter notes instead of the two-feel" data-tip-from="walkingHelp"></span><span>Walking bass</span><input id="walking" type="checkbox"></label>
-      </div>
-    </details>
 
     <details class="sec" id="secTension" data-sec="tension">
-      <summary><span class="sec-ico" data-icon="spark" data-tip="13 → alt: each dominant split in two, natural then altered"></span><span class="sec-name">13 → alt</span><span class="sec-sum" id="sumTension"></span></summary>
+      <summary><span class="sec-ico" data-icon="spark" data-tip="Reharm: chords added to the changes for practice: approach chords, and each dominant split natural then altered (13 → alt)"></span><span class="sec-name">Reharm</span><span class="sec-flags"><span class="flag" id="flagApproach" data-icon="approach" data-tip="Approach chords"></span><span class="flag" id="flagTension" data-icon="spark" data-tip="13 → alt"></span></span></summary>
       <div class="sec-body">
+        <label class="row pic" id="approachRow"><span class="row-ico" data-icon="approach" data-tip="Approach chords" data-tip-from="approachHelp"></span><span>Approach</span><select id="approach"></select></label>
+        <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (side-slipping; Chromatic takes the side the bass is coming from), or its dominant. Added chords are shown small on the chart. A chord only one beat long has no beat to spare.</div>
         <label class="row pic" id="tensionRow"><span class="row-ico" data-icon="spark" data-tip="13 → alt" data-tip-from="tensionHelp"></span><span>Split dominants</span><input id="tension" type="checkbox"></label>
         <div id="tensionHelp" class="tip-src">Each dominant is split in two: natural first (G13), then altered (G7alt), before it resolves. Keep the shape and move just one or two inner voices to the alterations. Only for drills with colours: guide tones and shells sound the same either way.</div>
         <select id="tensionAlt" hidden aria-label="Altered half"></select>
@@ -229,7 +215,7 @@
     </details>
 
     <details class="sec" id="secAuto" data-sec="auto">
-      <summary><span class="sec-ico" data-icon="play" data-tip="Auto-play: hear the drill played for you"></span><span class="sec-name">Auto-play</span><span class="sec-sum" id="sumAuto"></span></summary>
+      <summary><span class="sec-ico" data-icon="play" data-tip="Auto-play: hear the drill played for you"></span><span class="sec-name">Auto-play</span><span class="sec-flags"><span class="flag" id="flagAuto" data-icon="play" data-tip="Auto-play"></span></span></summary>
       <div class="sec-body">
         <label class="row pic" id="autoPlayRow"><span class="row-ico" data-icon="play" data-tip="Play it for me" data-tip-from="autoPlayHelp"></span><span>Play it for me</span><input id="autoPlay" type="checkbox"></label>
         <div id="autoPlayHelp" class="tip-src"></div>
@@ -284,11 +270,29 @@
       <div class="mon-alts" id="monAlts"></div>
     </div>
 
-    <div class="card named"><span class="card-name">Piano</span><div class="kbd" id="kbd"></div></div>
+    <div class="card named piano-card"><span class="card-name">Piano</span>
+      <div class="piano-bar" id="pianoBar">
+        <label class="row pic"><span class="row-ico targets-ico" data-icon="bullseye" data-tip="Show targets: light up the notes to aim for on the keyboard while you play"></span><span class="art" id="artHints" hidden></span><span>Targets</span><input id="hints" type="checkbox"></label>
+      </div>
+      <div class="kbd" id="kbd"></div>
+      <!-- the range's sources: set from the Range control over the chart and the handles on the piano -->
+      <div class="range-src" hidden>
+          <label class="row pic" id="compRangeRow"><span class="art" id="artRange" data-tip="Range" data-tip-from="splitHelp"></span><select id="compRange"></select></label>
+          <div class="row" hidden id="compCustomRow"><span>From</span><select id="compLo"></select><span>to</span><select id="compHi"></select></div>
+          <label class="row pic" id="splitRow"><span class="art" id="artSplit" data-tip="Grade notes from" data-tip-from="splitHelp"></span><span>Graded from</span><select id="split">
+          <option value="0">Off</option><option value="48">C3</option><option value="55">G3</option><option value="60">C4 (middle C)</option><option value="67">G4</option>
+        </select></label>
+          <div class="row pic" id="runHandsRow"><span class="art" id="artRunHands" data-tip="Hands" data-tip-from="splitHelp"></span><span class="hand-tag lh">LH</span><b class="hand-val" id="runSplitVal"></b><span class="hand-tag rh">RH</span><span class="to">to</span><b class="hand-val" id="runTopVal"></b><button type="button" class="link" id="runHandsGo" data-tip="Drag the handles on the piano (or press a key) to set where the left hand stops and how high the run goes">Set on piano ↓</button><select id="runSplit" aria-label="Split" hidden></select><select id="runTop" aria-label="Top of the run" hidden></select></div>
+          <div id="splitHelp" class="tip-src"></div>
+      </div></div>
 
     <div class="card named monitor-pane"><span class="card-name">History</span><div class="mon-hist" id="monHist"></div></div>
 
-    <div class="pane-name">Progression <button type="button" class="shapes-btn" id="shapesBtn" aria-pressed="true" hidden data-tip="Under each chord, the shape of its suggested voicing on a small keyboard: its keys and a couple either side. Guide tones (3rd and 7th; 6th on 6 chords, 4th on sus) are gold. Hover one for the notes.">Shapes</button> <span class="loop-tag" id="loopTag" hidden><span id="loopTagText"></span> <button type="button" id="loopOff" title="Play the whole chart again">Whole chart</button></span><span class="loop-hint" id="loopHint" hidden></span></div>
+    <div class="pane-name">Progression <button type="button" class="shapes-btn" id="shapesBtn" aria-pressed="true" hidden data-tip="Under each chord, the shape of its suggested voicing on a small keyboard: its keys and a couple either side. Guide tones (3rd and 7th; 6th on 6 chords, 4th on sus) are gold. Hover one for the notes.">Shapes</button> <span class="rng-ctl" id="rangeCtl"><button type="button" class="rng-btn" id="rangeBtn" aria-pressed="false" data-tip="Range: click, then drag the handles on the piano" data-tip-from="splitHelp"><span class="pn-ico" data-icon="range"></span><span id="rangeVal"></span></button><button type="button" class="rng-more" id="rangeMore" aria-label="Preset ranges" aria-haspopup="menu" aria-expanded="false" data-tip="Preset ranges">▾</button><div class="rng-menu" id="rangeMenu" role="menu" hidden></div></span>
+      <label class="pn-suggest" id="suggestRow"><span class="pn-ico" data-icon="shape" data-tip="Suggest: which voicing the shapes and hints show" data-tip-from="suggestHelp"></span><span class="art" id="artSuggest" hidden></span><select id="suggest">
+          <option value="plan">Best voicing</option><option value="smoothest">Smoothest</option>
+        </select></label><div id="suggestHelp" class="tip-src"></div>
+      <span class="loop-tag" id="loopTag" hidden><span id="loopTagText"></span> <button type="button" id="loopOff" title="Play the whole chart again">Whole chart</button></span><span class="loop-hint" id="loopHint" hidden></span></div>
     <button type="button" class="graded-strip" id="gradedStrip" hidden data-tip="What's graded: every rule your voicings are held to right now. Click for all of them, where each comes from, and the switches that change them."></button>
     <div class="chart" id="chart"></div>
     <div class="chart-tip" id="chartTip" hidden></div>
@@ -427,6 +431,9 @@
   <label class="row"><span>Send Auto-play's voicings</span><input id="midiOutAuto" type="checkbox"></label>
   <label class="row" title="How hard Auto-play strikes your keyboard (its accents vary around this)"><span>Auto-play velocity</span><input id="midiOutVel" type="range" min="10" max="127" step="1"><span class="val" id="midiOutVelVal"></span></label>
   <div class="help" id="midiOutHelp">Pick your keyboard to have it play the notes. If what you play sounds twice, turn off its Local Control or untick "Send my notes".</div>
+  <h3>My hands</h3>
+  <label class="row pic" id="handSpanRow"><span class="art" id="artSpan" data-tip="Hand span: your widest stretch. Nothing wider is suggested or accepted."></span><span>Hand span</span><select id="handSpan"></select></label>
+  <div class="help">Your widest stretch, in one hand: no left-hand voicing wider than it is suggested or accepted.</div>
   <h3>Latency</h3>
   <label class="row"><span>Latency offset (ms)</span><input id="cal" type="number" step="1" style="width:70px"><button id="calBtn">Calibrate</button></label>
   <div id="calMsg" class="help">Calibrate plays 12 clicks: play any key exactly on each. It measures the delay in your keyboard, computer and audio so you aren't marked late for it. Redo it when your setup changes.</div>

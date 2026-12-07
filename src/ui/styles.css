@@ -20,6 +20,10 @@
   button.primary.stop { background: var(--bad); }
 
   .layout { display: grid; grid-template-columns: 330px 1fr; min-height: calc(100vh - 57px); }
+  /* The iPad app draws edge to edge: keep clear of the status bar (and the home indicator, the sides in landscape) */
+  html.ios-app, html.ios-app body { overscroll-behavior: none; }
+  html.ios-app body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  html.ios-app .layout { min-height: calc(100vh - 57px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   aside { border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
   aside h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 18px 0 8px; }
   aside h3:first-child { margin-top: 0; }
@@ -254,6 +258,8 @@
   .aside-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 4px; margin-bottom: -2px; }
   .aside-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
   .fold-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--dim); }
+  .aside-btns { display: inline-flex; gap: 2px; }
+  #sideFold[aria-pressed=true] { color: var(--accent); }
   .fold-btn:hover { color: var(--text); background: var(--panel2); border-color: var(--line); }
   .fold-btn:focus-visible { outline: 1px solid var(--accent); }
   .sec { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
@@ -270,8 +276,6 @@
   .sec[open] > .sec-body { padding-top: 8px; }
   .sec-name { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--text); flex: none; }
   .sec#secDrill .sec-name { color: var(--accent); }
-  .sec-sum { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
-  .sec[open] .sec-sum { visibility: hidden; } /* the controls say it now */
   .sec-body { padding: 0 12px 10px; }
   .help.desc { margin-top: 8px; }
   /* a drill list with its (i): the description is the icon's hover tip */
@@ -333,7 +337,6 @@
 .wiz-opt .ctl { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .wiz-opt .ctl select { max-width: 165px; }
 .wiz-opt .ctl input[type=range] { width: 120px; }
-.wiz-opt .ctl input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 .wiz-opt .ctl .sub { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 4px; }
 .wiz-opt .ctl .sub select { max-width: 70px; }
 #wizard .dlg-actions { align-items: center; }
@@ -388,6 +391,9 @@
 .fb-paused[hidden] { display: none; }
 /* The chart's hover card: what you played on a change, and the suggested voicing */
 .bar .chords span.hover { color: var(--accent); }
+/* not playing yet, or playing: a click starts from the chord under the pointer, so it's boxed, dashed, as the place to start */
+#chart .bar .chords span.hover { outline: 1.5px dashed var(--accent); outline-offset: 2px; border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #chart .bar { cursor: pointer; } /* click a chord: start there */
 /* chords added by a practice option: Approach chords, 13 → alt */
 /* 13 → alt: the split dominant's halves in amber (not italic: ♭ breaks in a slanted fallback font), and a tag */
@@ -471,13 +477,13 @@ label.row.pic, div.row.pic { justify-content: flex-start; gap: 10px; }
 .seg .art svg { width: 50px; height: 17px; }
 .seg button[aria-pressed=true] .wa .note { fill: #0b1320; }
 
-/* on/off switches in place of checkboxes */
-aside input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 32px; height: 18px; margin: 0; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; transition: background .15s; }
-aside input[type=checkbox]::before { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
-aside input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
-aside input[type=checkbox]:checked::before { transform: translateX(14px); background: #0b1320; }
-aside input[type=checkbox]:disabled { opacity: .4; cursor: default; }
-aside input[type=checkbox]:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+/* on/off switches in place of checkboxes, everywhere */
+input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 32px; height: 18px; margin: 0; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; transition: background .15s; }
+input[type=checkbox]::before { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
+input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+input[type=checkbox]:checked::before { transform: translateX(14px); background: #0b1320; }
+input[type=checkbox]:disabled { opacity: .4; cursor: default; }
+input[type=checkbox]:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* short cheat lines in place of paragraphs */
 .help.cheat { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 4px; }
@@ -585,7 +591,8 @@ dialog { max-width: calc(100vw - 24px); }
   header .tabs .tab { flex: 1; }
 }
 @media (max-width: 1100px) {
-  .layout { grid-template-columns: 280px 1fr; min-height: 0; }
+  /* the sidebar keeps its full width: narrower, its segmented controls and labels are cut off (iPad landscape) */
+  .layout { min-height: 0; }
   main { padding: 14px; }
 }
 @media (max-width: 900px) and (min-width: 821px) {
@@ -594,7 +601,16 @@ dialog { max-width: calc(100vw - 24px); }
 @media (max-width: 820px) {
   /* one column: the sections (folded, two abreast) above the practice area */
   .layout { grid-template-columns: 1fr; }
-  aside { border-right: none; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: start; overflow: visible; }
+  /* the cards flow in columns, newspaper style: no gaps under a short card beside a tall one (iPad portrait) */
+  aside { border-right: none; border-bottom: 1px solid var(--line); display: block; columns: 2 300px; column-gap: 12px; overflow: visible; }
+  /* each card a block of its own: WebKit otherwise carries a margin over to the next column's top and blanks a
+     card's inner scrolling list (13 → alt) */
+  aside > * { display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; break-inside: avoid; margin: 0 0 12px; }
+  aside > .aside-head { display: flex; column-span: all; }
+  .tension-list ul { max-height: none; overflow: visible; } /* WebKit draws no scrolling box inside columns: shown whole */
+  /* playing: back to the folded strip of icons */
+  body:is([data-phase=playing], .side-folded) aside { display: flex; columns: auto; border-bottom: none; }
+  body:is([data-phase=playing], .side-folded) aside > * { margin: 0; }
   header .pill { max-width: 140px; }
   header h1 { font-size: 0; gap: 0; } /* the logo alone: Start keeps its place on the first row */
   .wiz-lbl { display: none; }
@@ -721,20 +737,26 @@ dialog { max-width: calc(100vw - 24px); }
 body[data-phase=idle] main .bottom, body[data-phase=playing] main .bottom { display: none; }
 body[data-phase=idle] .bar .marks { display: none; } /* nothing to mark yet: tighter rows */
 
-/* playing: the sidebar folds to its icons (hover it to reach the controls still live), the chord grows,
+/* playing (or compacted by the player: body.side-folded): the sidebar folds to its icons (it opens over the page while
+   peeked, aside.peek: the mouse over it, or a tap on it on a touch screen, see app.ts; the controls still live), the chord grows,
    stats and log wait for the end of the run, the chart scrolls in its own frame so the chord stays in view */
 .layout { transition: grid-template-columns .18s ease; }
-body[data-phase=playing] .layout { grid-template-columns: 56px 1fr; }
-body[data-phase=playing] aside { position: relative; z-index: 20; width: 56px; box-sizing: border-box; overflow: hidden;
+body:is([data-phase=playing], .side-folded) .layout { grid-template-columns: 56px 1fr; }
+body:is([data-phase=playing], .side-folded) aside { position: relative; z-index: 20; width: 56px; box-sizing: border-box; overflow: hidden;
   background: var(--bg); transition: width .18s ease, box-shadow .18s ease; }
-body[data-phase=playing] aside:hover, body[data-phase=playing] aside:has(:focus-visible) {
+body:is([data-phase=playing], .side-folded) aside.peek, body:is([data-phase=playing], .side-folded) aside:has(:focus-visible) {
   width: 330px; overflow-y: auto; box-shadow: 12px 0 32px rgba(0, 0, 0, .45); }
-body[data-phase=playing] aside:not(:hover):not(:has(:focus-visible)) .sec { background: transparent; border-color: transparent; }
-body[data-phase=playing] aside:not(:hover):not(:has(:focus-visible)) .sec > summary { background: none; border-bottom: none; }
-body[data-phase=playing] aside:not(:hover):not(:has(:focus-visible)) .sec > :not(summary),
-body[data-phase=playing] aside:not(:hover):not(:has(:focus-visible)) .sec > summary > :not(.sec-ico),
-body[data-phase=playing] aside:not(:hover):not(:has(:focus-visible)) .sec > summary::before { display: none; }
-body[data-phase=playing] aside:not(:hover):not(:has(:focus-visible)) .sec > summary { justify-content: center; padding: 10px 0; }
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec { background: transparent; border-color: transparent; }
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { background: none; border-bottom: none; }
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > :not(summary),
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary > :not(.sec-ico),
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary::before { display: none; }
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { justify-content: center; padding: 10px 0; }
+/* folded: the head keeps only the button that unfolds it (none while playing, which folds it anyway) */
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .aside-head { justify-content: center; padding: 0; }
+body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) :is(.aside-title, #collapseAll) { display: none; }
+body[data-phase=playing] aside:not(.peek):not(:has(:focus-visible)) .aside-head { display: none; }
+body[data-phase=playing] #sideFold { display: none; }
 body[data-phase=playing] .chordbox, body[data-phase=playing] .feedback { min-height: 210px; }
 body[data-phase=playing] .bigchord { font-size: 84px; letter-spacing: -2px; }
 body[data-phase=playing] .fb-main { font-size: 38px; }
@@ -1113,8 +1135,17 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .vb-pic.has-alt:has(.vb-alt-name:hover) figcaption span.alt { display: inline; color: var(--accent); }
 /* the A/B badge on a chord's shape opens the form picker; a ring marks the player's pick */
 .bar .chords .shape .ab-pick { border: 0; cursor: pointer; font-family: inherit; }
+.bar .chords .shape .ab:not(.ab-pick) { cursor: default; } /* while playing: a label, picked once stopped */
 .bar .chords .shape .ab-pick:hover { filter: brightness(1.35); }
-.ab-pick.pinned { outline: 1.5px solid currentColor; outline-offset: 1px; }
+/* the player's pick: the badge solid in its form's colour with a pin, and the chord's keyboard framed in it */
+.bar .chords .shape .ab-pick.pinned { color: #0b1320; font-size: 10px; padding: 0 4px; top: -5px; right: -19px; z-index: 2; }
+.bar .chords .shape .ab-a.pinned { background: #5cc4d6; box-shadow: 0 0 0 2px #0b1320, 0 0 10px rgba(92,196,214,.7); }
+.bar .chords .shape .ab-b.pinned { background: #c48cec; box-shadow: 0 0 0 2px #0b1320, 0 0 10px rgba(196,140,236,.7); }
+.bar .chords .shape .ab-pick.pinned::after { content: ''; position: absolute; top: -3px; left: -3px; width: 6px; height: 6px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 1.5px #0b1320; } /* the pin */
+.bar .chords .shape:has(.ab-pick.pinned) svg { border-radius: 2px; outline: 2px solid; outline-offset: -2px; } /* inside: the chord box clips anything outside */
+.bar .chords .shape:has(.ab-a.pinned) svg { outline-color: #5cc4d6; }
+.bar .chords .shape:has(.ab-b.pinned) svg { outline-color: #c48cec; }
 .fp-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; padding: 2px; border-radius: 6px; border: 1px solid transparent; }
 .fp-row.on { border-color: var(--accent); }
 .fp-row.none { opacity: .45; }
@@ -1225,3 +1256,90 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .ms-foot b { color: var(--text); font-weight: 600; }
 .ms-notes { color: var(--text); letter-spacing: .02em; margin-top: 2px; }
 .ms-notes.dim { color: var(--dim); }
+
+/* ---------------------------------------------------------------- touch screens (iPad)
+   Fingers, not a mouse pointer: bigger switches, buttons, menus and slider thumbs; no double-tap zoom, no grey
+   tap flash. Desktop browsers (a fine pointer) are untouched. */
+@media (pointer: coarse) {
+  html { -webkit-text-size-adjust: 100%; }
+  button, select, input, summary, label, a, [data-icon] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button { padding: 9px 14px; }
+  select, input[type=number], input[type=text] { min-height: 36px; padding: 6px 8px; }
+  .icon-btn, .fold-btn { min-width: 36px; min-height: 36px; }
+  input[type=checkbox] { width: 44px; height: 26px; }
+  input[type=checkbox]::before { width: 20px; height: 20px; }
+  input[type=checkbox]:checked::before { transform: translateX(18px); }
+  input[type=range] { height: 28px; }
+  input[type=range]::-webkit-slider-thumb { width: 26px; height: 26px; }
+  .sec > summary { min-height: 44px; box-sizing: border-box; }
+}
+/* hover looks stay off a touch screen, where they stick after a tap */
+@media (hover: none) {
+  button:hover { border-color: var(--line); }
+  button.primary:hover { border-color: transparent; }
+}
+
+/* ---------------------------------------------------------------- header: the song, its key and the tempo, always in view */
+.now-song { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+header > .now-song { flex: 10 1 0; min-width: 120px; } /* takes what's left; the song's name gives way first */
+.now-song .hs-song, .now-song .hs-bpm { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px;
+  background: var(--panel2); border: 1px solid var(--line); color: var(--text); font-size: 13px; min-width: 0; }
+.now-song .hs-song { cursor: pointer; max-width: 260px; }
+.now-song .hs-song:hover { border-color: var(--accent); }
+.now-song .hs-song b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.now-song .hs-key { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.now-song .hs-key[hidden] { display: none; }
+.now-song .hs-ico { display: inline-flex; color: var(--dim); flex: none; }
+.now-song .hs-ico svg { width: 15px; height: 15px; }
+.now-song .hs-bpm { flex: none; color: var(--dim); font-size: 11px; padding: 4px 9px; gap: 4px; }
+.now-song .hs-bpm input { width: 34px; padding: 1px 0; border: none; background: transparent; color: var(--text); font: inherit; font-size: 14px;
+  font-weight: 700; text-align: right; -moz-appearance: textfield; }
+.now-song .hs-bpm input::-webkit-inner-spin-button, .now-song .hs-bpm input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.now-song .hs-bpm input:focus { outline: 1px solid var(--accent); border-radius: 4px; }
+.now-song .hs-bpm input:disabled { color: var(--text); opacity: 1; }
+body.monitor .now-song { display: none; }
+@media (max-width: 820px) { .now-song .hs-song { max-width: 200px; } }
+@media (max-width: 560px) { .now-song .hs-song { max-width: 130px; } .now-song .hs-bpm > span:last-child { display: none; } }
+
+/* ---------------------------------------------------------------- folded cards: an on/off light, no words */
+.sec-flags { display: inline-flex; gap: 5px; margin-left: auto; flex: none; }
+.sec-flags .flag { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 18px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--dim); opacity: .55; }
+.sec-flags .flag svg { width: 12px; height: 12px; }
+.sec-flags .flag.on { opacity: 1; color: #0b1320; background: var(--accent); border-color: var(--accent); }
+
+/* ---------------------------------------------------------------- the piano: Targets in its corner */
+.piano-bar { position: absolute; top: 4px; right: 14px; }
+.piano-bar .row { margin: 0; gap: 8px; }
+.piano-bar .row.pic > span:not(.art) { flex: none; font-size: 12px; color: var(--dim); }
+.piano-bar .row.pic > .art svg { width: 52px; height: 18px; }
+body.monitor .piano-bar { display: none; }
+
+/* ---------------------------------------------------------------- over the chart: Range (▾ presets) and Suggest */
+.pane-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rng-ctl { position: relative; display: inline-flex; align-items: stretch; margin-left: 4px; text-transform: none; letter-spacing: 0; }
+.rng-ctl[hidden] { display: none; }
+.rng-btn, .rng-more { font-size: 11px; font-weight: 600; color: var(--dim); background: none; border: 1px solid var(--line); }
+.rng-btn { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 6px 0 0 6px; }
+.rng-more { padding: 0 4px; border-left: none; border-radius: 0 6px 6px 0; font-size: 8px; line-height: 1; }
+.rng-more[hidden] { display: none; }
+.rng-ctl:has(.rng-more[hidden]) .rng-btn { border-radius: 6px; }
+.rng-btn:hover, .rng-more:hover { color: var(--text); }
+.rng-btn[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
+.rng-btn[aria-pressed=true] + .rng-more { border-color: var(--accent); }
+.pn-ico { display: inline-flex; }
+.pn-ico svg { width: 13px; height: 13px; }
+.rng-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 150px; display: flex; flex-direction: column; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.rng-menu[hidden] { display: none; }
+.rng-menu button { text-align: left; background: none; border: none; padding: 5px 8px; border-radius: 5px; font-size: 12px; color: var(--text); font-weight: 400; }
+.rng-menu button:hover { background: var(--panel2); }
+.rng-menu button[aria-checked=true] { color: var(--accent); font-weight: 600; }
+.pn-suggest { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); text-transform: none; letter-spacing: 0; }
+.pn-suggest select { font-size: 11px; padding: 1px 4px; width: auto; }
+@media (max-width: 1600px) { header h1 { font-size: 0; gap: 0; } } /* the logo alone: room for the song in the header */
+header .now-song + .spacer { display: none; } /* the song takes the spare room */
+.piano-bar .targets-ico { color: var(--accent); width: auto; }
+.piano-bar .targets-ico svg { width: 18px; height: 18px; }
+.piano-bar #artHints { display: none; } /* the bullseye says it */
+.chart-tip .ct-start { margin: 8px 0 0; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--accent); font-size: 11.5px; font-weight: 600; }

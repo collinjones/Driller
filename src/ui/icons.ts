@@ -22,6 +22,9 @@ const V = P('M1.6 3.4 4.4 12.6 7.2 3.4');
 const ICONS = {
   /** Drill: what you're aiming at. */
   target: '<circle cx="8" cy="8" r="6.3"/><circle cx="8" cy="8" r="3.2"/><circle class="fill" cx="8" cy="8" r="1"/>',
+  /** Targets: a bullseye with an arrow in it. */
+  bullseye: '<circle cx="6.8" cy="9.2" r="5.4"/><circle cx="6.8" cy="9.2" r="2.6"/><circle class="fill" cx="6.8" cy="9.2" r="0.9"/>'
+    + P('M6.8 9.2 14 2M11.6 1.6v2.8h2.8M13.2 .9v2h2'),
   /** Changes: a row of bars. */
   bars: P('M1.5 4.5h13M1.5 11.5h13M1.5 4.5v7M6 4.5v7M10 4.5v7M14.5 4.5v7'),
   /** Time: a metronome. */
@@ -41,6 +44,7 @@ const ICONS = {
   copy: '<rect x="5.2" y="5.2" width="8.8" height="8.8" rx="1.4"/>' + P('M10.8 5.2V3.4A1.4 1.4 0 0 0 9.4 2H3.4A1.4 1.4 0 0 0 2 3.4v6a1.4 1.4 0 0 0 1.4 1.4h1.8'),
   trash: P('M2.5 4.2h11M6 4.2V2.4h4v1.8M3.9 4.2l.8 9.8h6.6l.8-9.8M6.7 6.6v5M9.3 6.6v5'),
   fold: P('M4.5 2.2 8 5.7l3.5-3.5M4.5 13.8 8 10.3l3.5 3.5M2.5 8h11'),
+  sidebar: P('M2.5 3h11v10h-11zM6 3v10M3.8 5.5h1M3.8 7.5h1'),
   unfold: P('M4.5 5.7 8 2.2l3.5 3.5M4.5 10.3 8 13.8l3.5-3.5M2.5 8h11'),
   plus: P('M8 3v10M3 8h10'),
   /** Chart builder: a grid of beats. */

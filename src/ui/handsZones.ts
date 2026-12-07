@@ -5,7 +5,7 @@ import { RUN_SPLITS, RUN_TOPS, togetherLhLo, type Settings } from './settings';
 
 export interface Zone { lo: number; hi: number; label: string; cls: string }
 /** A draggable boundary on the piano: on the left edge of key `at`, or its right edge. `id` names the setting it sets. */
-export interface Handle { id: 'runSplit' | 'runTop'; at: number; edge: 'left' | 'right'; allowed: readonly number[]; label: string; aria: string }
+export interface Handle { id: 'runSplit' | 'runTop' | 'compLo' | 'compHi' | 'split'; at: number; edge: 'left' | 'right'; allowed: readonly number[]; label: string; aria: string }
 
 const name = (m: number) => noteLbl(midiName(m));
 

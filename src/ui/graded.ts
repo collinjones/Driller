@@ -22,7 +22,7 @@ export type GradedControl =
   | { kind: 'switch'; setting: 'tension'; label: string; on: boolean; off?: string }
   | { kind: 'mode'; rule: Bend; value: RuleMode }
   | { kind: 'select'; setting: 'approach'; value: string; options: { id: string; name: string }[] }
-  | { kind: 'action'; action: 'clearForms' | 'range' | 'editVoicing'; label: string };
+  | { kind: 'action'; action: 'clearForms' | 'range' | 'span' | 'editVoicing'; label: string };
 
 export interface GradedRule {
   id: string;
@@ -154,7 +154,7 @@ export function gradedRules(i: GradedInput): GradedRule[] {
     controls: [{ kind: 'action', action: 'range', label: 'Change the range' }],
   });
   if (left && r.handSpan !== undefined) {
-    out.push({ id: 'span', icon: 'hand', source: 'yours', tier: 'fixed', label: 'Hand span', text: handSpanName(r.handSpan), short: handSpanName(r.handSpan).replace(/^an? /, ''), detail: 'The widest your hand reaches: nothing wider is suggested or accepted.', controls: [{ kind: 'action', action: 'range', label: 'Change the hand span' }] });
+    out.push({ id: 'span', icon: 'hand', source: 'yours', tier: 'fixed', label: 'Hand span', text: handSpanName(r.handSpan), short: handSpanName(r.handSpan).replace(/^an? /, ''), detail: 'The widest your hand reaches: nothing wider is suggested or accepted.', controls: [{ kind: 'action', action: 'span', label: 'Change the hand span' }] });
   }
 
   // ---- this chart

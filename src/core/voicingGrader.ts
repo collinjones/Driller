@@ -8,7 +8,7 @@ import type { Chord } from './chords';
 import { mod } from './notes';
 import type { TempoMap } from './tempoMap';
 import {
-  checkVoicing, getVoicingDrill, lookahead, LOOKAHEAD, movement, plannedVoicing, smoothest, startingVoicing,
+  checkVoicing, getVoicingDrill, holdsOver, lookahead, LOOKAHEAD, movement, plannedVoicing, smoothest, startingVoicing,
   type Bend, type Range, type VoicingCheck, type VoicingDrill,
 } from './voicings';
 
@@ -382,7 +382,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
       if (!played.has(c)) {
         const ch = change(c);
         const heldNotes = ch.repeat ? heldFrom(c) : null;
-        if (heldNotes) {
+        if (heldNotes && holdsOver(heldNotes, ch.chord, drill)) { // a bar picked in the other form must be re-voiced
           stats.held++;
           const ev: VoicingEvent = { kind: 'voicingHeld', change: ch, notes: heldNotes };
           record(ev);
