@@ -1878,7 +1878,9 @@ try {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), app = window.__toolshed.app;
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-      const strip = () => [...$('gradedStrip').querySelectorAll('.gs-item:not(.gs-extra)')].map((s) => (s.dataset.rule ?? 'drill') + '=' + s.textContent + (s.querySelector('svg') ? '' : '(no icon)')).join(' | ');
+      // each item: its rule and its words (an icon's own text, as A/B's, isn't part of them)
+      const strip = () => [...$('gradedStrip').querySelectorAll('.gs-item:not(.gs-extra)')].map((s) => (s.dataset.rule ?? 'drill') + '='
+        + [...s.childNodes].filter((n) => !n.classList?.contains('ico')).map((n) => n.textContent).join('') + (s.querySelector('.ico') ? '' : '(no icon)')).join(' | ');
       const rows = () => [...document.querySelectorAll('#gradedBody .gr-row')].map((x) => x.dataset.rule);
       const out = { lines: $('gradedStrip').hidden };
       $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('handSpan', '14');

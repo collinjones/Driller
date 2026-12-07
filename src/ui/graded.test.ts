@@ -48,7 +48,7 @@ suite('what\'s graded', () => {
   it('the strip: each rule an icon in its tier\'s colour, a word or two, its words in the hover', () => {
     const html = gradedStripHtml('Rootless A/B', gradedRules(input('lh-rootless-4', { forms: 2 })));
     expect([...html.matchAll(/class="gs-item t-(\w+)" data-rule="(\w+)"/g)].map((m) => `${m[2]}:${m[1]}`)).toEqual(['notes:style', 'root:pref', 'moves:pref', 'range:fixed', 'span:fixed', 'forms:pref']);
-    expect(html.match(/<svg/g)!.length).toBe(11); // the drill, six rules, the strictness switch's three, the "more" mark
+    expect(html.match(/class="ico[ "]/g)!.length).toBe(11); // the drill, six rules, the strictness switch's three, the "more" mark (A/B is a text icon, not an svg)
     expect(html).toMatch(/data-strict="strict" aria-pressed="true"/);
     expect(html).toContain('data-tip="Root: left out. The bass has the root');
   });
