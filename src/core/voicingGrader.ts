@@ -165,7 +165,7 @@ export interface VoicingGrader {
   readonly endBeat: number;
 }
 
-interface LocalChange { start: number; end: number; seg: Segment; repeat: boolean }
+export interface LocalChange { start: number; end: number; seg: Segment; repeat: boolean }
 
 /**
  * The chart's changes: a new one wherever the chord symbol changes, and at every bar line (so a chord held for

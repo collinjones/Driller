@@ -1016,11 +1016,23 @@ export function roughness(v: number[]): number {
  * choice, and how it suits `next`, the chord it's heading to). In semitone-equivalents.
  */
 export function soundCost(v: number[], chord: Chord, drill: VoicingDrill, range: Range, next?: Chord, shape?: Shape | null): number {
+  const p = soundParts(v, chord, drill, range, next, shape);
+  return p.register + p.rough + p.colour + p.bend;
+}
+
+/** `soundCost` part by part (they add up to it): register, roughness, colour, bends. */
+export interface SoundParts { register: number; rough: number; colour: number; bend: number }
+
+export function soundParts(v: number[], chord: Chord, drill: VoicingDrill, range: Range, next?: Chord, shape?: Shape | null): SoundParts {
   const t = drill.taste;
   const sh = shape === undefined ? matchShape(v, chord, drill, next) : shape;
   const colour = sh ? (sh.odd ?? (sh.primary ? 0 : 1)) + colourFit(sh.rels, chord, next) : 0;
-  return t.register * Math.max(0, Math.abs(meanOf(v) - centreIn(drill, range)) - 3) + t.rough * roughness(v) + t.colour * colour
-    + bendPenalty(v, chord, drill, range, next, sh);
+  return {
+    register: t.register * Math.max(0, Math.abs(meanOf(v) - centreIn(drill, range)) - 3),
+    rough: t.rough * roughness(v),
+    colour: t.colour * colour,
+    bend: bendPenalty(v, chord, drill, range, next, sh),
+  };
 }
 
 /** What bending rules costs a voicing (0 at Strict, or keeping every rule): each bend, at the drill's `bendAt`. */
@@ -1238,4 +1250,93 @@ export function plannedVoicing(prev: number[] | null, chords: Chord[], drill: Vo
   if (!chords.length) return null;
   if (!prev) return startingVoicing(chords[0], drill, range, nextDifferent(chords[0], chords.slice(1)));
   return lookahead(prev, chords[0], chords.slice(1), drill, range).suggestion;
+}
+
+// ---------------------------------------------------------------- why this voicing
+
+/** How a suggestion was chosen: a fresh start, the smoothest move, or the best plan a few changes ahead. */
+export type WhyMode = 'start' | 'smoothest' | 'plan';
+
+/**
+ * What a voicing costs, part by part, in semitone-equivalents (the same numbers the suggestion is chosen by).
+ * `move`: semitones the hand moves from the voicing before; `top`: a top-note leap past a whole step;
+ * `register`, `rough`, `colour`, `bend`: `soundParts`; `ahead`: the least cost of the changes after it (plan only);
+ * `centre`: at a start, how far it sits from where the style lives, and how spread out it is.
+ */
+export interface WhyParts { move: number; top: number; register: number; rough: number; colour: number; bend: number; ahead: number; centre: number }
+
+export interface WhyOption {
+  v: number[];
+  parts: WhyParts;
+  /** What the mode ranks by (smoothest: movement plus bends first, then the rest). */
+  score: number;
+  /** Semitones moved from the voicing before (0 at a start). */
+  moved: number;
+  /** The drill's shape it's in, by name, if it has one. */
+  shape: string | null;
+  /** It bends a preference rule (a looser strictness). */
+  bent: boolean;
+}
+
+export interface VoicingWhy {
+  mode: WhyMode;
+  /** How many voicings keep the drill's rules here (by the exception, if one was needed). */
+  count: number;
+  exception: RuleException | null;
+  /** Every voicing that keeps the rules, ranked as the mode ranks them: `options[0]` is the suggestion. */
+  options: WhyOption[];
+  /** Index into `options` of the smoothest move (least movement, bends counted as movement); -1 at a start. */
+  smoothest: number;
+}
+
+const sumParts = (p: WhyParts): number => p.move + p.top + p.register + p.rough + p.colour + p.bend + p.ahead + p.centre;
+
+/**
+ * Why `chords[0]` gets the voicing it's suggested: every voicing that keeps the drill's rules, costed part by part
+ * and ranked exactly as `startingVoicing` (no `prev`), `smoothest` or `lookahead` (`chords[1..]` ahead) rank them.
+ * `next`: the chord it's heading to, as the suggestion was given it.
+ */
+export function explainVoicing(prev: number[] | null, chords: Chord[], next: Chord | undefined, drill: VoicingDrill, range: Range, suggest: 'smoothest' | 'plan'): VoicingWhy {
+  const chord = chords[0];
+  const mode: WhyMode = !prev?.length ? 'start' : suggest;
+  const ahead = chords.slice(1);
+  // the plan reads the next chord off the chords ahead, as `lookahead` does
+  const nx = mode === 'plan' ? nextDifferent(chord, ahead) : next;
+  const set = candidateSet(chord, drill, range, nx);
+  const togo = mode === 'plan' ? costToGo(ahead, drill, range) : () => 0;
+  const centre = centreIn(drill, range);
+  let list = set.list;
+  if (mode === 'start') { const kept = list.filter((c) => !c.pen); if (kept.length) list = kept; }
+  const seen = new Set<string>();
+  const options: (WhyOption & { tie: number })[] = [];
+  for (const c of list) {
+    const key = c.v.join();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const sp = soundParts(c.v, chord, drill, range, nx);
+    const moved = mode === 'start' ? 0 : movement(prev!, c.v)?.moved ?? Infinity;
+    if (!Number.isFinite(moved)) continue;
+    const parts: WhyParts = {
+      move: moved,
+      top: mode === 'start' ? 0 : drill.taste.top * Math.max(0, Math.abs(topOf(prev!) - topOf(c.v)) - 2),
+      ...sp,
+      ahead: togo(c.v),
+      centre: mode === 'start' ? Math.abs(meanOf(c.v) - centre) + 0.1 * (c.v[c.v.length - 1] - c.v[0]) : 0,
+    };
+    const sh = matchShape(c.v, chord, drill, nx);
+    // smoothest: movement and bends first; how it sounds (and the top note) only breaks ties
+    const score = mode === 'smoothest' ? moved + sp.bend : sumParts(parts);
+    const tie = mode === 'smoothest' ? sumParts(parts) - moved - sp.bend : mode === 'plan' ? moved : 0;
+    options.push({ v: c.v, parts, score, moved, shape: sh?.name ?? null, bent: c.pen > 0, tie });
+  }
+  options.sort((a, b) => (Math.abs(a.score - b.score) > 1e-9 ? a.score - b.score : a.tie - b.tie));
+  // the suggestion itself first, whatever ties the sort left
+  const chosen = mode === 'start' ? startingVoicing(chord, drill, range, next)
+    : mode === 'plan' ? lookahead(prev!, chord, ahead, drill, range).suggestion
+    : smoothest(prev!, chord, drill, range, next)?.voicings[0] ?? null;
+  const at = chosen ? options.findIndex((o) => o.v.join() === chosen.join()) : -1;
+  if (at > 0) options.unshift(...options.splice(at, 1));
+  const sm = mode === 'start' ? null : mode === 'smoothest' ? chosen : smoothest(prev!, chord, drill, range, next)?.voicings[0] ?? null;
+  const smooth = sm ? options.findIndex((o) => o.v.join() === sm.join()) : -1;
+  return { mode, count: options.length, exception: set.ex, options: options.map(({ tie: _t, ...o }) => o), smoothest: smooth };
 }

@@ -70,7 +70,14 @@ export class ChordMonitor {
     const key = $<HTMLSelectElement>('monKey');
     this.fillKeys();
     key.value = String(s.monKey);
-    key.addEventListener('change', () => { s.monKey = +key.value; this.changed(); });
+    key.addEventListener('change', () => { s.monKey = +key.value; this.renderKeys(); this.changed(); });
+    $('monKeys').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pc]');
+      if (!b) return;
+      const pc = +b.dataset.pc!;
+      key.value = String(pc === s.monKey ? -1 : pc); // the lit key again: no key
+      key.dispatchEvent(new Event('change'));
+    });
     this.fam = familyOf(s.monMode).id;
     $('monScale').addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
@@ -154,6 +161,19 @@ export class ChordMonitor {
     sel.innerHTML = '<option value="-1">None</option>'
       + Array.from({ length: 12 }, (_, pc) => `<option value="${pc}">${noteLbl(tonicName({ tonic: pc, mode: this.s.monMode }))}</option>`).join('');
     sel.value = v;
+    this.renderKeys();
+  }
+
+  /** The key picker: one octave of keys, each named as the key's tonic is spelled in the current scale; the key lit. */
+  private renderKeys(): void {
+    const name = (pc: number) => noteLbl(tonicName({ tonic: pc, mode: this.s.monMode }));
+    const btn = (pc: number, cls: string, style = '') =>
+      `<button type="button" class="mk ${cls}${pc === this.s.monKey ? ' on' : ''}" data-pc="${pc}" role="radio" aria-checked="${pc === this.s.monKey}"${style}><span>${esc(name(pc))}</span></button>`;
+    const whites = [0, 2, 4, 5, 7, 9, 11].map((pc) => btn(pc, 'w')).join('');
+    // a black key sits on the line between two whites: after white 1, 2, 4, 5, 6 (of 7)
+    const blacks = ([[1, 1], [3, 2], [6, 4], [8, 5], [10, 6]] as const).map(([pc, at]) => btn(pc, 'b', ` style="left:calc(${at} * 100% / 7)"`)).join('');
+    $('monKeys').innerHTML = whites + blacks;
+    $('monKeyName').textContent = this.s.monKey < 0 ? 'none' : name(this.s.monKey);
   }
 
   /** The key's scale, picked from the list (and a smoke-test hook). */

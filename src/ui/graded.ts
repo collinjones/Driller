@@ -252,11 +252,15 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const tile = (r: GradedRule) =>
   `<span class="gr-ico t-${r.tier}">${icon(r.icon)}<span class="gr-mark">${icon(TIERS[r.tier].icon)}</span></span>`;
 
-/** The strip's markup: each rule as its icon (in its tier's colour) and a word or two; the words are in the hover. */
+/**
+ * The strip's markup: each rule as its icon (in its tier's colour) and a word or two; the words are in the hover.
+ * One line: the rules that don't fit fold into the `gs-extra` chip ("+2"), set by the app once it's laid out.
+ */
 export function gradedStripHtml(name: string, rules: GradedRule[], level: Strictness = 'strict', locked = false): string {
-  return `<span class="gs-item gs-name">${icon('target')}<span>${esc(pretty(name))}</span></span>`
+  return `<span class="gs-item gs-name">${icon('target')}<span>${esc(pretty(name))}</span></span><span class="gs-rules">`
     + rules.filter((r) => r.short).map((r) =>
-      `<span class="gs-item t-${r.tier}${r.bends ? ' bends' : ''}${r.mode === 'free' ? ' free' : ''}" data-rule="${r.id}" data-tip="${esc(`${r.label}: ${pretty(r.text)}. ${r.detail}`)}">${icon(r.icon)}<span>${esc(pretty(r.short!))}</span></span>`).join('')
+      `<span class="gs-item t-${r.tier}${r.bends ? ' bends' : ''}${r.mode === 'free' ? ' free' : ''}" data-rule="${r.id}" data-tip="${esc(`${r.label}: ${pretty(r.text)}. ${r.detail}`)}" data-said="${esc(`${r.label}: ${pretty(r.text)}`)}">${icon(r.icon)}<span>${esc(pretty(r.short!))}</span></span>`).join('')
+    + `<span class="gs-item gs-extra" hidden></span></span>`
     + strictnessSwitch(level, locked) + `<span class="gs-more">${icon('info')}</span>`;
 }
 

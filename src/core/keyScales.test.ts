@@ -31,7 +31,7 @@ describe('keyScales', () => {
     expect(keyScale('blues').semis).toEqual([0, 3, 5, 6, 7, 10]);
     expect(keyScale('blues-3').semis).toEqual([0, 3, 4, 5, 6, 7, 10]);
     expect(keyScale('blues-3-6').semis).toEqual([0, 3, 4, 5, 6, 7, 9, 10]);
-    expect(keyScale('gospel').semis).toEqual([0, 2, 3, 4, 7, 9]);
+    expect(keyScale('gospel').semis).toEqual([0, 2, 4, 5, 7, 9]);
     expect(keyScale('half-whole').semis).toEqual([0, 1, 3, 4, 6, 7, 9, 10]);
     expect(keyScale('whole-half').semis).toEqual([0, 2, 3, 5, 6, 8, 9, 11]);
     for (const s of KEY_SCALES) expect(s.semis.every((x, i) => i === 0 ? x === 0 : x > s.semis[i - 1])).toBe(true);
@@ -53,7 +53,7 @@ describe('keyScales', () => {
 describe('keys in any scale', () => {
   it('spells 5-, 6-, 8- and 9-note scales on their own degrees', () => {
     expect(keySpellings({ tonic: 0, mode: 'blues' })).toEqual(['C', 'Eb', 'F', 'Gb', 'G', 'Bb']);
-    expect(keySpellings({ tonic: 0, mode: 'gospel' })).toEqual(['C', 'D', 'Eb', 'E', 'G', 'A']);
+    expect(keySpellings({ tonic: 0, mode: 'gospel' })).toEqual(['C', 'D', 'E', 'F', 'G', 'A']);
     expect(keySpellings({ tonic: 0, mode: 'half-whole' })).toEqual(['C', 'Db', 'D#', 'E', 'F#', 'G', 'A', 'Bb']);
     expect(keySpellings({ tonic: 0, mode: 'whole-half' })).toEqual(['C', 'D', 'Eb', 'F', 'Gb', 'Ab', 'A', 'B']);
     expect(keySpellings({ tonic: 2, mode: 'altered' })).toEqual(['D', 'Eb', 'F', 'Gb', 'Ab', 'Bb', 'C']);

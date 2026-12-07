@@ -2,19 +2,29 @@
 // Elements carrying data-icon="name" are filled with fillIcons().
 
 const P = (d: string) => `<path d="${d}"/>`;
-const dot = (cx: number, cy: number, r = 1.25) => `<circle class="fill" cx="${cx}" cy="${cy}" r="${r}"/>`;
 /** A filled notehead, tilted as engraved. */
 const head = (cx: number, cy: number, ry: number) =>
   `<ellipse class="fill" cx="${cx}" cy="${cy}" rx="${+(Math.max(ry * 1.45, 1.7)).toFixed(2)}" ry="${ry}" transform="rotate(-20 ${cx} ${cy})"/>`;
-/** n notes stacked as one chord: wide noteheads with clear gaps, so the count reads at a glance. */
-function noteStack(n: number): string {
-  const bot = 13.4, top = 2.6, gap = (bot - top) / (n - 1), ry = +Math.min(1.7, gap * 0.4).toFixed(2), rx = n > 4 ? 3.4 : 3;
+/**
+ * n notes as a chord on a staff: five light lines, heads stacked in thirds in its spaces (one below, four inside,
+ * one above: room for six), touching as engraved, the chord centred. `x0`–`x1`: where the staff runs.
+ */
+const STAFF = 2.5, LINE0 = 3;                                      // line spacing, top line
+function chord(n: number, cx = 8, x0 = 2.2, x1 = 13.8): string {
+  const f = (v: number) => +v.toFixed(2);
   let out = '';
+  for (let l = 0; l < 5; l++) out += `<path d="M${x0} ${LINE0 + l * STAFF}H${x1}" stroke-width=".55" stroke-opacity=".45"/>`;
+  const ry = 1.2, rx = 2.15, first = Math.floor((6 - n) / 2);       // spaces counted from the bottom
   for (let i = 0; i < n; i++) {
-    const cy = +(bot - i * gap).toFixed(2);
-    out += `<ellipse class="fill" cx="8" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(-14 8 ${cy})"/>`;
+    const cy = f(LINE0 + 4 * STAFF + STAFF / 2 - (first + i) * STAFF);
+    out += `<ellipse class="fill" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(-16 ${cx} ${cy})"/>`;
   }
   return out;
+}
+/** A flat sign: its stem's foot on (x, cy), the bowl's centre on cy. */
+function flat(x: number, cy: number): string {
+  const f = (v: number) => +v.toFixed(2);
+  return `<path d="M${x} ${f(cy - 4)}V${f(cy + 1.3)}C${f(x + 2.9)} ${f(cy + 0.1)} ${f(x + 2.5)} ${f(cy - 2)} ${x} ${f(cy - 0.5)}" stroke-width="1.1"/>`;
 }
 /** A Roman V, on the left. */
 const V = P('M1.6 3.4 4.4 12.6 7.2 3.4');
@@ -32,6 +42,9 @@ const ICONS = {
   /** Playing: piano keys. */
   keys: '<rect x="1.5" y="2.5" width="13" height="11" rx="1"/>' + P('M5.8 8.5v5M10.2 8.5v5')
     + '<rect class="fill" x="4.5" y="2.5" width="2.6" height="6"/><rect class="fill" x="8.9" y="2.5" width="2.6" height="6"/>',
+  /** Monitor's Key: a key signature, three flats on a staff (B♭ E♭ A♭, as in treble clef). */
+  keysig: [4, 6.5, 9, 11.5, 14].map((y) => `<path d="M1.2 ${y}H14.8" stroke-width=".55" stroke-opacity=".45"/>`).join('')
+    + flat(3.6, 9) + flat(7.4, 5.25) + flat(11.2, 10.25),
   /** Auto-play: play. */
   play: '<circle cx="8" cy="8" r="6.3"/><path class="fill" d="M6.6 5.2v5.6L11 8z"/>',
   /** Mixer: faders. */
@@ -39,8 +52,9 @@ const ICONS = {
   pencil: P('M10.6 2.4l3 3-8.2 8.2H2.4v-3z') + P('M9 4l3 3'),
   /** Save: a bookmark with a plus. */
   save: P('M4 1.8h8v12.4l-4-3-4 3z') + P('M8 4.6v4M6 6.6h4'),
-  /** Rename: a letter and a text cursor. */
-  rename: P('M1.8 13 5.3 3l3.5 10M3 9.6h4.6') + P('M12.2 3v10M10.6 3h3.2M10.6 13h3.2'),
+  /** Rename: a text field, a cursor standing in it. */
+  rename: P('M6.2 4H3.4a1.8 1.8 0 0 0-1.8 1.8v4.4A1.8 1.8 0 0 0 3.4 12h2.8M9.8 4h2.8a1.8 1.8 0 0 1 1.8 1.8v4.4a1.8 1.8 0 0 1-1.8 1.8H9.8')
+    + P('M8 1.6v12.8M6.6 1.6h2.8M6.6 14.4h2.8'),
   copy: '<rect x="5.2" y="5.2" width="8.8" height="8.8" rx="1.4"/>' + P('M10.8 5.2V3.4A1.4 1.4 0 0 0 9.4 2H3.4A1.4 1.4 0 0 0 2 3.4v6a1.4 1.4 0 0 0 1.4 1.4h1.8'),
   trash: P('M2.5 4.2h11M6 4.2V2.4h4v1.8M3.9 4.2l.8 9.8h6.6l.8-9.8M6.7 6.6v5M9.3 6.6v5'),
   fold: P('M4.5 2.2 8 5.7l3.5-3.5M4.5 13.8 8 10.3l3.5 3.5M2.5 8h11'),
@@ -82,54 +96,60 @@ const ICONS = {
   gem: P('M4.6 2.4h6.8l3.1 4.2L8 14 1.5 6.6zM1.5 6.6h13M6.1 2.4 5.2 6.6 8 14l2.8-7.4-.9-4.2'),
   /** Preference: a dial, turned to taste. */
   dial: '<circle cx="8" cy="9" r="5.2"/>' + P('M8 9l2.6-2.8M8 1.6v1.4M2.4 4.4l1 .9M13.6 4.4l-1 .9'),
-  /** Notes in a voicing: a chord of noteheads stacked on one stem (notes2 … notes6). */
-  notes2: noteStack(2), notes3: noteStack(3), notes4: noteStack(4), notes5: noteStack(5), notes6: noteStack(6),
-  /** Tones it must hold: two noteheads, ticked. */
-  mustHold: head(4.6, 11.6, 1.55) + head(4.6, 6.2, 1.55) + P('M6.6 11.2V3.4') + P('M9.4 8.6l1.9 1.9 3.4-4.2'),
-  /** Its own shapes: a circle, a triangle and a square, overlapping. */
-  shape: '<circle cx="5.2" cy="10.4" r="3.6"/>' + P('M8 1.8 11.9 8.4H4.1z') + '<rect x="8.2" y="7.6" width="6" height="6" rx=".6"/>',
+  /** Notes in a voicing: a chord stacked in thirds on a staff (notes2 … notes6). */
+  notes2: chord(2), notes3: chord(3), notes4: chord(4), notes5: chord(5), notes6: chord(6),
+  /** Tones it must hold: two notes on a staff, ticked. */
+  mustHold: chord(2, 4.8, 1, 8.6) + P('M10 8.6l1.8 2 3.4-4.6'),
+  /** Its own shapes: a triangle over a circle and a square. */
+  shape: P('M8 1.6 11.3 7.2H4.7z') + '<circle cx="4.4" cy="11.4" r="2.9"/><rect x="8.9" y="8.5" width="5.8" height="5.8" rx=".6"/>',
   /** The root: an R. */
   root: P('M4.6 13.6V2.6h3.8a3 3 0 0 1 0 6H4.6M8 8.6l3.6 5'),
-  /** No root: the R, struck out. */
-  noRoot: P('M4.6 13.6V2.6h3.8a3 3 0 0 1 0 6H4.6M8 8.6l3.6 5') + P('M2 3.2 14 12.8'),
+  /** No root: the R, struck out across its leg. */
+  noRoot: P('M4.6 13.6V2.6h3.8a3 3 0 0 1 0 6H4.6M8 8.6l3.6 5') + P('M2 14.2 14 1.8'),
   /** Colours: a palette. */
   palette: P('M8 1.8a6.2 6.2 0 1 0 0 12.4c1.1 0 1.5-.9 1-1.7-.6-.9 0-2 1.1-2h1.7a2.4 2.4 0 0 0 2.4-2.4C14.2 4.6 11.4 1.8 8 1.8z') + '<circle class="fill" cx="5" cy="6.4" r=".95"/><circle class="fill" cx="8" cy="4.6" r=".95"/><circle class="fill" cx="11" cy="6.2" r=".95"/><circle class="fill" cx="4.8" cy="9.8" r=".95"/>',
   /** Dominants: a V and the colour it takes: altered (a sharp), natural, or either. */
   domAlter: V + P('M10.9 3.4v10M13.3 2.6v10M9.5 7.1l5.2-1.3M9.5 10.4l5.2-1.3'),
-  domNatural: V + P('M10.6 2.6v8.4M13.4 5v8.4M10.6 7l2.8-.9M10.6 11l2.8-.9'),
+  domNatural: V + '<path class="thin" d="M10.4 1.8v9.4M13.8 5v9.4"/><path class="fill" d="M10.4 5.9 13.8 4.8v2L10.4 7.9zM10.4 9.9l3.4-1.1v2l-3.4 1.1z"/>',
   domFree: V + P('M12.1 3.6v8.8M8.8 5.8l6.6 4.4M8.8 10.2l6.6-4.4'),
   /** Width: bottom to top. */
   width: P('M1.8 3v10M14.2 3v10M4.2 8h7.6M6 6.2 4.2 8 6 9.8M10 6.2 11.8 8 10 9.8'),
   /** Moves: one chord's notes stepping to the next's, each voice a short way. */
-  moves: P('M3.4 4 12.6 2.6M3.4 8.4 12.6 7.4M3.4 12.8 12.6 13.4') + dot(3, 4) + dot(3, 8.4) + dot(3, 12.8) + dot(13, 2.6) + dot(13, 7.4) + dot(13, 13.4),
+  moves: head(3.2, 4, 1.3) + head(3.2, 8.4, 1.3) + head(3.2, 12.8, 1.3) + head(12.8, 2.6, 1.3) + head(12.8, 7.2, 1.3) + head(12.8, 13.6, 1.3)
+    + '<path class="thin" d="M6 3.8 10 2.9M6 8.2 10 7.4M6 12.9 10 13.4"/>',
   /** Range: a stretch of keys between two ends. */
   range: P('M2 2.4h12M2 2.4v2.2M14 2.4v2.2') + '<rect x="2" y="7" width="12" height="7" rx=".8"/>' + P('M6 7v7M10 7v7'),
   /** Hand span: an open hand. */
   hand: P('M5.2 14.2C3.6 12.8 2.6 11 2.6 9V7.6a1 1 0 0 1 2 0V9M4.6 9V3.8a1 1 0 0 1 2 0V8M6.6 8V2.8a1 1 0 0 1 2 0V8M8.6 8V3.4a1 1 0 0 1 2 0V9M10.6 9V5.6a1 1 0 0 1 2 0V10c0 2-.8 3.2-1.8 4.2'),
-  /** A/B forms. */
-  ab: P('M1.4 13 4.2 3 7 13M2.3 9.6h3.8') + P('M9.4 3v10h2.6a2.5 2.5 0 0 0 0-5H9.4h2.2a2.25 2.25 0 0 0 0-4.5H9.4'),
-  /** No mud: low notes spread wide, close ones only higher up. */
-  mud: dot(8, 2.4, 1.1) + dot(8, 4.8, 1.1) + dot(8, 8.4, 1.1) + dot(8, 13.4, 1.1) + P('M3.6 10.8v2.6h8.8v-2.6'),
+  /** No mud: a mud splat, drops flying off (low notes spread wide, close ones only higher up). */
+  mud: '<path d="M10.32 6.94C10.54 7.15 11.31 6.95 11.74 7.09C12.18 7.24 12.7 7.51 12.94 7.82C13.19 8.13 13.23 8.59 13.2 8.96C13.17 9.33 13.03 9.76 12.77 10.05C12.51 10.35 12.04 10.59 11.64 10.74C11.24 10.89 10.65 10.79 10.39 10.95C10.12 11.1 10.14 11.36 10.04 11.67C9.93 11.98 9.95 12.54 9.77 12.81C9.58 13.09 9.23 13.24 8.93 13.31C8.62 13.39 8.25 13.39 7.94 13.26C7.64 13.13 7.34 12.77 7.1 12.53C6.87 12.29 6.86 11.75 6.53 11.8C6.2 11.86 5.59 12.65 5.11 12.84C4.63 13.04 4.03 13.08 3.63 12.97C3.23 12.85 2.91 12.49 2.7 12.15C2.49 11.81 2.35 11.36 2.39 10.95C2.42 10.53 2.63 10.03 2.93 9.66C3.23 9.28 3.99 8.99 4.19 8.7C4.39 8.42 4.2 8.25 4.12 7.96C4.03 7.66 3.69 7.24 3.68 6.92C3.67 6.61 3.86 6.29 4.05 6.07C4.25 5.84 4.54 5.63 4.84 5.56C5.15 5.49 5.59 5.63 5.9 5.65C6.2 5.66 6.44 5.79 6.67 5.63C6.9 5.47 7.02 4.99 7.29 4.69C7.55 4.39 7.92 3.97 8.26 3.85C8.6 3.72 9.01 3.82 9.33 3.95C9.65 4.08 9.98 4.32 10.17 4.63C10.35 4.94 10.42 5.43 10.44 5.82C10.47 6.2 10.11 6.72 10.32 6.94z"/><path class="thin" d="M4.41 3.48L2.93 2.51A0.85 0.85 0 1 1 4.25 1.72z"/><path class="thin" d="M11.98 4.42L12.49 2.95A0.75 0.75 0 1 1 13.45 3.91z"/><circle class="thin" cx="14" cy="13.8" r="0.7"/>',
   /** Warning: an exception. */
   warn: P('M8 2 14.6 13.6H1.4z') + P('M8 6.4v3.6') + '<circle class="fill" cx="8" cy="11.8" r=".85"/>',
   /** You: your own settings. */
   user: '<circle cx="8" cy="5.2" r="2.8"/>' + P('M2.6 14.2c.6-3 2.8-4.6 5.4-4.6s4.8 1.6 5.4 4.6'),
 } as const;
 
-export type IconName = keyof typeof ICONS;
+/** Icons that are words, set in the page's own font: a drawing of the letters would only be worse. */
+const TEXT_ICONS = {
+  /** A/B forms. */
+  ab: 'A/B',
+} as const;
 
-export const iconNames = Object.keys(ICONS) as IconName[];
+export type IconName = keyof typeof ICONS | keyof typeof TEXT_ICONS;
+
+export const iconNames = [...Object.keys(ICONS), ...Object.keys(TEXT_ICONS)] as IconName[];
 
 export function icon(name: IconName): string {
-  return `<svg class="ico" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
+  if (name in TEXT_ICONS) return `<span class="ico ico-text" aria-hidden="true">${TEXT_ICONS[name as keyof typeof TEXT_ICONS]}</span>`;
+  return `<svg class="ico" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name as keyof typeof ICONS]}</svg>`;
 }
 
 /** Fill every element under `root` that names an icon in data-icon (its text, if any, stays after the icon). */
 export function fillIcons(root: ParentNode): void {
   for (const el of root.querySelectorAll<HTMLElement>('[data-icon]')) {
     const name = el.dataset.icon as IconName;
-    if (!(name in ICONS)) continue;
-    el.querySelector(':scope > svg.ico')?.remove();
+    if (!iconNames.includes(name)) continue;
+    el.querySelector(':scope > .ico')?.remove();
     el.insertAdjacentHTML('afterbegin', icon(name));
   }
 }

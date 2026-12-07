@@ -108,7 +108,7 @@ export const SCALE_FAMILIES: ScaleFamily[] = [
     ['blues', 'Blues', '1 b3 4 b5 5 b7', 'Minor blues'],
     ['blues-3', 'Blues + ♮3', '1 b3 3 4 b5 5 b7'],
     ['blues-3-6', 'Blues + ♮3 ♮6', '1 b3 3 4 b5 5 6 b7'],
-    ['gospel', 'Gospel · Sunday', '1 2 b3 3 5 6', 'Major blues'],
+    ['gospel', 'Gospel · Sunday', '1 2 3 4 5 6', 'Major scale without the 7th'],
     ['blues-composite', 'Composite blues', '1 2 b3 3 4 b5 5 6 b7', 'Nine-note blues: major and minor blues together'],
   ]),
   set('bebop', 'Bebop', 'Bebop', [

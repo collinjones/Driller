@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createAutoComper, suggestedVoicings, type AutoVoicing } from './autoComp';
+import { createAutoComper, explainSuggestion, suggestedVoicings, type AutoVoicing } from './autoComp';
 import { barHits, COMP_RHYTHMS, type Rhythm } from './compRhythms';
 import type { CustomRhythm } from './customRhythms';
 import { parseChartText } from './chart';
 import { ConstantTempoMap } from './tempoMap';
 import { chartChanges, createVoicingGrader, type Suggest, type VoicingEvent } from './voicingGrader';
-import { getVoicingDrill, LH_RANGE, plannedVoicing, voicingForm } from './voicings';
+import { getVoicingDrill, LH_RANGE, plannedVoicing, soundCost, voicingForm, WIDE_RANGE } from './voicings';
 
 const AUTUMN = '| Am7b5 | D7 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 G7 |';
 
@@ -178,5 +178,43 @@ describe('A/B picks on a repeated chord', () => {
     events.push(...g.tick(8.5));
     expect(events.some((e) => e.kind === 'voicingMissed' && e.change.c === 1)).toBe(true);
     expect(events.some((e) => e.kind === 'voicingHeld')).toBe(false);
+  });
+});
+
+describe('why this voicing', () => {
+  const chart = parseChartText(AUTUMN);
+  const cases: [string, typeof LH_RANGE][] = [['lh-rootless-4', LH_RANGE], ['lh-shells-3', LH_RANGE], ['lh-rootless-4@loose', LH_RANGE], ['wide-spread', WIDE_RANGE], ['wide-drop2@flexible', WIDE_RANGE]];
+  for (const [id, range] of cases) {
+    for (const suggest of ['plan', 'smoothest'] as Suggest[]) {
+      it(`ranks the suggestion first on every change (${id}, ${suggest})`, () => {
+        const drill = getVoicingDrill(id);
+        const all = suggestedVoicings(chart, drill, range, suggest);
+        all.forEach((v, k) => {
+          const { why, held, from } = explainSuggestion(chart, drill, range, suggest, k, all);
+          if (held) { expect(v).toEqual(from); return; }
+          expect(why.mode).toBe(k === 0 ? 'start' : suggest);
+          expect(why.options[0].v).toEqual(v);
+          expect(why.count).toBe(why.options.length);
+          if (k > 0) {
+            const s = why.options[why.smoothest];
+            // nothing moves less (bends counted as the movement they must save)
+            expect(Math.min(...why.options.map((o) => o.moved + o.parts.bend))).toBeCloseTo(s.moved + s.parts.bend);
+            if (suggest === 'smoothest') expect(why.smoothest).toBe(0);
+          }
+          // the parts add up to what the plan scores (ignoring ties, the suggestion scores least)
+          if (why.mode === 'plan') for (const o of why.options) expect(o.score).toBeGreaterThanOrEqual(why.options[0].score - 1e-9);
+        });
+      });
+    }
+  }
+  it('breaks the sound cost into parts that add up to it', () => {
+    const drill = getVoicingDrill('lh-rootless-4');
+    const all = suggestedVoicings(chart, drill, LH_RANGE, 'plan');
+    const { why } = explainSuggestion(chart, drill, LH_RANGE, 'plan', 1, all);
+    const ch = chartChanges(chart)[1].seg.chord, next = chartChanges(chart)[2].seg.chord;
+    for (const o of why.options.slice(0, 5)) {
+      const p = o.parts;
+      expect(p.register + p.rough + p.colour + p.bend).toBeCloseTo(soundCost(o.v, ch, drill, LH_RANGE, next));
+    }
   });
 });

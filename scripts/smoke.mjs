@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'monscale', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'header', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -946,7 +946,7 @@ try {
       out.preview = $('bldText').textContent;
       $('bldOk').click();
       out.closed = !$('builder').open; out.text = $('chartText').value; out.preset = $('preset').value;
-      out.dense = !!document.querySelector('#chart .bar.dense'); out.ts = [...document.querySelectorAll('#chart em.ts')].map((e) => e.textContent);
+      out.dense = !!document.querySelector('#chart .bar.dense'); out.ts = [...document.querySelectorAll('#chart em.ts')].map((e) => e.dataset.ts);
       // the session plays it as built: four one-beat chords, then a bar of 3
       $('startBtn').click(); await sleep(30);
       const ch = T.session.cfg.chart;
@@ -1100,6 +1100,44 @@ try {
       await shot('form-builder');
       await evaluate(`document.getElementById('builder').close()`);
     }
+  });
+
+  // A finger on the chart: a quick tap starts there; a long press shows the card (a wobble keeps it), and it stays up
+  // after lifting, starting nothing, through a scroll, till a tap outside it (which starts nothing either); moving off before it's long
+  // (a scroll) shows nothing
+  await section('touch', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      $('tabComping').click();
+      set('exercise', 'lh-rootless-4'); set('compRange', 'full');
+      const T = window.__toolshed, tip = $('chartTip');
+      const sp = [...document.querySelectorAll('#chart .chords span')].filter((s) => Number(s.dataset.beat) > 0)[0];
+      const beat = Number(sp.dataset.beat), b = sp.getBoundingClientRect();
+      const x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const ev = (type, dx = 0, dy = 0) => sp.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x + dx, clientY: y + dy }));
+      const click = () => sp.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+      const stop = () => { if (T.session) $('startBtn').click(); if ($('summary').open) $('summary').close(); };
+      const out = {};
+      ev('pointerdown'); await sleep(500); out.longShown = !tip.hidden;
+      ev('pointermove', 5, 3); await sleep(30); out.wobbleKept = !tip.hidden;
+      ev('pointerup', 5, 3); out.liftKept = !tip.hidden; click(); out.longStarted = !!T.session;
+      await sleep(30); out.stillUp = !tip.hidden;
+      // a finger scrolling the page (moves, then the browser takes it) leaves the card up
+      const far = (type, dy) => document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 8, pointerType: 'touch', isPrimary: true, clientX: 5, clientY: 5 + dy }));
+      far('pointerdown', 0); far('pointermove', 40); far('pointercancel', 40); out.scrollKept = !tip.hidden;
+      ev('pointerdown'); out.downKept = !tip.hidden; ev('pointerup'); out.tapOffHidden = tip.hidden; click(); out.tapOffStarted = !!T.session; stop();
+      ev('pointerdown'); ev('pointermove', 0, 30); await sleep(500); out.scrollShown = !tip.hidden;
+      ev('pointerup', 0, 30); click(); out.scrollStarted = !!T.session; stop();
+      ev('pointerdown'); await sleep(60); out.tapShown = !tip.hidden; ev('pointerup'); click();
+      out.tapStart = T.session?.startBeat; out.beat = beat; stop();
+      return out;
+    })()`);
+    check(r.longShown && r.wobbleKept && r.liftKept && r.stillUp && !r.longStarted, `a long press shows the card, keeps it through a wobble and after lifting, starts nothing: ${JSON.stringify(r)}`);
+    check(r.scrollKept, `scrolling the page leaves a pinned card up: ${JSON.stringify(r)}`);
+    check(r.downKept && r.tapOffHidden && !r.tapOffStarted, `a tap off a pinned card (once it lifts) puts it away and starts nothing: ${JSON.stringify(r)}`);
+    check(!r.scrollShown && !r.scrollStarted, `a finger moving off (a scroll) shows nothing, starts nothing: ${JSON.stringify(r)}`);
+    check(!r.tapShown && r.tapStart === r.beat, `a quick tap starts there, no card: ${JSON.stringify(r)}`);
   });
 
   await section('startat', async () => {
@@ -1517,6 +1555,18 @@ try {
       out.repOffered = !rp.querySelector('[data-form="' + other2 + '"]').disabled;
       rp.querySelector('[data-form="' + other2 + '"]').click();
       out.repAfter = bars().join(); out.repWant = was2 + ',' + other2 + '*';
+      // Reset: shown once something is picked, and every pick goes back to Auto
+      const flip = (i) => { badges()[i].click(); const p = $('scalePick'), f = badges()[i].dataset.ab === 'A' ? 'B' : 'A'; const b = p.querySelector('[data-form="' + f + '"]'); if (!b.disabled) b.click(); else p.hidden = true; };
+      flip(2);
+      out.pinnedBefore = bars().filter((x) => x.endsWith('*')).length;
+      badges()[0].click();
+      const rs = $('scalePick').querySelector('[data-reset]');
+      out.resetCount = rs?.querySelector('small')?.textContent;
+      rs?.click();
+      out.resetAfter = bars().filter((x) => x.endsWith('*')).length + ' ' + JSON.stringify(app.settings.formPicks[app.settings.preset] ?? null) + ' ' + $('scalePick').hidden;
+      badges()[0].click();
+      out.resetGone = !$('scalePick').querySelector('[data-reset]');
+      $('scalePick').hidden = true;
       app.playNotes = play;
       out.want = other;
       return out;
@@ -1530,6 +1580,7 @@ try {
     check(r.chordForm.includes(':' + r.want), 'forms: the chart the session plays carries the pick: ' + r.chordForm);
     check(r.auto === 'false null', 'forms: Auto clears it: ' + r.auto);
     check(r.repOffered && r.repAfter.startsWith(r.repWant), `forms: a repeated chord's second bar takes the other form on its own: ${r.repBefore} → ${r.repAfter} (want ${r.repWant}…)`);
+    check(r.pinnedBefore >= 1 && r.resetCount === String(r.pinnedBefore) && r.resetAfter === '0 null true' && r.resetGone, `forms: Reset all A/B picks clears every pick (${r.resetCount} of ${r.pinnedBefore}), and hides once none are left: ${r.resetAfter} ${r.resetGone}`);
     check(!r.playingPick && r.noRestart && r.pickAfterStop, `forms: labels while playing (a click doesn't restart), pickers again after Stop: ${JSON.stringify([r.playingPick, r.noRestart, r.pickAfterStop])}`);
     if (SHOTS) {
       await evaluate(`(() => { const b = document.querySelectorAll('#chart .shape [data-ab]')[1]; b.scrollIntoView({ block: 'center' }); b.click(); })()`);
@@ -1538,8 +1589,192 @@ try {
       // a pick, as the chart shows it: the badge solid with a pin, the keyboard framed
       await evaluate(`(() => { const b = document.querySelectorAll('#chart .shape [data-ab]')[1]; b.click(); const p = document.getElementById('scalePick'); p.querySelector('[data-form="' + (b.dataset.ab === 'A' ? 'B' : 'A') + '"]').click(); })()`);
       await shot('forms-pinned');
+      await evaluate(`document.querySelectorAll('#chart .shape [data-ab]')[0].click()`);
+      await shot('forms-reset');
+      await evaluate(`document.getElementById('scalePick').hidden = true`);
       await evaluate(`(() => { document.querySelectorAll('#chart .shape [data-ab]')[1].click(); document.getElementById('scalePick').querySelector('[data-form="auto"]').click(); })()`);
     }
+    // a narrow chart (an iPad's): the badges, a picked one too, stay inside their chord, which clips what sticks out
+    const narrow = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), chart = $('chart');
+      const b = chart.querySelectorAll('.shape [data-ab]')[1]; b.click();
+      $('scalePick').querySelector('[data-form="' + (b.dataset.ab === 'A' ? 'B' : 'A') + '"]').click();
+      chart.style.width = '600px';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const cut = [...chart.querySelectorAll('.shape [data-ab]')].filter((a) => {
+        const r = a.getBoundingClientRect(), c = a.closest('span.with-shape').getBoundingClientRect();
+        return r.right > c.right + 0.5 || r.top < c.top - 0.5;
+      }).map((a) => a.closest('span.with-shape').firstChild.textContent + (a.classList.contains('pinned') ? '*' : ''));
+      const pinned = chart.querySelectorAll('.shape .pinned').length;
+      chart.style.width = '';
+      chart.querySelectorAll('.shape [data-ab]')[1].click(); $('scalePick').querySelector('[data-form="auto"]').click();
+      return { cut, pinned };
+    })()`);
+    check(narrow.pinned === 1 && narrow.cut.length === 0, `forms: on a narrow chart no A/B badge is cut off: ${JSON.stringify(narrow)}`);
+    // a touch screen (its media rules switched on here): the badge is a button in the chord's corner, a tap beside it
+    // still picks, and it doesn't cover the chord's name
+    const touch = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), chart = $('chart');
+      const coarse = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } })
+        .filter((r) => r.media && /pointer: coarse/.test(r.media.mediaText));
+      coarse.forEach((r) => { r.media.mediaText = 'all'; });
+      window.__coarse = coarse;
+      chart.style.width = '760px';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const out = { rules: coarse.length, bad: [] };
+      for (const a of chart.querySelectorAll('.shape [data-ab]')) {
+        const sp = a.closest('span.with-shape'), r = a.getBoundingClientRect(), c = sp.getBoundingClientRect();
+        const name = document.createRange(); name.selectNodeContents(sp.firstChild); const n = name.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left - 8, r.top + r.height / 2)?.closest('[data-ab]') === a
+          && document.elementFromPoint(r.left + r.width / 2, r.bottom + 8)?.closest('[data-ab]') === a;
+        const why = [r.height < 20 && 'small', (r.right > c.right || r.top < c.top) && 'cut', !hit && 'miss', n.right > r.left && 'covers'].filter(Boolean);
+        if (why.length) out.bad.push(sp.firstChild.textContent + ':' + why.join('+') + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+      }
+      out.n = chart.querySelectorAll('.shape [data-ab]').length;
+      return out;
+    })()`);
+    await shot('forms-touch');
+    await evaluate(`(() => {
+      window.__coarse.forEach((r) => { r.media.mediaText = '(pointer: coarse)'; }); delete window.__coarse;
+      document.getElementById('chart').style.width = '';
+    })()`);
+    check(touch.rules >= 1 && touch.n > 0 && touch.bad.length === 0, `forms: on a touch screen the A/B badge is a big enough button, tappable beside it, clear of the name: ${JSON.stringify(touch)}`);
+  });
+
+  // Why this voicing: the chord's card has a Why tab (the suggestion beside the smoothest move and the runners-up,
+  // costed); the mouse can travel from the chord into the card; on a touch screen it stays up till a tap off it or ×
+  await section('why', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__toolshed, app = T.app, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      $('tabComping').click(); $('handLeft').click(); set('compRange', 'full');
+      set('exercise', 'lh-rootless-4');
+      const tip = $('chartTip');
+      const spans = () => [...$('chart').querySelectorAll('.chords span')];
+      const move = (el, x, y) => el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
+      const hover = (i) => { const sp = spans()[i], b = sp.getBoundingClientRect(); move(sp, b.left + b.width / 2, b.top + 2); return sp; };
+      const tab = (t) => tip.querySelector('[data-tab="' + t + '"]').click();
+      const out = { noButtons: !$('chart').querySelector('[data-why]') };
+      const played = []; const play = app.playNotes; app.playNotes = (n) => played.push(n.join(' '));
+      // the second chord: moved into from the first
+      const sp = hover(1);
+      out.tabs = [...tip.querySelectorAll('[role=tab]')].map((b) => b.textContent + (b.getAttribute('aria-selected') === 'true' ? '*' : '')).join();
+      out.x = !!tip.querySelector('[data-close]');
+      const shapeKeys = sp.querySelectorAll('.shape rect.on').length;
+      const before = tip.getBoundingClientRect();
+      tab('why');
+      const after = tip.getBoundingClientRect();
+      // the top stays, unless it must slide up to fit: then the bottom sits on the screen's edge
+      out.grewDown = (Math.abs(after.top - before.top) < 1 || (after.top < before.top && after.bottom >= innerHeight - 9)) && (Math.abs(after.left - before.left) < 1 || after.right >= innerWidth - 9) && after.width > before.width;
+      out.grow = [before.top, before.left, after.top, after.left, after.bottom, innerHeight].map(Math.round).join();
+      out.open = !tip.hidden && tip.classList.contains('why-on') && tip.querySelector('.ct-head')?.textContent;
+      out.chips = [...tip.querySelectorAll('.wy-chip')].map((c) => c.textContent).join(' | ');
+      out.rows = tip.querySelectorAll('.wy-row').length;
+      // more than 3 weighed: compact, the rest behind Show more
+      const moreBtn = tip.querySelector('[data-more]');
+      out.moreText = moreBtn?.textContent ?? '';
+      if (moreBtn) {
+        const h0 = tip.getBoundingClientRect().height;
+        moreBtn.click();
+        out.allRows = tip.querySelectorAll('.wy-row').length;
+        out.taller = tip.scrollHeight > h0;
+        out.fits = tip.getBoundingClientRect().bottom <= innerHeight - 7;
+        out.fewerText = tip.querySelector('[data-more]')?.textContent ?? '';
+        tip.querySelector('[data-more]').click();
+        out.backTo = tip.querySelectorAll('.wy-row').length;
+      }
+      out.first = tip.querySelector('.wy-row')?.classList.contains('on') && !!tip.querySelector('.wy-row .wy-tag.best');
+      out.bars = tip.querySelectorAll('.wy-row .wy-stack i').length;
+      out.verdicts = [...tip.querySelectorAll('.wy-why')].map((v) => v.textContent);
+      out.legend = tip.querySelectorAll('.wy-legend span').length;
+      out.sameKeys = tip.querySelector('.wy-row .wy-kbd').querySelectorAll('rect.on').length === shapeKeys;
+      tip.querySelector('[data-play="0"]').click();
+      out.heard = played.length === 1 && !tip.hidden;
+      // the mouse on its way up to a fresh card (a new chord), then in it: the card stays, though it crosses other chords
+      move(document.body, 2, 2); hover(1);
+      const c = tip.getBoundingClientRect(), l = sp.getBoundingClientRect(), x = (c.left + c.right) / 2;
+      const above = c.bottom <= l.top + 1;
+      const gapY = above ? (c.bottom + l.top) / 2 : (l.bottom + c.top) / 2;
+      move(document.body, x, gapY);
+      $('chart').dispatchEvent(new PointerEvent('pointerleave', { clientX: x, clientY: gapY }));
+      out.gapKept = !tip.hidden;
+      const inCard = tip.querySelector('.wy-legend');
+      move(inCard, x, c.top + c.height / 2);
+      out.inKept = !tip.hidden;
+      // a chord hovered next keeps the Why tab
+      move(document.body, 2, 2);
+      out.leftHidden = tip.hidden;
+      hover(2);
+      out.keptTab = tip.querySelector('[aria-selected="true"]')?.dataset.tab;
+      // Smoothest: the suggestion is the smoothest
+      set('suggest', 'smoothest');
+      hover(0); hover(1);
+      out.smoothChip = [...tip.querySelectorAll('.wy-chip')][0]?.textContent;
+      out.smoothFirst = !!tip.querySelector('.wy-row.on .wy-tag.smooth');
+      hover(0);
+      out.start = [...tip.querySelectorAll('.wy-chip')][0]?.textContent;
+      set('suggest', 'plan');
+      // low on the screen: Why slides up just enough to fit, never off the bottom
+      const low = spans()[3];
+      const shiftBy = innerHeight - 40 - low.getBoundingClientRect().bottom;
+      $('chart').style.transform = 'translateY(' + shiftBy + 'px)';
+      hover(0); tab('voicing'); move(document.body, 2, 2); hover(3);
+      const lowTop = tip.getBoundingClientRect().top;
+      tab('why');
+      const lw = tip.getBoundingClientRect();
+      out.lowFits = lw.bottom <= innerHeight - 7 && lw.top >= document.querySelector('header').getBoundingClientRect().bottom + 7 && (tip.scrollHeight <= tip.clientHeight + 1 || lw.height >= innerHeight - 17);
+      out.lowMovedUp = lw.top <= lowTop;
+      // a card taller than the room scrolls inside itself; its tabs and × stay at its top
+      tip.scrollTop = tip.scrollHeight;
+      const tb = tip.querySelector('.ct-tabs').getBoundingClientRect(), tc = tip.getBoundingClientRect();
+      out.tabsStay = tip.scrollHeight <= tip.clientHeight + 1 || Math.abs(tb.top - tc.top) < 3;
+      tip.scrollTop = 0;
+      $('chart').style.transform = '';
+      // × puts it away
+      tip.querySelector('[data-close]').click();
+      out.closed = tip.hidden;
+      // a finger: a long press pins the card; a tap on a tab switches it, × puts it away, and nothing starts
+      const s2 = spans()[1], b = s2.getBoundingClientRect(), fx = b.left + b.width / 2, fy = b.top + b.height / 2;
+      const ev = (type) => s2.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: fx, clientY: fy }));
+      ev('pointerdown'); await sleep(500); ev('pointerup');
+      s2.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: fx, clientY: fy }));
+      out.pinned = !tip.hidden && !T.session;
+      const v = tip.querySelector('[data-tab="voicing"]');
+      v.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' })); v.click();
+      out.pinTab = !tip.hidden && tip.querySelector('[aria-selected="true"]')?.dataset.tab;
+      const x2 = tip.querySelector('[data-close]');
+      x2.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' })); x2.click();
+      out.pinClosed = tip.hidden && !T.session;
+      app.playNotes = play;
+      return out;
+    })()`);
+    check(r.noButtons, 'why: no button on the shapes: it lives in the chord\'s card');
+    check(r.tabs === 'Voicing*,Why' && r.x, 'why: the card has Voicing and Why tabs and a close button: ' + r.tabs);
+    check(/^G7/.test(r.open), 'why: the Why tab shows why: ' + r.open);
+    check(r.grewDown, 'why: switching to Why keeps the card\'s top-left corner (sliding up only to fit): it grows down and to the right: ' + r.grow);
+    check(/Best · \d+ ahead/.test(r.chips) && /\d+ keep the rules/.test(r.chips) && /from /.test(r.chips), 'why: the chips say how it was chosen, how many keep the rules, and what it moves from: ' + r.chips);
+    check(r.rows === 3 && /^Show \d+ more/.test(r.moreText) && r.allRows > 3 && r.taller && r.fits && /^Show fewer/.test(r.fewerText) && r.backTo === 3,
+      `why: 3 rows at first, the rest behind Show more (on screen when open), Show fewer folds them: ${JSON.stringify([r.rows, r.moreText, r.allRows, r.taller, r.fits, r.fewerText, r.backTo])}`);
+    check(r.rows >= 2 && r.first && r.bars > 0 && r.legend > 0, `why: the suggestion first, runners-up below, each with a cost bar: ${JSON.stringify([r.rows, r.first, r.bars, r.legend])}`);
+    check(r.verdicts.length === r.rows - 1 && r.verdicts.every((v) => v.length > 0), 'why: each runner-up says where it loses: ' + r.verdicts.join(' / '));
+    check(r.sameKeys, 'why: the suggestion row is the voicing drawn on the chart');
+    check(r.heard, 'why: ▶ plays a row, and the card stays up');
+    check(r.gapKept && r.inKept && r.leftHidden, `why: the mouse can go from the chord up into the card; away, it closes: ${JSON.stringify([r.gapKept, r.inKept, r.leftHidden])}`);
+    check(r.keptTab === 'why', 'why: the next chord opens on the same tab: ' + r.keptTab);
+    check(r.smoothChip === 'Smoothest' && r.smoothFirst, `why: on Smoothest the suggestion is the smoothest move: ${r.smoothChip} ${r.smoothFirst}`);
+    check(r.start === 'Fresh start', 'why: the first chord is a fresh start: ' + r.start);
+    check(r.lowFits && r.lowMovedUp, `why: on a chord low on the screen, Why slides up to fit on screen whole: ${JSON.stringify([r.lowFits, r.lowMovedUp])}`);
+    check(r.tabsStay, 'why: scrolled, the card keeps its tabs and × at its top');
+    check(r.closed, 'why: × closes the card');
+    check(r.pinned && r.pinTab === 'voicing' && r.pinClosed, `why: on a touch screen the card stays up after a long press, its tabs work, × closes it, nothing starts: ${JSON.stringify([r.pinned, r.pinTab, r.pinClosed])}`);
+    if (SHOTS) {
+      await evaluate(`(() => { const sp = document.querySelectorAll('#chart .chords span')[2]; sp.scrollIntoView({ block: 'center' }); const b = sp.getBoundingClientRect(); sp.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: b.left + b.width / 2, clientY: b.top + 2 })); document.querySelector('#chartTip [data-tab="why"]').click(); })()`);
+      await shot('why-card');
+      await evaluate(`(() => { document.querySelector('#chartTip [data-tab="voicing"]').click(); })()`);
+      await shot('why-voicing');
+      await evaluate(`document.getElementById('chart').dispatchEvent(new PointerEvent('pointerleave'))`);
+    }
+    await evaluate(`(() => { const t = document.querySelector('#chartTip [data-tab="voicing"]'); if (t) t.click(); document.getElementById('chart').dispatchEvent(new PointerEvent('pointerleave')); })()`);
   });
 
   // Upper structures: the triad on top is bracketed and named, on the chart, in the hover card and in Feedback
@@ -1643,7 +1878,7 @@ try {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), app = window.__toolshed.app;
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-      const strip = () => [...$('gradedStrip').querySelectorAll('.gs-item')].map((s) => (s.dataset.rule ?? 'drill') + '=' + s.textContent + (s.querySelector('svg') ? '' : '(no icon)')).join(' | ');
+      const strip = () => [...$('gradedStrip').querySelectorAll('.gs-item:not(.gs-extra)')].map((s) => (s.dataset.rule ?? 'drill') + '=' + s.textContent + (s.querySelector('svg') ? '' : '(no icon)')).join(' | ');
       const rows = () => [...document.querySelectorAll('#gradedBody .gr-row')].map((x) => x.dataset.rule);
       const out = { lines: $('gradedStrip').hidden };
       $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('handSpan', '14');
@@ -1667,6 +1902,11 @@ try {
       app.settings.formPicks['251-long'] = { 1: { sym: app.full.segments[1].sym, form: 'B' } };
       app.refreshChart();
       out.forms = rows().includes('forms') && strip().includes('forms=1');
+      // a drill with no A/B forms doesn't list the pick (it stays stored for when the drill comes back)
+      set('exercise', 'lh-shells-3');
+      out.noForms = !strip().includes('forms=') && !!app.settings.formPicks['251-long'];
+      set('exercise', 'lh-rootless-4');
+      out.formsBack = strip().includes('forms=1');
       document.querySelector('#gradedBody [data-act="clearForms"]').click();
       out.cleared = !rows().includes('forms') && !app.settings.formPicks['251-long'];
       document.querySelector('#gradedBody [data-sec="moves"]').click();
@@ -1681,8 +1921,20 @@ try {
       app.stop(false);
       $('tabTogether').click();
       out.together = !$('gradedStrip').hidden && strip();
+      // a narrow strip stays one line: the name shortens, the rules that don't fit fold into +N, the switch stays whole
+      $('tabComping').click(); set('exercise', 'lh-rootless-4');
+      const g = $('gradedStrip'), frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const lay = () => {
+        const hid = [...g.querySelectorAll('.gs-rules [data-rule]')].filter((x) => x.hidden).length, x = g.querySelector('.gs-extra');
+        const sw = g.querySelector('.gs-strict').getBoundingClientRect(), b = g.getBoundingClientRect();
+        return { h: Math.round(b.height), hid, extra: x.hidden ? '' : x.textContent, tip: x.dataset.tip ?? '', sw: sw.right <= b.right && sw.left >= b.left };
+      };
+      g.style.width = '480px'; await frame(); out.narrow = lay();
+      g.style.width = ''; await frame(); out.wide = lay();
       return out;
     })()`);
+    check(r.narrow.h < 40 && r.narrow.hid > 0 && r.narrow.extra === '+' + r.narrow.hid && /^Also: .+: /.test(r.narrow.tip) && r.narrow.sw, 'graded: a narrow strip keeps one line, the rest folded into +N: ' + JSON.stringify(r.narrow));
+    check(r.wide.hid === 0 && r.wide.extra === '' && r.wide.h < 40, 'graded: wide again, every rule shows: ' + JSON.stringify(r.wide));
     check(r.lines, 'graded: no strip on Lines');
     check(/^drill=Rootless.* \| notes=4 \| root=no root \| moves=±2 \| range=.+–.+ \| span=9th$/.test(r.strip), 'graded: the strip sums up the drill, notes, root, moves, range, span, each with its icon: ' + r.strip);
     check(r.open && r.srcs === 'drill,yours,chart,auto', 'graded: the dialog groups by source: ' + r.srcs);
@@ -1691,6 +1943,7 @@ try {
     check(/^true [1-9]/.test(r.tension), 'graded: 13 → alt from the dialog splits the dominants: ' + r.tension);
     check(/^chromatic [1-9]\d* .*approach=chromatic/.test(r.approach), 'graded: approach chords from the dialog: ' + r.approach);
     check(r.forms && r.cleared, 'graded: A/B picks listed, and cleared: ' + JSON.stringify([r.forms, r.cleared]));
+    check(r.noForms && r.formsBack, 'graded: A/B picks hidden on a drill without A/B, back with one: ' + JSON.stringify([r.noForms, r.formsBack]));
     check(r.examples === 'moves', 'graded: examples › opens the rules dialog at the rule: ' + r.examples);
     check(r.locked, 'graded: the switches wait while playing');
     check(r.together && r.together.includes('span='), 'graded: Together shows the left hand\'s: ' + r.together);
@@ -1698,6 +1951,9 @@ try {
       await evaluate(`(() => { const $ = (id) => document.getElementById(id); const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
         $('tabComping').click(); set('exercise', 'lh-rootless-4'); })()`);
       await shot('graded-strip');
+      await evaluate(`(async () => { document.getElementById('gradedStrip').style.width = '560px'; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
+      await shot('graded-strip-narrow');
+      await evaluate(`document.getElementById('gradedStrip').style.width = ''`);
       await evaluate(`document.getElementById('gradedStrip').click()`);
       await shot('graded-dialog');
       await evaluate(`document.getElementById('gradedClose').click()`);
@@ -2214,6 +2470,12 @@ try {
       { const sec = $('secMonitor'), was = sec.open; sec.open = false; await sleep(30);
         out.fold = { tag: sec.tagName, body: sec.offsetHeight < 60 ? 0 : sec.offsetHeight };
         $('collapseAll').click(); await sleep(30); out.fold.all = sec.open; sec.open = was; }
+      { const keys = () => [...$('monKeys').querySelectorAll('.mk')];
+        const at = (pc) => $('monKeys').querySelector('[data-pc="' + pc + '"]');
+        at(3).click(); const eb = { sel: $('monKey').value, lit: keys().filter((k) => k.classList.contains('on')).map((k) => k.textContent), name: $('monKeyName').textContent };
+        at(3).click(); const off = { sel: $('monKey').value, lit: keys().filter((k) => k.classList.contains('on')).length, name: $('monKeyName').textContent };
+        const w = at(0).getBoundingClientRect(), b = at(1).getBoundingClientRect();
+        out.keyPick = { n: keys().length, eb, off, tap: Math.round(w.width) + 'x' + Math.round(w.height), black: Math.round(b.width), on: b.left > w.left && b.right > w.right && b.bottom < w.bottom }; }
       out.idle = view();
       play([50, 53, 57, 60]); out.dm7 = view(); await sleep(400);
       lift([50, 53, 57, 60]); out.hold = view();
@@ -2257,7 +2519,10 @@ try {
       `monitor: the tab shows its pane and section, hides the chart, drills and Start: ${JSON.stringify(r.shown)}`);
     check(r.fold.tag === 'DETAILS' && r.fold.body === 0 && r.fold.all === true,
       `monitor: its card folds like the others, to a summary; Open all opens it: ${JSON.stringify(r.fold)}`);
-    check(r.idle.chord === '—' && /Play a chord/.test(r.idle.sub), `monitor: idle: ${JSON.stringify(r.idle)}`);
+    check(r.keyPick.n === 12 && r.keyPick.eb.sel === '3' && r.keyPick.eb.lit.join() === 'E♭' && r.keyPick.eb.name === 'E♭'
+      && r.keyPick.off.sel === '-1' && r.keyPick.off.lit === 0 && r.keyPick.off.name === 'none' && r.keyPick.on && r.keyPick.black >= 22,
+      `monitor: the key is picked on a one-octave keyboard (E♭ lights; tapping it again is no key; keys big enough to tap): ${JSON.stringify(r.keyPick)}`);
+        check(r.idle.chord === '—' && /Play a chord/.test(r.idle.sub), `monitor: idle: ${JSON.stringify(r.idle)}`);
     check(r.dm7.chord === 'Dm7' && r.dm7.tones.join() === 'DR,F♭3,A5,C♭7' && r.dm7.alts.some((a) => /F6\/D/.test(a)),
       `monitor: D F A C is Dm7, notes named over D, F6/D offered: ${JSON.stringify(r.dm7)}`);
     check(r.hold.chord === 'Dm7' && r.hold.held, `monitor: Hold keeps it up, dimmed: ${JSON.stringify(r.hold)}`);

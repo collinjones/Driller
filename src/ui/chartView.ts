@@ -7,6 +7,12 @@ const PER_ROW = 4;
 
 export type MarkClass = 'good' | 'bad' | 'warn' | 'miss';
 
+/** How long a finger rests on a chord before its card shows (ms), and how far it may stray first (px). */
+const LONG_PRESS_MS = 400;
+const TOUCH_SLOP = 10;
+/** A finger or a pencil: no hover, so a press stands in for it. */
+const byFinger = (e: PointerEvent) => e.pointerType === 'touch' || e.pointerType === 'pen';
+
 export class ChartView {
   private chart: Chart | null = null;
   private curBar: HTMLElement | null = null;
@@ -23,10 +29,22 @@ export class ChartView {
   /** Called with the chart-local start beat of the chord under the pointer (null when it leaves), and its label. */
   onHover: ((chartBeat: number | null, label: HTMLElement | null) => void) | null = null;
   private hovered: HTMLElement | null = null;
+  /** The chord a finger was on when it lifted: a tap's click starts there, though the card is already put away. */
+  private touchPick: HTMLElement | null = null;
   /** Hands together: a chord's scale name was clicked (its segment index, and the name). */
   onScale: ((segIndex: number, el: HTMLElement) => void) | null = null;
   /** The A/B badge on a chord's shape was clicked: the chord's chart-local beat. */
   onForm: ((chartBeat: number, el: HTMLElement) => void) | null = null;
+  /**
+   * The chord's card (the app fills it in `onHover`). The mouse may travel from the chord into it and stay there;
+   * a long press leaves it up after the finger lifts (`pinned`), till a tap outside it or `closeCard()`.
+   */
+  card: HTMLElement | null = null;
+  private pinned = false;
+  /** The next click on the chart is the end of a long press, or the tap that put a pinned card away: it starts nothing. */
+  private swallowClick = false;
+  /** A touch outside a pinned card: if it lifts without moving (a tap), the card goes; if it moves (a scroll), it stays. */
+  private offTap: { id: number; x: number; y: number } | null = null;
   /** A chord was clicked: start there (its chart-local start beat). */
   onPick: ((chartBeat: number) => void) | null = null;
   /** A bar was shift-clicked (its index): picking a section to loop. */
@@ -34,16 +52,85 @@ export class ChartView {
 
   constructor(private el: HTMLElement) {
     // the whole tile answers for the chord label above the pointer
-    el.addEventListener('pointermove', (e) => {
-      const tile = (e.target as HTMLElement).closest('.bar');
-      const sp = tile && [...tile.querySelectorAll<HTMLElement>('.chords span')].find((s) => {
+    // (found from the point, not the event's target: a finger's events all go to where it first touched)
+    const labelAt = (x: number, y: number): HTMLElement | null => {
+      const tile = document.elementFromPoint(x, y)?.closest('.bar');
+      if (!tile || !el.contains(tile)) return null;
+      return [...tile.querySelectorAll<HTMLElement>('.chords span')].find((s) => {
         const r = s.getBoundingClientRect();
-        return e.clientX >= r.left && e.clientX < r.right;
-      });
-      this.hover(sp ?? null);
+        return x >= r.left && x < r.right;
+      }) ?? null;
+    };
+    // the mouse: the chord under it, unless it's in the card or on its way there (`toCard`)
+    const mouse = (e: PointerEvent) => {
+      if (byFinger(e) || this.pinned) return;
+      if (this.inCard(e.target) || this.toCard(e.clientX, e.clientY)) return;
+      this.hover(labelAt(e.clientX, e.clientY));
+    };
+    el.addEventListener('pointermove', mouse);
+    document.addEventListener('pointermove', (e) => { if (this.hovered && !el.contains(e.target as Node)) mouse(e); });
+    el.addEventListener('pointerleave', (e) => {
+      if (byFinger(e) || this.pinned) return;
+      if (this.inCard(e.relatedTarget) || this.toCard(e.clientX, e.clientY)) return;
+      this.hover(null);
     });
-    el.addEventListener('pointerleave', () => this.hover(null));
+    // a pinned card: a tap anywhere outside it puts it away (and starts nothing); a scroll leaves it up, so the
+    // page can move under it (it's fixed to the screen)
+    document.addEventListener('pointerdown', (e) => {
+      this.offTap = this.pinned && !this.inCard(e.target) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+    }, true);
+    document.addEventListener('pointermove', (e) => {
+      if (this.offTap?.id === e.pointerId && Math.hypot(e.clientX - this.offTap.x, e.clientY - this.offTap.y) > TOUCH_SLOP) this.offTap = null;
+    }, true);
+    document.addEventListener('pointercancel', (e) => { if (this.offTap?.id === e.pointerId) this.offTap = null; }, true); // the browser took it: a scroll
+    document.addEventListener('pointerup', (e) => {
+      if (this.offTap?.id !== e.pointerId) return;
+      this.offTap = null;
+      if (!this.pinned) return;
+      this.pinned = false;
+      if (el.contains(e.target as Node)) this.swallowClick = true;
+      this.hover(null);
+    }, true);
+
+    // A finger has no hover. A quick tap starts the band on the chord; a long press shows its card instead
+    // (lifting puts it away, no start), and while held the finger can slide from chord to chord. A slight
+    // wobble keeps the card; moving off before the press is long is a scroll, and does nothing.
+    let press: { id: number; x: number; y: number; label: HTMLElement | null; timer: number; long: boolean } | null = null;
+    const endPress = () => { if (press) clearTimeout(press.timer); press = null; };
+    el.addEventListener('pointerdown', (e) => {
+      this.touchPick = null;
+      if (!byFinger(e)) return;
+      endPress();
+      const label = labelAt(e.clientX, e.clientY);
+      const p = { id: e.pointerId, x: e.clientX, y: e.clientY, label, long: false, timer: 0 };
+      if (label) p.timer = window.setTimeout(() => { p.long = true; this.offTap = null; this.hover(p.label); }, LONG_PRESS_MS);
+      press = p;
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!press || e.pointerId !== press.id) return;
+      if (!press.long) { // not long yet: a real move is a scroll or a drag, not a tap
+        if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > TOUCH_SLOP) { clearTimeout(press.timer); press.label = null; }
+        return;
+      }
+      const l = labelAt(e.clientX, e.clientY);
+      if (l) this.hover(l); // onto another chord: its card; between chords or just off the tile: keep this one
+    });
+    // while the card is up, the page mustn't scroll away under the finger (iOS would cancel the touch)
+    el.addEventListener('touchmove', (e) => { if (press?.long) e.preventDefault(); }, { passive: false });
+    el.addEventListener('pointerup', (e) => {
+      if (!press || e.pointerId !== press.id) return;
+      this.touchPick = press.long ? null : press.label; // a tap: the click that follows starts there
+      if (press.long && this.hovered) { this.pinned = true; this.swallowClick = true; } // the card stays up
+      endPress();
+    });
+    el.addEventListener('pointercancel', (e) => {
+      if (!press || e.pointerId !== press.id) return;
+      if (press.long) this.hover(null);
+      endPress();
+    });
+    el.addEventListener('contextmenu', (e) => { if (press) e.preventDefault(); }); // a long press isn't a right-click
     el.addEventListener('click', (e) => {
+      if (this.swallowClick) { this.swallowClick = false; this.touchPick = null; return; }
       const sc = (e.target as HTMLElement).closest<HTMLElement>('button.sc');
       if (sc) { this.onScale?.(Number(sc.dataset.seg), sc); return; }
       const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-ab]');
@@ -53,16 +140,38 @@ export class ChartView {
       if (e.shiftKey && this.chart && (e.target as HTMLElement).closest('.bar')) {
         // the bar under the chord label pointed at (a joined tile holds several)
         const tile = (e.target as HTMLElement).closest<HTMLElement>('.bar')!;
-        const beat = this.hovered ? Number(this.hovered.dataset.beat) : null;
+        const picked = this.hovered ?? this.touchPick;
+        const beat = picked ? Number(picked.dataset.beat) : null;
         this.onBarShift?.(beat !== null ? this.chart.barAt(beat).bar.index : Number(tile.id.slice(4)));
         return;
       }
       // the chord label under the pointer (the whole tile answers for it, as for hover)
-      if ((e.target as HTMLElement).closest('.bar') && this.hovered) this.onPick?.(Number(this.hovered.dataset.beat));
+      const picked = this.hovered ?? this.touchPick;
+      this.touchPick = null;
+      if ((e.target as HTMLElement).closest('.bar') && picked) this.onPick?.(Number(picked.dataset.beat));
     });
   }
 
+  /** Put the chord's card away (its × button). */
+  closeCard(): void {
+    this.pinned = false;
+    this.hover(null);
+  }
+
+  private inCard(t: EventTarget | null): boolean {
+    return !!this.card && !this.card.hidden && t instanceof Node && this.card.contains(t);
+  }
+
+  /** The point is in the gap between the hovered chord and its card, within the card's width: on its way there. */
+  private toCard(x: number, y: number): boolean {
+    if (!this.card || this.card.hidden || !this.hovered) return false;
+    const c = this.card.getBoundingClientRect(), l = this.hovered.getBoundingClientRect();
+    if (x < c.left || x > c.right) return false;
+    return c.bottom <= l.top + 1 ? y >= c.bottom - 2 && y < l.top : y > l.bottom && y <= c.top + 2;
+  }
+
   private hover(sp: HTMLElement | null): void {
+    if (!sp) this.pinned = false;
     if (sp === this.hovered) return;
     this.hovered?.classList.remove('hover');
     this.hovered = sp;
@@ -78,6 +187,7 @@ export class ChartView {
     this.chart = chart;
     this.curBar = this.curMark = null;
     this.hover(null);
+    this.touchPick = null;
     this.barEls.clear();
     this.pageEls.clear();
     this.lastPlayed = -1;
@@ -160,10 +270,12 @@ export class ChartView {
       if (first.beats !== meterBefore) {
         const ts = document.createElement('em');
         ts.className = 'ts';
-        ts.textContent = `${first.beats}/4`;
-        ts.title = `${first.beats} beats to the bar from here`;
+        // stacked, as on a lead sheet, in the bar's left margin: it takes no room from the chords
+        ts.dataset.ts = `${first.beats}/4`;
+        ts.innerHTML = `<b>${first.beats}</b><b>4</b>`;
+        ts.title = `${first.beats}/4: ${first.beats} beats to the bar from here`;
         b.classList.add('meter');
-        chords.prepend(ts);
+        b.appendChild(ts);
       }
       // a joined tile: a full bar line between its bars, and a % in each repeated one
       if (n > 1) {

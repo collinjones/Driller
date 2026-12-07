@@ -66,7 +66,7 @@ export function shapeKeys(notes: number[], chord: Chord, held = false, triad?: {
   }
   // a rootless voicing's form, A or B, as a badge at the keyboard's top right
   const badge = form && pick
-    ? `<button type="button" class="ab ab-${form.toLowerCase()} ab-pick${pick.pinned ? ' pinned' : ''}" data-ab="${form}" title="${pick.pinned ? `${form} form: your pick for this chord` : `${form} form, as the plan chose`}. Click to see, hear or pick A or B here.">${form}</button>`
+    ? `<button type="button" class="ab ab-${form.toLowerCase()} ab-pick${pick.pinned ? ' pinned' : ''}" data-ab="${form}" title="${pick.pinned ? `${form} form: your pick for this chord` : `${form} form, as the plan chose`}. Click to see, hear or pick A or B here.">${form}<i class="ab-caret" aria-hidden="true">▾</i></button>`
     : abBadge(form);
   // a voicing that bends a preference rule (a looser strictness): a dial at its bottom left, the bend in the title
   const bent = bends.length ? `<span class="bent-mark" aria-label="Breaks a rule">${icon('dial')}</span>` : '';

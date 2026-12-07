@@ -12,13 +12,13 @@ import type { RunEvent } from '../core/runGrader';
 import { chartScales, pickScale, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
 import { describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod } from '../core/notes';
-import { suggestedVoicings } from '../core/autoComp';
+import { explainSuggestion, suggestedVoicings } from '../core/autoComp';
 import { applyFormPicks, pickForm, writtenIndexes } from '../core/formPicks';
 import { chartChanges, nextChordOf, type VoicingEvent, type VoicingSummary } from '../core/voicingGrader';
 import { chordStops, stepFrom, stepLine, type ChordStop } from '../core/stepper';
 import { defaultSpec, putSpec, removeSpec, specDrill, specDrillId, specIdOf, type VoicingSpec } from '../core/customVoicings';
 import { VoicingBuilder } from './voicer';
-import { allVoicingDrills, checkVoicing, setCustomDrills, DEFAULT_HAND_SPAN, bendableRules, drillIdFor, type Bend, type RuleMode, type Strictness, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, voicingForm, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, type Range } from '../core/voicings';
+import { allVoicingDrills, checkVoicing, setCustomDrills, DEFAULT_HAND_SPAN, bendableRules, drillIdFor, type Bend, type RuleMode, type Strictness, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, voicingForm, formAvailable, LOOKAHEAD, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, type Range } from '../core/voicings';
 import { CYCLE_KEYS, PRESETS, presetChartText } from '../core/presets';
 import { chartKeys, chartTextInKey, guessKey, keyName, keysOfMode, keyWithTonic, MAJOR_KEYS, MINOR_KEYS, parseKey, type PlayKey } from '../core/keys';
 import { FEELS } from '../core/backing';
@@ -51,6 +51,7 @@ import { initTips } from './tips';
 import { artComping, artFeel, artHands, artLines, artRuns, artTogether, artRange, artRhythm, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
 import { SECTIONS, sectionFlags, songInfo } from './sections';
 import { shapeKeys, shapeSpan } from './shapes';
+import { whyCard } from './why';
 import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
@@ -117,6 +118,12 @@ export class App {
   private suggestCache: { key: string; voicings: number[][] } | null = null;
   /** The shapes under the chart's chords: the suggested voicings from scratch, for this chart and drill. */
   private shapeCache: { chart: Chart; key: string; voicings: number[][] } | null = null;
+  /** The chord card's tab (kept from chord to chord), the chord it's on, its side of the chord, and the Why rows' voicings (for ▶). */
+  private tipTab: 'voicing' | 'why' = 'voicing';
+  private tipAt: { beat: number; label: HTMLElement; above: boolean } | null = null;
+  private tipRows: number[][] = [];
+  /** The Why tab shows every row (its "Show more" open); back to compact on each new chord. */
+  private tipMore = false;
   private midi: MidiInput;
   /** Where the player's notes and Auto-play's voicings go when an output is picked. */
   readonly midiOut = new MidiOut();
@@ -142,6 +149,16 @@ export class App {
     }
     this.renderStats();
     this.chartView.onHover = (beat, label) => this.showChangeTip(beat === null ? null : this.passOf(beat), label);
+    this.chartView.card = $('chartTip');
+    $('chartTip').addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const tab = t.closest<HTMLElement>('[data-tab]');
+      if (tab) { this.tipTab = tab.dataset.tab === 'why' ? 'why' : 'voicing'; if (this.tipAt) this.showChangeTip(this.tipAt.beat, this.tipAt.label); return; }
+      if (t.closest('[data-more]')) { this.tipMore = !this.tipMore; if (this.tipAt) this.showChangeTip(this.tipAt.beat, this.tipAt.label); return; }
+      if (t.closest('[data-close]')) { this.chartView.closeCard(); return; }
+      const play = t.closest<HTMLElement>('[data-play]');
+      if (play) this.playNotes(this.tipRows[Number(play.dataset.play)] ?? []);
+    });
     this.chartView.onPass = () => this.showShapes(); // a repeat's other time through: its shapes lead elsewhere
     // click a chord: start (or start again) from it, after a bar's count-in
     this.chartView.onPick = (beat) => {
@@ -679,30 +696,75 @@ export class App {
   private showChangeTip(beat: number | null, label: HTMLElement | null): void {
     const tip = $('chartTip');
     const chart = this.session?.cfg.chart ?? this.chart;
-    if (beat === null || !label || !chart || !isVoicingDrill(this.settings.exercise)) { tip.hidden = true; return; }
+    const hide = () => { tip.hidden = true; this.tipAt = null; };
+    if (beat === null || !label || !chart || !isVoicingDrill(this.settings.exercise)) { hide(); return; }
     const changes = chartChanges(chart);
     const i = changes.findIndex((ch) => ch.start === beat);
-    if (i < 0) { tip.hidden = true; return; }
+    if (i < 0) { hide(); return; }
     const drill = this.session?.grading.mode === 'voicing' ? this.session.grading.grader.drill : getVoicingDrill(this.vid(this.settings.exercise));
     const range = this.session?.cfg.voicingRange ?? this.compRange();
     const mine = this.playedVoicings(changes);
     const all = this.suggestions(chart, drill, range, mine);
-    const prev = i > 0 ? i - 1 : changes.length - 1;
-    const from = i > 0 || this.playedAt.has(changes[prev].start) ? mine(prev) ?? (i > 0 ? all[prev] : []) : [];
     const ch = changes[i];
     const next = nextChordOf(changes, i);
-    tip.innerHTML = changeTip({
-      chord: ch.seg.chord, bar: ch.seg.bar, played: this.playedAt.get(beat), suggested: all[i], from,
-      held: !!from.length && all[i].join() === from.join(),
-      triad: (notes) => voicingTriad(notes, ch.seg.chord, drill, next),
-      form: (notes) => voicingForm(notes, ch.seg.chord, drill, next),
-    }) + `<p class="ct-start">▶ Click to ${this.session ? 'start again' : 'start'} here</p>`;
+    const why = this.tipTab === 'why';
+    if (this.tipAt?.label !== label) this.tipMore = false;
+    const tabs = `<div class="ct-tabs" role="tablist">`
+      + `<button type="button" role="tab" data-tab="voicing" aria-selected="${!why}">${icon('keys')}<span>Voicing</span></button>`
+      + `<button type="button" role="tab" data-tab="why" aria-selected="${why}" data-tip="Why this voicing: how it ranks against the smoothest move and the others">${icon('dial')}<span>Why</span></button>`
+      + `<button type="button" class="ct-x" data-close aria-label="Close" title="Close">×</button></div>`;
+    let body: string;
+    this.tipRows = [];
+    if (why) {
+      const ex = explainSuggestion(chart, drill, range, this.settings.suggest, i, all, mine);
+      const card = whyCard({
+        chord: ch.seg.chord, why: ex.why, from: ex.from, held: ex.held, yours: !!mine(i), ahead: LOOKAHEAD, head: `bar ${ch.seg.bar + 1}`, all: this.tipMore,
+        form: (v) => voicingForm(v, ch.seg.chord, drill, next),
+        triad: (v) => voicingTriad(v, ch.seg.chord, drill, next),
+        bends: (v) => (drill.bendAt !== undefined ? checkVoicing(v, ch.seg.chord, drill, range, next).bends : []),
+      });
+      body = card.html;
+      this.tipRows = card.rows;
+    } else {
+      const prev = i > 0 ? i - 1 : changes.length - 1;
+      const from = i > 0 || this.playedAt.has(changes[prev].start) ? mine(prev) ?? (i > 0 ? all[prev] : []) : [];
+      body = changeTip({
+        chord: ch.seg.chord, bar: ch.seg.bar, played: this.playedAt.get(beat), suggested: all[i], from,
+        held: !!from.length && all[i].join() === from.join(),
+        triad: (notes) => voicingTriad(notes, ch.seg.chord, drill, next),
+        form: (notes) => voicingForm(notes, ch.seg.chord, drill, next),
+      }) + `<p class="ct-start">▶ ${matchMedia('(pointer: coarse)').matches ? 'Tap the chord' : 'Click the chord'} to ${this.session ? 'start again' : 'start'} there</p>`;
+    }
+    tip.innerHTML = tabs + body;
+    tip.classList.toggle('why-on', why);
     tip.hidden = false;
+    // A new chord: above it if it fits (else the side with more room, scrolling inside), never over the chord, so
+    // the mouse can cross the gap into it. A tab switch: the card's top-left corner stays put and it grows (or shrinks) down and right, sliding up only as far as it must to fit on screen,
+    // over the chord if it must (the pointer is in the card by then).
+    const same = this.tipAt?.label === label;
     const r = label.getBoundingClientRect();
+    tip.style.maxHeight = '';
     const w = tip.offsetWidth, h = tip.offsetHeight;
-    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
-    const top = r.top - h - 8 >= 8 ? r.top - h - 8 : r.bottom + 8; // above the chord, or below if no room
-    Object.assign(tip.style, { left: left + 'px', top: top + 'px' });
+    // what's on screen (on an iPad, without the browser's bars), below the sticky header (it's drawn over the card)
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    const hdr = document.querySelector('header');
+    const minTop = (hdr && getComputedStyle(hdr).position === 'sticky' ? Math.max(0, hdr.getBoundingClientRect().bottom) : 0) + 8;
+    // a tab switch keeps the left edge too: it grows rightward (shifted back only to stay on screen)
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, same ? parseFloat(tip.style.left) || 8 : r.left + r.width / 2 - w / 2));
+    let top: number, fit: number, above: boolean;
+    if (same) {
+      above = this.tipAt!.above;
+      // down from where it was, as far as the screen goes; then up just enough to show it all
+      fit = Math.min(h, vh - minTop - 8);
+      top = Math.max(minTop, Math.min(parseFloat(tip.style.top) || minTop, vh - fit - 8));
+    } else {
+      const roomUp = r.top - 8 - minTop, roomDown = vh - r.bottom - 16;
+      above = h <= roomUp || roomUp >= roomDown;
+      fit = Math.min(h, Math.max(80, above ? roomUp : roomDown));
+      top = above ? Math.max(minTop, r.top - fit - 8) : r.bottom + 8;
+    }
+    Object.assign(tip.style, { left: left + 'px', top: top + 'px', maxHeight: fit + 'px' });
+    this.tipAt = { beat, label, above };
   }
 
   /** The suggested voicing on each change of the chart (cached until the chart or the drill's range changes). */
@@ -1375,6 +1437,15 @@ export class App {
 
   private closeScalePick(): void { $('scalePick').hidden = true; }
 
+  /** A popover under its anchor (above it if there's no room), kept on screen. */
+  private placePop(pop: HTMLElement, anchor: HTMLElement): void {
+    const r = anchor.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const top = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6);
+    Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
+  }
+
   /**
    * The A/B picker under a chord's shape: the chord's voicing as the plan would have it, in its A form and its B form,
    * each on a small keyboard; ▶ hears one, a click picks it for this chord in this progression (Auto: the plan
@@ -1425,16 +1496,22 @@ export class App {
         + (o.ok && o.notes.length ? `<div class="fp-kbd shape">${kbd}</div><button type="button" class="fp-play" data-play="${o.f}" title="Hear it">▶</button>` : '')
         + '</div>';
     }).join('');
+    // every pick in this progression back to Auto, from any chord's picker
+    const picked = Object.keys(s.formPicks[s.preset] ?? {}).length;
+    if (picked) pop.innerHTML += `<button type="button" class="fp-reset" data-reset data-tip="Every chord back to Auto: the plan picks A or B">${icon('repeat')}<span>Reset all A/B picks</span><small>${picked}</small></button>`;
     pop.hidden = false;
-    const r = anchor.getBoundingClientRect();
-    const w = pop.offsetWidth, h = pop.offsetHeight;
-    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
-    const top = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6);
-    Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
+    this.placePop(pop, anchor);
     pop.onclick = (e) => {
       const t = e.target as HTMLElement;
       const play = t.closest<HTMLElement>('[data-play]');
       if (play) { const o = opts.find((x) => x.f === play.dataset.play); if (o) this.playNotes(o.notes); return; }
+      if (t.closest('[data-reset]')) {
+        delete s.formPicks[s.preset];
+        saveSettings(s);
+        this.closeScalePick();
+        this.refreshChart();
+        return;
+      }
       const b = t.closest<HTMLButtonElement>('button[data-form]');
       const o = b && opts.find((x) => x.f === b.dataset.form);
       if (!o || !o.ok) return;
@@ -2683,8 +2760,9 @@ export class App {
     const range = this.session?.cfg.voicingRange ?? this.compRange();
     const chart = this.session?.cfg.chart ?? this.chart;
     const chords = chart?.segments.map((g) => g.chord) ?? [];
-    // A/B picks: each written chord once (13 → alt's two halves are one pick)
-    const forms = chart && this.written ? new Set(writtenIndexes(chart, this.written, this.loopOffset().seg).filter((i, j) => i !== null && chart.segments[j].chord.form)).size : 0;
+    // A/B picks: each written chord once (13 → alt's two halves are one pick), only where this drill has the picked form
+    const forms = chart && this.written ? new Set(writtenIndexes(chart, this.written, this.loopOffset().seg).filter((i, j) =>
+      i !== null && formAvailable(chart.segments[j].chord, drill.strict ?? drill, range, chart.segments[j + 1]?.chord))).size : 0;
     const matters = comping && tensionMatters(getVoicingDrill(id));
     const split = comping && this.written && s.tension && matters
       ? tensionReport(this.written, { alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }).filter((n) => n.why === 'split').length : 0;
@@ -2708,11 +2786,32 @@ export class App {
     const input = this.gradedInput(id);
     const rules = gradedRules(input);
     const html = gradedStripHtml(name, rules, input.strictness, input.locked);
-    if (strip.innerHTML !== html) strip.innerHTML = html;
+    if (strip.innerHTML !== html) { strip.innerHTML = html; this.fitGradedStrip(); }
     if ($<HTMLDialogElement>('gradedDlg').open) {
       const body = gradedBody(name, rules, !!this.session, input.strictness);
       if ($('gradedBody').innerHTML !== body) $('gradedBody').innerHTML = body;
     }
+  }
+
+  /** The strip on one line: once the drill's name is as short as it goes, the rules that still don't fit, from the end, fold into a "+N" chip whose hover names them. */
+  private fitGradedStrip(): void {
+    const strip = $('gradedStrip'), box = strip.querySelector<HTMLElement>('.gs-rules');
+    const extra = box?.querySelector<HTMLElement>('.gs-extra');
+    if (!box || !extra || strip.offsetParent === null) return;
+    const items = [...box.querySelectorAll<HTMLElement>('.gs-item[data-rule]')];
+    items.forEach((it) => { it.hidden = false; });
+    extra.hidden = true;
+    // the name gives way first (CSS shrinks it to an ellipsis); only what still overflows folds
+    const over = () => strip.scrollWidth > strip.clientWidth;
+    if (!over()) return;
+    extra.hidden = false;
+    const folded: HTMLElement[] = [];
+    for (let i = items.length - 1; i >= 0 && over(); i--) {
+      items[i].hidden = true;
+      folded.unshift(items[i]);
+      extra.textContent = '+' + folded.length;
+    }
+    extra.dataset.tip = 'Also: ' + folded.map((it) => it.dataset.said).join(' · ') + '. Click for all the rules.';
   }
 
   /** The drill's strictness (kept per drill): everything that grades or suggests follows, through `vid`. */
@@ -2732,6 +2831,7 @@ export class App {
 
   private initGraded(): void {
     const s = this.settings, dlg = $<HTMLDialogElement>('gradedDlg');
+    new ResizeObserver(() => this.fitGradedStrip()).observe($('gradedStrip'));
     $('gradedStrip').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-strict]');
       if (b) { this.setStrictness(b.dataset.strict as Strictness); return; } // the switch, not the dialog

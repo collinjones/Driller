@@ -22,7 +22,11 @@
   .layout { display: grid; grid-template-columns: 330px 1fr; min-height: calc(100vh - 57px); }
   /* The iPad app draws edge to edge: keep clear of the status bar (and the home indicator, the sides in landscape) */
   html.ios-app, html.ios-app body { overscroll-behavior: none; }
-  html.ios-app body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  html.ios-app body { padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  /* the status bar's clearance rides on the header, not the body: the body's padding scrolls away, while the header
+     sticks at top 0 and would slide under the clock and battery. A border in the page's colour, so the header's own
+     padding (changed by width below) is left alone */
+  html.ios-app header { border-top: env(safe-area-inset-top) solid var(--bg); }
   html.ios-app .layout { min-height: calc(100vh - 57px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   aside { border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
   aside h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 18px 0 8px; }
@@ -105,7 +109,7 @@
   .bar.ending-first .chords { padding-left: 12px; }
   .bar .rep-line { position: absolute; top: 0; bottom: 0; width: 1px; background: #47505d; }
   .bar .pct { position: absolute; top: 6px; transform: translateX(-50%); font-style: normal; font-size: 15px; color: var(--dim); pointer-events: none; }
-  .bar .chords { display: flex; font-weight: 600; font-size: 15px; }
+  .bar .chords { display: flex; font-weight: 600; font-size: 15px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .bar .chords span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bar .marks { display: grid; gap: 4px; margin-top: 6px; }
   .bar .marks i { height: 6px; border-radius: 3px; background: transparent; }
@@ -401,7 +405,7 @@
 .bar .chords span.tension.hover { color: var(--accent); }
 .bar .chords em.split-tag { flex: none; margin-left: 6px; font-style: normal; font-weight: 600; font-size: 10px; color: var(--warn); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; align-self: center; opacity: .8; }
 .bar .chords span.approach { font-weight: 500; font-size: 13px; color: var(--dim); align-self: flex-end; }
-.chart-tip { position: fixed; z-index: 20; pointer-events: none; background: #0f1216; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 24px #0008; }
+.chart-tip { position: fixed; z-index: 20; background: #0f1216; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 24px #0008; }
 .chart-tip[hidden] { display: none; }
 .chart-tip .ct-head { font-size: 14px; margin-bottom: 6px; }
 .chart-tip figure { margin: 6px 0 0; }
@@ -413,6 +417,10 @@
 /* ---------------------------------------------------------------- icons and pictures (icons.ts, wizardArt.ts) */
 svg.ico { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 svg.ico .fill { fill: currentColor; stroke: none; }
+svg.ico .thin { stroke-width: 1.1; }
+/* An icon that is a word (A/B), in the page's font: as tall as a drawn icon, as wide as its letters. */
+.ico-text { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 16px; font-size: 11.5px; font-weight: 700; line-height: 1; letter-spacing: -.02em; white-space: nowrap; }
+.gr-ico > .ico.ico-text { width: auto; min-width: 18px; height: 18px; font-size: 12.5px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; }
 .icon-btn[hidden] { display: none; }
 .icon-btn.gear { font-size: 17px; line-height: 16px; }
@@ -629,7 +637,12 @@ dialog { max-width: calc(100vw - 24px); }
 }
 
 /* ---------------------------------------------------------------- meters, dense bars, loops */
-.bar .chords em.ts { flex: none; margin-right: 6px; font-style: normal; font-weight: 700; font-size: 11px; color: var(--accent); align-self: center; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; opacity: .85; }
+.bar > em.ts { position: absolute; left: 2px; top: 5px; display: flex; flex-direction: column; align-items: center; font-style: normal; font-weight: 800; font-size: 11px; line-height: 10px; color: #ff6a13; pointer-events: none; } /* safety orange */
+.bar > em.ts b { font-weight: inherit; }
+.bar.rep-start.meter { padding-left: 18px; } /* the repeat's dots come first, then the meter */
+.bar.rep-start > em.ts { left: 9px; }
+.bar.ending-first > em.ts { left: 14px; } /* after the ending's number */
+.bar.ending-first.meter .chords { padding-left: 22px; }
 .bar.dense .chords { font-size: 12.5px; }
 .bar.dense .chords span { min-width: 0; padding-right: 2px; }
 .bar.loop-anchor { outline: 2px dashed var(--accent); outline-offset: 1px; }
@@ -966,6 +979,9 @@ header .midi-pill { display: inline-flex; align-items: center; gap: 7px; flex: 0
 .shapes-btn[aria-pressed=true] { color: var(--accent); border-color: currentColor; }
 .bar .chords span.with-shape { display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; padding-right: 8px; }
 .bar .chords .shape { margin-top: 5px; align-self: flex-start; cursor: help; }
+/* the A/B badge and the bent mark hang off the keyboard's right edge, and the chord clips what sticks out:
+   on a narrow chart (an iPad) the keyboard shrinks to leave them room, never fills the chord's width */
+.bar .chords span.with-shape .shape { max-width: calc(100% - 16px); }
 .bar .chords .shape svg { display: block; max-width: 100%; }
 .bar .chords .shape rect { stroke: #10131a; stroke-width: .8; }
 .bar .chords .shape .w { fill: #59606b; }
@@ -1146,12 +1162,30 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .bar .chords .shape:has(.ab-pick.pinned) svg { border-radius: 2px; outline: 2px solid; outline-offset: -2px; } /* inside: the chord box clips anything outside */
 .bar .chords .shape:has(.ab-a.pinned) svg { outline-color: #5cc4d6; }
 .bar .chords .shape:has(.ab-b.pinned) svg { outline-color: #c48cec; }
+.bar .chords .shape .ab-caret { display: none; font-style: normal; }
+/* A finger: the badge is a real button in the chord's top-right corner, beside its name, with a ▾ to say it opens
+   something, and its touch area reaches well past what's drawn, so a tap near it picks A/B, never starts the band.
+   The chord clips what sticks out, so the area stays inside it; the bent mark keeps the keyboard's bottom right. */
+@media (pointer: coarse) {
+  .bar .chords span.with-shape { position: relative; }
+  .bar .chords span.with-shape .shape { position: static; }
+  .bar .chords .shape .ab, .bar .chords .shape .ab-pick.pinned {
+    top: 3px; right: 4px; z-index: 2; font-size: 12px; line-height: 20px; min-width: 0; padding: 0 6px; border-radius: 7px; }
+  .bar .chords .shape .ab-a:not(.pinned) { background: #173640; }
+  .bar .chords .shape .ab-b:not(.pinned) { background: #30244a; }
+  .bar .chords .shape .ab-caret { display: inline; margin-left: 3px; font-size: 10px; opacity: .8; }
+  .bar .chords .shape .ab-pick::before { content: ''; position: absolute; inset: -14px -10px -14px -18px; }
+  .bar .chords .shape .bent-mark { right: 2px; bottom: 0; }
+}
 .fp-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; padding: 2px; border-radius: 6px; border: 1px solid transparent; }
 .fp-row.on { border-color: var(--accent); }
 .fp-row.none { opacity: .45; }
 .scale-pick .fp-row button.fp-pick { padding: 4px 6px; }
 .scale-pick .fp-row button.fp-pick:disabled { cursor: not-allowed; }
 .scale-pick .fp-play { width: auto; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel2); color: var(--text); font-size: 11px; }
+.scale-pick .fp-reset { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); color: var(--text); font-size: 12px; }
+.scale-pick .fp-reset svg { width: 14px; height: 14px; }
+.scale-pick .fp-reset small { margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #10131a; font-weight: 600; }
 .fp-kbd { position: relative; }
 .fp-kbd svg { display: block; }
 .fp-kbd .ab { display: none; }
@@ -1163,7 +1197,7 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 /* ---------------------------------------------------------------- What's graded: the strip over the chart and its dialog */
 /* a tier's colour: fixed grey, style blue, preference purple */
 .t-fixed { --t: #9aa4b2; } .t-style { --t: #6aa9ff; } .t-pref { --t: #c58cff; }
-.graded-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: -4px 0 -6px; padding: 4px 6px; text-align: left;
+.graded-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; margin: -4px 0 -6px; padding: 4px 6px; text-align: left;
   font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .graded-strip[hidden] { display: none; }
 .graded-strip:hover { border-color: var(--accent); }
@@ -1171,6 +1205,15 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
   background: color-mix(in srgb, var(--t, var(--dim)) 13%, transparent); }
 .gs-item .ico { color: var(--t, var(--dim)); }
 .gs-item.gs-name { --t: var(--accent); font-weight: 600; background: none; padding-left: 2px; margin-right: 2px; }
+/* one line: the name gives way first (to an ellipsis), then the rules fold into a +N chip; the switch and ⓘ stay put */
+.graded-strip { overflow: hidden; }
+.gs-item.gs-name { flex: 0 1 auto; min-width: 8em; }
+.gs-item.gs-name > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.gs-rules { display: flex; gap: 4px; flex: none; }
+.graded-strip > .gs-strict, .graded-strip > .gs-more { flex: none; }
+.gs-rules > .gs-item { flex: none; }
+.gs-rules > .gs-item[hidden] { display: none; }
+.gs-item.gs-extra { color: var(--dim); font-weight: 600; padding: 2px 7px; }
 .graded-strip .gs-more { margin-left: auto; color: var(--dim); display: inline-flex; }
 .graded-strip:hover .gs-more { color: var(--accent); }
 #gradedDlg { width: 720px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); }
@@ -1230,6 +1273,18 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 
 /* ---------------------------------------------------------------- Monitor: the key's scale picker */
 .mon-scale-lbl { margin: 8px 0 4px; color: var(--dim); }
+.mon-key-lbl { margin: 2px 0 4px; color: var(--dim); }
+.mon-key-lbl > span:not(.row-ico) { flex: none !important; }
+.mon-key-name { font-weight: 600; color: var(--text); }
+/* the key picker: one octave, big enough to tap on the iPad */
+.mon-keys { position: relative; display: flex; height: 64px; margin-bottom: 8px; user-select: none; -webkit-user-select: none; }
+.mon-keys .mk { padding: 0; margin: 0; display: flex; align-items: flex-end; justify-content: center; font-size: 12px; cursor: pointer; touch-action: manipulation; }
+.mon-keys .mk.w { flex: 1; min-width: 0; height: 100%; padding-bottom: 5px; border-radius: 0 0 5px 5px; background: #e9e9ee; color: #333; border: 1px solid var(--line); }
+.mon-keys .mk.b { position: absolute; top: 0; width: 11%; height: 58%; transform: translateX(-50%); padding-bottom: 3px; border-radius: 0 0 4px 4px; background: #24242a; color: #ccc; border: 1px solid #000; font-size: 10px; z-index: 1; }
+.mon-keys .mk.on { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 700; }
+.mon-keys .mk.w:not(.on):hover { background: #fff; }
+.mon-keys .mk.b:not(.on):hover { background: #3a3a44; }
+.tip-word { cursor: help; text-decoration: underline dotted; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .mon-scale { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
 .ms-fams { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .ms-fam { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 2px 4px; border-radius: 7px; font-size: 11px; color: var(--dim); background: transparent; position: relative; }
@@ -1343,3 +1398,58 @@ header .now-song + .spacer { display: none; } /* the song takes the spare room *
 .piano-bar .targets-ico svg { width: 18px; height: 18px; }
 .piano-bar #artHints { display: none; } /* the bullseye says it */
 .chart-tip .ct-start { margin: 8px 0 0; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--accent); font-size: 11.5px; font-weight: 600; }
+
+/* Why this voicing (ui/why): the Why tab of the chord's card */
+.wy-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 4px 8px; }
+.wy-chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); cursor: help; }
+.wy-chip.warn { border-color: #e0a630; color: #e0a630; }
+.wy-chip.from { color: var(--dim); }
+.wy-note { font-size: 12px; color: var(--dim); margin: 4px; }
+.wy-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 6px; border: 1px solid transparent; }
+.wy-row.on { border-color: var(--accent); }
+.wy-row + .wy-row { margin-top: 2px; }
+.wy-kbd { position: relative; }
+.wy-kbd svg { display: block; }
+.wy-kbd rect { stroke: #10131a; stroke-width: .8; }
+.wy-kbd .w { fill: #59606b; } .wy-kbd .b { fill: #15181e; }
+.wy-kbd .w.on { fill: #d9c8ff; } .wy-kbd .b.on { fill: var(--accent); }
+.wy-kbd .w.on.g { fill: #ffd98a; } .wy-kbd .b.on.g { fill: #e0a630; }
+.wy-kbd .grp path { fill: none; stroke: var(--accent); stroke-width: 1.4; }
+.wy-kbd .grp text { font: 700 10px system-ui, sans-serif; fill: var(--accent); }
+.wy-kbd .bent-mark { position: absolute; right: -14px; bottom: -1px; color: #c58cff; display: grid; }
+.wy-kbd .bent-mark .ico { width: 12px; height: 12px; }
+.wy-body { min-width: 0; }
+.wy-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.wy-tag { font-size: 10px; padding: 0 5px; border-radius: 4px; background: var(--panel2); color: var(--dim); }
+.wy-tag.best { background: var(--accent); color: #10131a; font-weight: 600; }
+.wy-tag.smooth { background: #6f8fd0; color: #10131a; font-weight: 600; }
+.wy-tag.bent { color: #c58cff; }
+.wy-notes { font-size: 12px; margin-top: 2px; }
+.wy-moved { color: var(--dim); font-size: 11px; margin-left: 4px; }
+.wy-bar { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.wy-stack { display: inline-flex; height: 8px; border-radius: 2px; overflow: hidden; background: var(--panel2); }
+.wy-stack i { display: block; height: 100%; }
+.wy-bar b { font-size: 11px; font-variant-numeric: tabular-nums; }
+.wy-why { font-size: 11px; color: var(--dim); margin-top: 1px; }
+.wy-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 4px 6px; font-size: 11px; color: var(--dim); }
+.wy-legend span { display: inline-flex; align-items: center; gap: 4px; cursor: help; }
+.wy-legend i { width: 9px; height: 9px; border-radius: 2px; }
+.chart-tip { max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; } /* scrolls inside itself, never the page under it */
+.chart-tip.why-on { width: 380px; }
+.ct-tabs { display: flex; align-items: center; gap: 4px; margin: -8px -10px 8px; padding: 6px 8px 6px; border-bottom: 1px solid var(--line);
+  position: sticky; top: -8px; z-index: 2; background: #0f1216; } /* the tabs and × stay in reach while the card scrolls */
+.ct-tabs [role=tab] { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid transparent; border-radius: 999px;
+  background: transparent; color: var(--dim); font: 600 12px system-ui, sans-serif; cursor: pointer; }
+.ct-tabs [role=tab] .ico { width: 14px; height: 14px; }
+.ct-tabs [role=tab]:hover { color: var(--text); background: var(--panel2); }
+.ct-tabs [role=tab][aria-selected=true] { color: #10131a; background: var(--accent); }
+.ct-tabs .ct-x { margin-left: auto; width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel2);
+  color: var(--text); font: 600 16px/1 system-ui, sans-serif; cursor: pointer; }
+.ct-tabs .ct-x:hover { background: var(--accent); color: #10131a; }
+@media (pointer: coarse) { .ct-tabs [role=tab] { padding: 6px 12px; font-size: 13px; } .ct-tabs .ct-x { width: 32px; height: 32px; font-size: 19px; } }
+.wy-play { padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel2); color: var(--text); font-size: 11px; cursor: pointer; }
+.wy-more { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 4px; padding: 5px 8px; border: 1px dashed var(--line);
+  border-radius: 6px; background: transparent; color: var(--accent); font: 600 12px system-ui, sans-serif; cursor: pointer; }
+.wy-more:hover { background: var(--panel2); }
+.wy-more i { font-style: normal; font-size: 10px; }
+@media (pointer: coarse) { .wy-more { padding: 9px 8px; font-size: 13px; } }

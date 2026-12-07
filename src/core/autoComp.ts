@@ -4,8 +4,8 @@ import type { Chart } from './chart';
 import type { Chord } from './chords';
 import { barHits, type Hit, type Rhythm } from './compRhythms';
 import { mod } from './notes';
-import { ANTICIPATE, chartChanges, type Suggest } from './voicingGrader';
-import { LOOKAHEAD, plannedVoicing, smoothest, startingVoicing, holdsOver, type Range, type VoicingDrill } from './voicings';
+import { ANTICIPATE, chartChanges, type LocalChange, type Suggest } from './voicingGrader';
+import { explainVoicing, LOOKAHEAD, plannedVoicing, smoothest, startingVoicing, holdsOver, type Range, type VoicingDrill, type VoicingWhy } from './voicings';
 
 /** One strike of a voicing: at `beat` (global), held for `dur` beats. */
 export interface AutoVoicing {
@@ -51,20 +51,36 @@ function suggestion(from: number[] | null, chords: Chord[], next: Chord | undefi
  */
 export function suggestedVoicings(chart: Chart, drill: VoicingDrill, range: Range, suggest: Suggest, played: (i: number) => number[] | undefined = () => undefined): number[][] {
   const local = chartChanges(chart);
-  const per = local.length;
-  const chordOf = (k: number): Chord => local[mod(k, per)].seg.chord;
   const out: number[][] = [];
-  for (let k = 0; k < per; k++) {
-    const from = k > 0 ? played(k - 1) ?? out[k - 1] : played(per - 1) ?? null;
-    const repeat = k > 0 ? local[k].repeat : local[per - 1].seg.sym === local[0].seg.sym;
-    if (repeat && from?.length && holdsOver(from, chordOf(k), drill)) { out.push(from); continue; }
-    const chords = [chordOf(k)];
-    for (let j = k + 1; j <= k + LOOKAHEAD; j++) chords.push(chordOf(j));
-    let next: Chord | undefined;
-    for (let j = k + 1; !next && j <= k + 32; j++) if (chordOf(j).sym !== chords[0].sym) next = chordOf(j);
-    out.push(suggestion(from?.length ? from : null, chords, next, drill, range, suggest));
+  for (let k = 0; k < local.length; k++) {
+    const c = changeContext(local, k, out, played, drill);
+    out.push(c.held ? c.from! : suggestion(c.from, c.chords, c.next, drill, range, suggest));
   }
   return out;
+}
+
+/**
+ * What change `k`'s suggestion is made from: the voicing before it (the player's there, else `out[k - 1]`), the
+ * chords it plans through, the chord it's heading to, and whether it simply holds the voicing before.
+ */
+function changeContext(local: LocalChange[], k: number, out: number[][], played: (i: number) => number[] | undefined, drill: VoicingDrill) {
+  const per = local.length;
+  const chordOf = (j: number): Chord => local[mod(j, per)].seg.chord;
+  const before = k > 0 ? played(k - 1) ?? out[k - 1] : played(per - 1) ?? null;
+  const from = before?.length ? before : null;
+  const repeat = k > 0 ? local[k].repeat : local[per - 1].seg.sym === local[0].seg.sym;
+  const held = !!(repeat && from && holdsOver(from, chordOf(k), drill));
+  const chords = [chordOf(k)];
+  for (let j = k + 1; j <= k + LOOKAHEAD; j++) chords.push(chordOf(j));
+  let next: Chord | undefined;
+  for (let j = k + 1; !next && j <= k + 32; j++) if (chordOf(j).sym !== chords[0].sym) next = chordOf(j);
+  return { from, held, chords, next };
+}
+
+/** Why change `k` gets its voicing: `explainVoicing` in the suggestion's own context. `voicings`: `suggestedVoicings`' answer. */
+export function explainSuggestion(chart: Chart, drill: VoicingDrill, range: Range, suggest: Suggest, k: number, voicings: number[][], played: (i: number) => number[] | undefined = () => undefined): { why: VoicingWhy; from: number[] | null; held: boolean } {
+  const c = changeContext(chartChanges(chart), k, voicings, played, drill);
+  return { why: explainVoicing(c.from, c.chords, c.next, drill, range, suggest), from: c.from, held: c.held };
 }
 
 /** Let go of a voicing this long before the next strike, so the next one is a fresh attack. */
