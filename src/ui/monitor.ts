@@ -2,11 +2,13 @@
 // core/chordId, which reads them every way it can; the likeliest reading is shown big, the others under it (click
 // one to see its notes), each note named over the root. A key and mode, if set, spell the notes, rank the readings
 // that belong to the key first, give each chord its Roman numeral, and dot the key's scale on the piano.
-import { identifyChord, intervalName, noteName, SCALE_MODES, scalePcs, tonicName, isScaleMode, type ChordReading, type KeyCtx } from '../core/chordId';
+import { identifyChord, intervalName, keySpellings, noteName, scalePcs, tonicName, type ChordReading, type KeyCtx } from '../core/chordId';
+import { SCALE_FAMILIES, familyOf, keyScale, type FamilyId, type KeyScale } from '../core/keyScales';
 import { parseChord } from '../core/chords';
 import { rootlessForm, type AbForm } from '../core/voicings';
 import { abBadge, pretty, noteLbl } from './format';
 import type { Settings } from './settings';
+import { modeWord } from './sections';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -31,6 +33,24 @@ export function prettySymbol(sym: string): string {
 
 interface Logged { symbol: string; notes: number[] }
 
+/** A degree label's look, as on the player's chart: flats shaded, sharps outlined, a double flat solid. */
+const degClass = (l: string) => l.startsWith('bb') ? 'dfl' : l.startsWith('b') ? 'fl' : l.startsWith('#') ? 'sh' : '';
+
+/** A scale's notes as 12 slots from the tonic, filled where it has a note (the family chips' picture). */
+function dots(sc: KeyScale): string {
+  return `<span class="ms-dots">${Array.from({ length: 12 }, (_, i) => `<i${sc.semis.includes(i) ? ' class="on"' : ''}></i>`).join('')}</span>`;
+}
+
+/** The degree strip: 1 2 ♭3 4 5 6 ♭7. */
+export function degreeStrip(sc: KeyScale): string {
+  return `<span class="ms-strip">${sc.labels.map((l) => `<i class="${degClass(l)}">${esc(pretty(l))}</i>`).join('')}</span>`;
+}
+
+/** A scale's hover text: its other names, its 7th chord, how many notes. */
+function scaleTip(sc: KeyScale): string {
+  return [sc.name + (sc.aka ? ` (${sc.aka})` : ''), sc.chord ? `7th chord: ${pretty(sc.chord)}` : `${sc.labels.length} notes`].join(' · ');
+}
+
 export class ChordMonitor {
   private held = new Set<number>();
   private readings: ChordReading[] = [];
@@ -40,19 +60,26 @@ export class ChordMonitor {
   private history: Logged[] = [];
   private settle = 0;
   private release = 0;
+  /** The family whose scales the picker lists (browsing one doesn't change the key's scale). */
+  private fam: FamilyId = 'major';
 
   constructor(
     private s: Settings,
     private hooks: { save: () => void; keyChanged: () => void; play: (notes: number[]) => void },
   ) {
     const key = $<HTMLSelectElement>('monKey');
-    const mode = $<HTMLSelectElement>('monMode');
-    mode.innerHTML = SCALE_MODES.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
     this.fillKeys();
     key.value = String(s.monKey);
-    mode.value = s.monMode;
     key.addEventListener('change', () => { s.monKey = +key.value; this.changed(); });
-    mode.addEventListener('change', () => { if (isScaleMode(mode.value)) s.monMode = mode.value; this.fillKeys(); this.changed(); });
+    this.fam = familyOf(s.monMode).id;
+    $('monScale').addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const f = t.closest<HTMLElement>('[data-fam]');
+      if (f) { this.fam = f.dataset.fam as FamilyId; this.renderScales(); return; }
+      const r = t.closest<HTMLElement>('[data-scale]');
+      if (r) this.setScale(r.dataset.scale!);
+    });
+    this.renderScales();
     const hold = $<HTMLInputElement>('monHold');
     hold.checked = s.monHold;
     hold.addEventListener('change', () => {
@@ -129,7 +156,44 @@ export class ChordMonitor {
     sel.value = v;
   }
 
+  /** The key's scale, picked from the list (and a smoke-test hook). */
+  setScale(id: string): void {
+    if (keyScale(id).id !== id) return;
+    this.s.monMode = id;
+    this.fam = familyOf(id).id;
+    this.fillKeys();
+    this.renderScales();
+    this.changed();
+  }
+
+  /** The scale picker: the families as chips (the four parents, then the other sets), the browsed family's scales as rows. */
+  private renderScales(): void {
+    const cur = keyScale(this.s.monMode);
+    const chip = (f: (typeof SCALE_FAMILIES)[number]) =>
+      `<button type="button" class="ms-fam${f.id === this.fam ? ' on' : ''}${f.id === cur.family ? ' cur' : ''}" data-fam="${f.id}" role="tab" aria-selected="${f.id === this.fam}" title="${esc(f.name)}${f.parent ? ': 7 modes' : ': ' + f.scales.length + ' scales'}">${dots(f.scales[0])}<span>${esc(f.short)}</span></button>`;
+    const fams = `<div class="ms-fams" role="tablist">${SCALE_FAMILIES.filter((f) => f.parent).map(chip).join('')}</div>`
+      + `<div class="ms-fams" role="tablist">${SCALE_FAMILIES.filter((f) => !f.parent).map(chip).join('')}</div>`;
+    const fam = SCALE_FAMILIES.find((f) => f.id === this.fam)!;
+    const rows = fam.scales.map((sc) =>
+      `<button type="button" class="ms-row${sc.id === cur.id ? ' on' : ''}" data-scale="${sc.id}" title="${esc(scaleTip(sc))}">${sc.mode ? `<span class="ms-n">${sc.mode}</span>` : ''}<span class="ms-name">${esc(sc.name)}</span>${degreeStrip(sc)}</button>`).join('');
+    $('monScale').innerHTML = fams + `<div class="ms-list${fam.parent ? '' : ' sets'}">${rows}</div><div class="ms-foot" id="monScaleFoot">${this.scaleFoot()}</div>`;
+  }
+
+  /** Under the list: the key's scale spelled, and where a mode comes from (C Dorian ♭2: mode 2 of B♭ melodic minor). */
+  private scaleFoot(): string {
+    const k = this.key();
+    const sc = keyScale(this.s.monMode);
+    const spelled = k ? keySpellings(k) : [];
+    // the parent's tonic, spelled as the mode has it: C altered is mode 7 of D♭ melodic minor (its 2nd), not C♯
+    const parentName = k && sc.mode ? noteLbl(spelled[(8 - sc.mode) % 7]) + ' ' : '';
+    const from = sc.mode && sc.mode > 1 ? `mode ${sc.mode} of ${parentName}${modeWord(familyOf(sc.id).scales[0].id)}` : sc.aka ? `(${sc.aka})` : '';
+    const notes = spelled.map(noteLbl).join(' ');
+    const name = (k ? noteLbl(tonicName(k)) + ' ' : '') + sc.name;
+    return `<b>${esc(name)}</b>${from ? ` <span>${esc(from)}</span>` : ''}${notes ? `<div class="ms-notes">${esc(notes)}</div>` : '<div class="ms-notes dim">Pick a key to spell it</div>'}`;
+  }
+
   private changed(): void {
+    $('monScaleFoot').innerHTML = this.scaleFoot();
     this.hooks.save();
     this.hooks.keyChanged();
     this.read(this.shown);
@@ -189,7 +253,7 @@ export class ChordMonitor {
   private keyName(): string {
     const k = this.key();
     if (!k) return '';
-    return noteLbl(tonicName(k)) + ' ' + SCALE_MODES.find((m) => m.id === k.mode)!.name.toLowerCase();
+    return noteLbl(tonicName(k)) + ' ' + modeWord(k.mode);
   }
 
   private renderHistory(): void {

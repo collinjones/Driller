@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barGroups, parseChartText } from './chart';
+import { barGroups, parseChartText, passBeat } from './chart';
 import { backingEvents } from './backing';
 import { gridFromChart } from './chartGrid';
 
@@ -112,5 +112,22 @@ describe('repeats and endings', () => {
     expect(() => parseChartText('| A | [2 B |')).toThrow(/isn't next to a repeat/);
     expect(() => parseChartText('|: A :| x1')).toThrow(/2 to 16/);
     expect(() => parseChartText('|: A | [1 B | [3 C :| D |')).toThrow(/never played/);
+  });
+});
+
+describe('passBeat', () => {
+  // played: C7 G7 | C7 G7 | F (bars 0-1 the repeat's 1st time, 2-3 its 2nd, 4 after it)
+  const c = parseChartText('|: C7 | G7 :| F |');
+  it('reads a drawn bar as the time through in view', () => {
+    expect(passBeat(c, 4, -1)).toBe(4); // not started: the 1st time
+    expect(passBeat(c, 4, 1)).toBe(4); // in the 1st time
+    expect(passBeat(c, 0, 1)).toBe(8); // behind, in the 1st time: its next, the 2nd
+    expect(passBeat(c, 4, 2)).toBe(12); // on the 2nd time, ahead
+    expect(passBeat(c, 0, 3)).toBe(8); // on the 2nd time, behind
+    expect(passBeat(c, 0, 4)).toBe(8); // past the repeat: the last time
+    expect(passBeat(c, 16, 0)).toBe(16);
+  });
+  it('is the identity without repeats', () => {
+    expect(passBeat(parseChartText('| C | F |'), 4, 1)).toBe(4);
   });
 });

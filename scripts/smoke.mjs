@@ -3,6 +3,7 @@
 //   SMOKE_ONLY=wizard,ui   run only these sections (names in SECTIONS below)
 //   SMOKE_VERBOSE=1        print every check, not just failures
 //   SMOKE_SHOTS=dir        save screenshots       SMOKE_URL=http://127.0.0.1:8765/  where the dev server is
+//   SMOKE_ENGINE=webkit   run in WebKit (Safari's engine, as on the iPad) through Playwright instead of Chrome
 // Audio is muted: grading reads the app's own clock, not the speakers.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,11 +14,14 @@ const URL_ = process.env.SMOKE_URL ?? 'http://127.0.0.1:8765/';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SHOTS = process.env.SMOKE_SHOTS;
 const PORT = +(process.env.SMOKE_PORT ?? 9333); // another port lets two runs share the machine
+const ENGINE = process.env.SMOKE_ENGINE ?? 'chrome';
+if (!['chrome', 'webkit'].includes(ENGINE)) { console.error(`SMOKE_ENGINE is chrome or webkit, not ${ENGINE}`); process.exit(2); }
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'toolshed-smoke-'));
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
+const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
+let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'wizard', 'lessons'];
+const SECTIONS = ['lines', 'ui', 'sections', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'lineruns', 'autolines', 'solo', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'shapes', 'forms', 'upper', 'monitor', 'monscale', 'wizard', 'lessons'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -33,37 +37,59 @@ const check = (ok, what) => {
 };
 
 try {
-  let page;
-  for (let i = 0; i < 40 && !page; i++) {
-    try { page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((t) => t.type === 'page'); } catch {}
-    if (!page) await sleep(250);
+  // A driver: evaluate an expression in the page (awaiting promises), screenshots, page errors. Chrome over the
+  // DevTools protocol; WebKit through Playwright (it doesn't speak that protocol).
+  let evaluate, shot, closeDriver;
+  if (ENGINE === 'chrome') {
+    let page;
+    for (let i = 0; i < 40 && !page; i++) {
+      try { page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((t) => t.type === 'page'); } catch {}
+      if (!page) await sleep(250);
+    }
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((r) => (ws.onopen = r));
+    let id = 0;
+    const pending = {};
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.id && pending[d.id]) { pending[d.id](d); delete pending[d.id]; }
+      else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
+      else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
+    };
+    const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
+    evaluate = async (expression) => {
+      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (!r.result) throw new Error(JSON.stringify(r.error ?? r));
+      if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description);
+      return r.result.result.value;
+    };
+    shot = async (name) => {
+      if (!SHOTS) return;
+      const r = await send('Page.captureScreenshot', { format: 'png' });
+      fs.mkdirSync(SHOTS, { recursive: true });
+      fs.writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from(r.result.data, 'base64'));
+    };
+    closeDriver = async () => ws.close();
+    await send('Runtime.enable');
+    await send('Page.enable');
+    await send('Page.reload');
+  } else {
+    const { webkit: wk } = await import('playwright');
+    webkit = await wk.launch();
+    const page = await (await webkit.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(URL_);
+    // WebKit keeps audio suspended until a user gesture (as Safari does): one real click on the page lets it start
+    await page.mouse.click(1, 1);
+    evaluate = (expression) => page.evaluate(expression);
+    shot = async (name) => {
+      if (!SHOTS) return;
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: path.join(SHOTS, name + '.png') });
+    };
+    closeDriver = async () => {};
   }
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((r) => (ws.onopen = r));
-  let id = 0;
-  const pending = {};
-  ws.onmessage = (m) => {
-    const d = JSON.parse(m.data);
-    if (d.id && pending[d.id]) { pending[d.id](d); delete pending[d.id]; }
-    else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
-    else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
-  };
-  const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
-  const evaluate = async (expression) => {
-    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (!r.result) throw new Error(JSON.stringify(r.error ?? r));
-    if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description);
-    return r.result.result.value;
-  };
-  const shot = async (name) => {
-    if (!SHOTS) return;
-    const r = await send('Page.captureScreenshot', { format: 'png' });
-    fs.mkdirSync(SHOTS, { recursive: true });
-    fs.writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from(r.result.data, 'base64'));
-  };
-  await send('Runtime.enable');
-  await send('Page.enable');
-  await send('Page.reload');
   await sleep(1500);
   // the sidebar eases between its folded and open widths: off here, so a section measures it settled
   await evaluate(`document.head.insertAdjacentHTML('beforeend', '<style>.layout, aside { transition: none !important; }</style>')`);
@@ -77,7 +103,6 @@ try {
     if (window.__toolshed.session) window.__toolshed.app.stop(false); // a running session folds the sidebar
     window.__toolshed.app.setLoop(null);
     if ($('stopGo').checked) $('stopGo').click();
-    if ($('rootOk').checked) $('rootOk').click();
     if ($('autoPlay').checked) $('autoPlay').click();
     if ($('autoOctave').checked) $('autoOctave').click();
     if ($('tensionOver').checked) { $('tensionOver').checked = false; $('tensionOver').dispatchEvent(new Event('change')); }
@@ -86,6 +111,7 @@ try {
     window.__toolshed.app.midiOut.port = null;
     window.__toolshed.app.settings.formPicks = {}; // no A/B picks on any progression
     window.__toolshed.app.settings.strictness = {}; // every drill Strict
+    window.__toolshed.app.settings.ruleModes = {}; // every rule on the dial
     if (!$('midiOutMine').checked) $('midiOutMine').click();
     if (!$('midiOutAuto').checked) $('midiOutAuto').click();
     if ($('shapesBtn').getAttribute('aria-pressed') === 'false') $('shapesBtn').click();
@@ -616,6 +642,45 @@ try {
     check(mo.allOff && mo.offsAfterStop > 0, `stop lets go of every MIDI note: ${JSON.stringify(mo)}`);
   });
 
+  // The iPad's MIDI path in Chrome: Web MIDI through the bridge shim over a fake native side. Its keyboard shows in
+  // the MIDI pill and Settings, notes played on it reach the app, and the app's MIDI out reaches its sound module.
+  await section('bridge', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__toolshed;
+      const { fake, restore } = await T.fakeMidiBridge();
+      await sleep(50);
+      const out = { pill: $('midiStatus').innerText, inputs: [...$('midiInput').options].map((o) => o.textContent), outputs: [...$('midiOutput').options].map((o) => o.textContent) };
+      // a note played on the bridge keyboard reaches the app: it goes on to a spy MIDI out, as the player's notes do
+      const heard = [];
+      T.app.midiOut.port = { send: (d) => heard.push([...d].join(',')) };
+      fake.play('fake-in', [0x90, 60, 100, 60, 0]);
+      await sleep(50);
+      out.heard = heard;
+      // MIDI out picked in Settings: the player's notes go through the shim to the fake module, scheduled ones on its clock
+      T.app.midiOut.port = null;
+      const sel = $('midiOutput'); sel.value = 'fake-out'; sel.dispatchEvent(new Event('change'));
+      out.port = T.app.midiOut.port?.name;
+      T.app.noteOn(64, 90, performance.now()); T.app.noteOff(64);
+      const at = performance.now() + 200; T.app.midiOut.noteOn(67, 80, at);
+      await sleep(20);
+      out.sent = fake.sent.map((s) => s.data.join(','));
+      out.hostOk = Math.abs(fake.sent.at(-1).host - fake.skew - at) < 5;
+      fake.unplug('fake-in');
+      await sleep(50);
+      out.afterUnplug = $('midiStatus').innerText;
+      sel.value = ''; sel.dispatchEvent(new Event('change'));
+      await restore();
+      T.app.midiOut.port = null;
+      return out;
+    })()`);
+    if (VERBOSE) console.log(r);
+    check(r.pill.includes('Bridge keyboard') && r.inputs.includes('Bridge keyboard') && r.outputs.includes('Bridge sound module'), `bridge ports listed: ${JSON.stringify(r)}`);
+    check(r.heard.join(' ') === '144,60,100 128,60,0', `a note on the bridge keyboard reaches the app: ${JSON.stringify(r.heard)}`);
+    check(r.port === 'Bridge sound module' && r.sent.includes('144,64,90') && r.sent.includes('128,64,0') && r.hostOk, `MIDI out through the bridge, on its clock: ${JSON.stringify(r)}`);
+    check(r.afterUnplug.includes('No MIDI'), `unplugging shows no MIDI: ${r.afterUnplug}`);
+  });
+
   // Pause: Space pauses (the clock holds on the next beat), Space again counts in a bar and goes on; grading carries on
   // The page follows the session: idle (no empty stats), playing (sidebar folded to icons, bigger chord), done
   // (the run's stats and log, until the settings change). The chart is a lead sheet: repeated chords greyed, % bars.
@@ -1025,33 +1090,45 @@ try {
 
   // Quick setup wizard: each page drives the sidebar controls; options follow the tab
   // Practice chords (Comping): 13 → alt splits the V, Approach adds a chord before each change; both reach the grader
+  // The root rule (once Root OK): Dial · Keep · Free on its row in What's graded, per drill; Free lets every style give
+  // a free colour up for the root, the chips and the session follow; Together's left hand has it too; not on Lines
   await section('rootok', async () => {
     const r = await evaluate(`(async () => {
-      const $ = (id) => document.getElementById(id);
+      const $ = (id) => document.getElementById(id), app = window.__toolshed.app;
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
       const chips = () => [...$('exRules').querySelectorAll('.rchip')].map((b) => b.textContent).join();
-      const shown = () => $('rootOkRow').style.display !== 'none';
-      const out = { lines: shown() };
+      const mode = (rule, m) => { $('gradedStrip').click(); document.querySelector('#gradedBody [data-mode="' + rule + ':' + m + '"]').click(); const on = document.querySelector('#gradedBody [data-mode^="' + rule + ':"][aria-pressed="true"]')?.dataset.mode; $('gradedClose').click(); return on; };
+      const out = { lines: !$('gradedStrip').hidden, sidebarGone: !$('rootOk') };
       $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('handSpan', '14');
       set('exercise', 'lh-rootless-4');
-      out.comping = shown();
       out.before = chips();
-      $('rootOk').click();
+      out.pressed = mode('root', 'free');
       out.after = chips();
-      out.drillAttr = $('exRules').querySelector('.rchip')?.dataset.drill;
-      out.sum = $('sumPlaying').textContent;
-      window.__toolshed.app.start();
+      out.strip = $('gradedStrip').querySelector('[data-rule="root"]')?.className;
+      out.stored = JSON.stringify(app.settings.ruleModes);
+      app.start();
       await new Promise((res) => setTimeout(res, 300));
       out.graded = window.__toolshed.session?.grading.grader?.drill?.id;
-      window.__toolshed.app.stop(false);
+      app.stop(false);
+      set('exercise', 'lh-shells-3');
+      out.otherDrill = chips().includes('root low') && !app.settings.ruleModes['lh-shells-3'];
+      set('exercise', 'lh-rootless-4');
+      out.keep = mode('root', 'keep') + ' ' + JSON.stringify(app.settings.ruleModes);
+      mode('root', 'dial');
+      out.dial = JSON.stringify(app.settings.ruleModes);
       $('tabTogether').click();
-      out.together = shown();
+      set('togetherLh', 'lh-rootless-4');
+      $('gradedStrip').click();
+      out.together = !!document.querySelector('#gradedBody [data-mode="root:free"]');
+      $('gradedClose').click();
       return out;
     })()`);
-    check(!r.lines && r.comping && r.together, 'root OK: on Comping and Together, not Lines: ' + JSON.stringify(r));
-    check(r.before.includes('no root') && !r.after.includes('no root') && r.drillAttr === 'lh-rootless-4+root', 'root OK: the rules chips allow the root: ' + r.before + ' → ' + r.after);
-    check(r.sum.includes('root OK'), 'root OK: in the Playing summary: ' + r.sum);
-    check(r.graded === 'lh-rootless-4+root', 'root OK: the session grades with the root version: ' + r.graded);
+    check(!r.lines && r.sidebarGone, 'root: no sidebar switch any more, and no rules strip on Lines: ' + JSON.stringify(r));
+    check(r.pressed === 'root:free' && r.before.includes('no root') && !r.after.includes('no root') && /free/.test(r.strip), 'root: Free on its row lets the root in, the chips and strip say so: ' + r.before + ' → ' + r.after + ' / ' + r.strip);
+    check(r.stored === '{"lh-rootless-4":{"root":"free"}}' && r.graded === 'lh-rootless-4~root:free', 'root: kept per drill, and the session grades with it: ' + r.stored + ' ' + r.graded);
+    check(r.otherDrill, 'root: another drill keeps its own');
+    check(r.keep === 'root:keep {"lh-rootless-4":{"root":"keep"}}' && r.dial === '{}', 'root: Keep, and back to the dial (not stored): ' + r.keep + ' / ' + r.dial);
+    check(r.together, 'root: Together\'s left hand has the switch too');
   });
 
   // The player's own voicings: built from a template, saved under Mine, graded by its rules (and why not), edited to
@@ -1107,7 +1184,7 @@ try {
       $('vbSave').click();
       out.closed = !$('voicer').open;
       out.drill = $('exercise').value; out.option = $('exercise').selectedOptions[0]?.textContent; out.level = pressed('compLevelSeg');
-      out.chips = chips(); out.editShown = !$('vbEdit').hidden; out.rootOkOff = $('rootOk').disabled;
+      out.chips = chips(); out.editShown = !$('vbEdit').hidden; T.app.settings.ruleModes[T.app.settings.exercise] = { root: 'free' }; out.rootOkOff = T.app.vid(T.app.settings.exercise) === T.app.settings.exercise; delete T.app.settings.ruleModes[T.app.settings.exercise];
       out.stored = JSON.parse(localStorage.getItem('toolshed-voicings') || '[]').map((x) => x.name).join();
       // play it: D F C on Dm7 (right), B F G on G7 (right notes, the root not on the bottom)
       $('startBtn').click();
@@ -1262,6 +1339,42 @@ try {
       out.together = stacks().length;
       return out;
     })()`));
+    // a change you play shows your voicing, and the changes after it lead on from it, as the hints do
+    Object.assign(r, await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__toolshed, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('exercise', 'lh-rootless-4');
+      const before = T.app.shapeCache.voicings.map((v) => v.join(' '));
+      const mine = before[0] === '48 52 53 57' ? [53, 57, 60, 64] : [48, 52, 53, 57]; // Dm7: the other rootless form
+      $('startBtn').click();
+      const S = T.session;
+      const at = async (beat) => { const t = S.tempoMap.beatToTime(beat); while (T.heardNow() < t) await sleep(2); };
+      await at(0.1); mine.forEach((n, i) => T.app.noteOn(n, 90, performance.now() + i * 8));
+      await at(1.5);
+      const after = T.app.shapeCache.voicings.map((v) => v.join(' '));
+      mine.forEach((n) => T.app.noteOff(n));
+      T.app.stop(false);
+      return { follow: { before, mine: mine.join(' '), after } };
+    })()`));
+    // a repeat's bars, drawn once, show the time through in view: at every stop, the chart's shape is the stepper's
+    Object.assign(r, await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      $('chartText').value = '|: C7sus | % | % | % | Gbmaj7#11 | % | C7sus | % :| 3/4 F Bb | Eb F | Db Eb | F G |';
+      $('chartText').dispatchEvent(new Event('input'));
+      $('tabComping').click(); $('handLeft').click(); set('compRange', 'full'); set('exercise', 'lh-quartal'); set('suggest', 'plan');
+      if (!$('hints').checked) $('hints').click();
+      await sleep(50);
+      const stops = [];
+      for (let i = 0; i < 9; i++) {
+        $('stepNext').click(); await sleep(20);
+        const now = $('nowChord').textContent.trim();
+        const sp = [...document.querySelectorAll('#chart .bar.cur .chords span[data-beat]')].find((s) => s.firstChild.textContent.trim() === now);
+        stops.push({ pos: $('stepPos').textContent, now, best: $('targets').querySelector('.tg-fig')?.dataset.best, shape: sp?.querySelector('.shape')?.title ?? '' });
+      }
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return { passes: stops };
+    })()`));
     check(r.lines === 0 && r.btnLines, 'shapes: none on Lines: ' + JSON.stringify(r));
     check(r.pairs.length === 4 && r.pairs.every((x) => x === '2'), 'shapes: guide-tone pairs light 2 keys per chord: ' + JSON.stringify(r.pairs));
     check(r.pairsGuide === '2,2,2,2', 'shapes: guide tones are marked (guide-tone pairs: all of them): ' + r.pairsGuide);
@@ -1269,6 +1382,10 @@ try {
     check(/voicing: \S+\d/.test(r.title ?? ''), 'shapes: hover names the notes: ' + r.title);
     check(r.off === 0 && r.on === 4, 'shapes: the switch hides and shows them: ' + r.off + ' / ' + r.on);
     check(r.together > 0, 'shapes: on Together, for the left hand: ' + r.together);
+    const f = r.follow;
+    check(f.after[0] === f.mine && f.after[1] !== f.before[1], 'shapes: follow what you play: ' + JSON.stringify(f));
+    const off = r.passes.filter((p) => !p.best || !p.shape.includes(p.best));
+    check(r.passes.length === 9 && off.length === 0, 'shapes: a repeat shows the time through in view: ' + JSON.stringify(off.length ? off : r.passes.map((p) => p.pos + ' ' + p.now)));
   });
 
   // A/B picks: the badge on a chord's shape opens the picker; a pick is heard, drawn, saved with the progression and planned
@@ -1429,9 +1546,9 @@ try {
       out.srcs = [...document.querySelectorAll('#gradedBody .gr-sec')].map((x) => x.dataset.src).join();
       out.rows = rows().join();
       const sw = (k) => document.querySelector('#gradedBody [data-set="' + k + '"]');
-      sw('rootOk').click();
-      out.rootOk = $('rootOk').checked + ' ' + app.settings.rootOk + ' ' + strip();
-      sw('rootOk').click();
+      document.querySelector('#gradedBody [data-mode="root:free"]').click();
+      out.rootOk = JSON.stringify(app.settings.ruleModes) + ' ' + strip();
+      document.querySelector('#gradedBody [data-mode="root:dial"]').click();
       sw('tension').click();
       out.tension = app.settings.tension + ' ' + app.chart.segments.filter((g) => g.added === 'tension').length;
       sw('tension').click();
@@ -1451,7 +1568,7 @@ try {
       app.start();
       await new Promise((res) => setTimeout(res, 200));
       $('gradedStrip').click();
-      out.locked = sw('rootOk').disabled && document.body.textContent.includes('Stop to change these');
+      out.locked = document.querySelector('#gradedBody [data-mode="root:dial"]').disabled && document.body.textContent.includes('Stop to change these');
       $('gradedClose').click();
       app.stop(false);
       $('tabTogether').click();
@@ -1462,7 +1579,7 @@ try {
     check(/^drill=Rootless.* \| notes=4 \| root=no root \| moves=±2 \| range=.+–.+ \| span=9th$/.test(r.strip), 'graded: the strip sums up the drill, notes, root, moves, range, span, each with its icon: ' + r.strip);
     check(r.open && r.srcs === 'drill,yours,chart,auto', 'graded: the dialog groups by source: ' + r.srcs);
     check(/notes.*root.*range.*span.*tension.*approach.*mud/.test(r.rows), 'graded: every rule listed: ' + r.rows);
-    check(r.rootOk.startsWith('true true') && !r.rootOk.includes('root=no root'), 'graded: Root OK from the dialog sets the sidebar and the rules: ' + r.rootOk);
+    check(r.rootOk.startsWith('{"lh-rootless-4":{"root":"free"}}') && !r.rootOk.includes('root=no root'), 'graded: the root\'s Free from the dialog sets the drill\'s rule: ' + r.rootOk);
     check(/^true [1-9]/.test(r.tension), 'graded: 13 → alt from the dialog splits the dominants: ' + r.tension);
     check(/^chromatic [1-9]\d* .*approach=chromatic/.test(r.approach), 'graded: approach chords from the dialog: ' + r.approach);
     check(r.forms && r.cleared, 'graded: A/B picks listed, and cleared: ' + JSON.stringify([r.forms, r.cleared]));
@@ -1502,9 +1619,9 @@ try {
       out.back = pressed($('gradedStrip'));
       // the dialog has the switch too, and says what bends
       $('gradedStrip').click();
-      out.dlg = pressed($('gradedBody')) + ' ' + document.querySelectorAll('#gradedBody .gr-row.bends').length + ' ' + ($('gradedBody').textContent.includes('bends at ≥4'));
+      out.dlg = pressed($('gradedBody')) + ' ' + document.querySelectorAll('#gradedBody .gr-row.bends').length + ' ' + ($('gradedBody').textContent.includes('breaks at ≥4'));
       $('gradedBody').querySelector('[data-strict="loose"]').click();
-      out.loose = app.settings.strictness['lh-rootless-alt'] + ' ' + $('gradedBody').textContent.includes('bends at ≥2');
+      out.loose = app.settings.strictness['lh-rootless-alt'] + ' ' + $('gradedBody').textContent.includes('breaks at ≥2');
       $('gradedClose').click();
       // the chart's shapes follow: Autumn Leaves at Loose bends somewhere, at Strict nowhere
       set('preset', 'autumn');
@@ -1757,7 +1874,7 @@ try {
         mode: S.mode, kind: S.lineKind, runsSel: $('lineRuns').getAttribute('aria-selected'),
         drills: [...$('exercise').options].map((o) => o.value).join(','),
         shownRows: ['runBox', 'runHandsRow', 'tolRow'].every(shown),
-        hiddenRows: ['togetherBox', 'rhHead', 'splitRow', 'suggestRow', 'handSpanRow', 'rootOkRow'].every((id) => !shown(id)),
+        hiddenRows: ['togetherBox', 'rhHead', 'splitRow', 'suggestRow', 'handSpanRow'].every((id) => !shown(id)),
         labels: [...document.querySelectorAll('#chart button.sc')].map((b) => b.textContent).join(','),
         sum: $('sumDrill').textContent, playing: $('sumPlaying').textContent,
         rhOnly: getComputedStyle(document.querySelector('#runHandsRow .hand-tag.lh')).display === 'none',
@@ -1984,7 +2101,7 @@ try {
         alts: [...$('monAlts').querySelectorAll('button')].map((b) => b.textContent), held: $('monitorPane').classList.contains('held') });
       const out = {};
       $('tabMonitor').click();
-      pick('monKey', '-1'); pick('monMode', 'major'); if (!$('monHold').checked) $('monHold').click(); if ($('monRootless').checked) $('monRootless').click(); $('monClear').click();
+      pick('monKey', '-1'); app.monitor.setScale('major'); if (!$('monHold').checked) $('monHold').click(); if ($('monRootless').checked) $('monRootless').click(); $('monClear').click();
       out.shown = { pane: getComputedStyle($('monitorPane')).display, chart: getComputedStyle($('chart')).display, start: $('startBtn').offsetParent === null,
         drill: getComputedStyle($('secDrill')).display, side: getComputedStyle($('secMonitor')).display, sel: $('tabMonitor').getAttribute('aria-selected') };
       { const sec = $('secMonitor'), was = sec.open; sec.open = false; await sleep(30);
@@ -2053,6 +2170,66 @@ try {
     check(!r.session, 'monitor: Space starts no band');
     check(r.noHold.chord === '—', `monitor: without Hold, letting go clears it: ${JSON.stringify(r.noHold)}`);
     check(r.back.pane === 'none' && r.back.chart !== 'none' && r.back.dots === 0, `monitor: leaving the tab puts the practice view back: ${JSON.stringify(r.back)}`);
+  });
+
+  // The Monitor's scale picker: a family, then a scale in it; the key spelled in it, its parent named, the piano dotted
+  await section('monscale', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__toolshed.app;
+      const pick = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('change')); };
+      const fam = (f) => $('monScale').querySelector('[data-fam="' + f + '"]').click();
+      const row = (id) => $('monScale').querySelector('[data-scale="' + id + '"]').click();
+      const rows = () => [...$('monScale').querySelectorAll('.ms-row')].map((b) => b.querySelector('.ms-name').textContent);
+      const dots = () => [...new Set([...app.keyboard.keys].filter(([, k]) => k.classList.contains('tgt')).map(([m]) => m % 12))].sort((a, b) => a - b).join();
+      const out = {};
+      $('tabMonitor').click(); $('secMonitor').open = true;
+      app.monitor.setScale('major'); pick('monKey', '0');
+      out.start = { chips: $('monScale').querySelectorAll('.ms-fam').length, rows: rows().length, on: $('monScale').querySelector('.ms-row.on .ms-name').textContent, dots: dots() };
+      fam('melodic');
+      out.browse = { rows: rows(), mode: app.settings.monMode, cur: $('monScale').querySelector('.ms-fam.cur').dataset.fam };
+      row('altered');
+      out.alt = { mode: app.settings.monMode, foot: $('monScaleFoot').textContent, dots: dots(), sum: $('sumMonitor').textContent,
+        strip: [...$('monScale').querySelectorAll('.ms-row.on .ms-strip i')].map((i) => i.textContent + (i.className ? ':' + i.className : '')) };
+      fam('harmonic');
+      out.ultra = [...$('monScale').querySelector('[data-scale="ultralocrian"] .ms-strip').children].at(-1).className;
+      fam('blues');
+      out.blues = { rows: rows(), cur: $('monScale').querySelector('.ms-fam.cur').dataset.fam };
+      row('blues-3-6');
+      out.b36 = { dots: dots(), foot: $('monScaleFoot').textContent };
+      app.noteOn(53, 80, performance.now()); app.noteOn(57, 80, performance.now()); app.noteOn(60, 80, performance.now()); app.noteOn(63, 80, performance.now());
+      out.f7 = { chord: $('monChord').textContent, sub: $('monSub').textContent };
+      [53, 57, 60, 63].forEach((m) => app.noteOff(m));
+      fam('symmetric'); row('half-whole');
+      const box = $('monScale').getBoundingClientRect(), aside = document.querySelector('aside').getBoundingClientRect();
+      out.fit = { over: $('monScale').scrollWidth - $('monScale').clientWidth, right: Math.round(box.right - aside.right),
+        rowsH: [...$('monScale').querySelectorAll('.ms-row')].map((b) => Math.round(b.getBoundingClientRect().height)) };
+      await sleep(30);
+      return out;
+    })()`);
+    await shot('monscale');
+    r.reload = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), app = window.__toolshed.app;
+      const stored = JSON.parse(localStorage.getItem('toolshed-settings') || '{}').monMode;
+      app.monitor.setScale('major'); $('monKey').value = '-1'; $('monKey').dispatchEvent(new Event('change'));
+      $('tabLines').click();
+      return { stored };
+    })()`);
+    check(r.start.chips === 8 && r.start.rows === 7 && r.start.on === 'Ionian' && r.start.dots === '0,2,4,5,7,9,11',
+      `monscale: eight family chips, Major's seven modes listed, Ionian picked: ${JSON.stringify(r.start)}`);
+    check(r.browse.rows.length === 7 && r.browse.rows[6] === 'Altered' && r.browse.mode === 'major' && r.browse.cur === 'major',
+      `monscale: a family chip only browses; the scale stays and its family keeps the mark: ${JSON.stringify(r.browse)}`);
+    check(r.alt.mode === 'altered' && /C Altered/.test(r.alt.foot) && /mode 7 of D♭ melodic minor/.test(r.alt.foot) && /C D♭ E♭ F♭ G♭ A♭ B♭/.test(r.alt.foot)
+      && r.alt.dots === '0,1,3,4,6,8,10' && r.alt.sum.startsWith('C altered') && r.alt.strip.join() === '1,♭2:fl,♭3:fl,♭4:fl,♭5:fl,♭6:fl,♭7:fl',
+      `monscale: C altered picked: spelled, its parent named, the summary and the degree strip: ${JSON.stringify(r.alt)}`);
+    check(r.ultra === 'dfl', `monscale: a double flat is drawn solid: ${r.ultra}`);
+    check(r.blues.rows.join() === 'Blues,Blues + ♮3,Blues + ♮3 ♮6,Gospel · Sunday,Composite blues' && r.blues.cur === 'melodic',
+      `monscale: the blues and gospel set: ${JSON.stringify(r.blues)}`);
+    check(/C E♭ E F G♭ G A B♭/.test(r.b36.foot) && r.b36.dots === '0,3,4,5,6,7,9,10',
+      `monscale: an 8-note scale spelled and dotted: ${JSON.stringify(r.b36)}`);
+    check(r.f7.chord === 'F7' && /IV7/.test(r.f7.sub) && !/outside/.test(r.f7.sub), `monscale: F7 in C blues + 3 6 is IV7, in the key: ${JSON.stringify(r.f7)}`);
+    check(r.fit.over <= 0 && r.fit.right <= 0 && Math.max(...r.fit.rowsH) <= 40, `monscale: the picker fits the sidebar: ${JSON.stringify(r.fit)}`);
+    check(r.reload.stored === 'half-whole', `monscale: the scale is saved: ${JSON.stringify(r.reload)}`);
   });
 
   await section('wizard', async () => {
@@ -2205,15 +2382,18 @@ try {
   });
 
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join('; ') : ''}`);
-  console.log(`${failed ? 'FAILED' : 'passed'}: ${passed} ok${failed ? ', some failed (above)' : ''} · sections: ${ran.join(', ')}`);
-  ws.close();
+  console.log(`${failed ? 'FAILED' : 'passed'} (${ENGINE}): ${passed} ok${failed ? ', some failed (above)' : ''} · sections: ${ran.join(', ')}`);
+  await closeDriver();
 } catch (e) {
   console.error(e);
   failed = true;
 } finally {
-  const exited = new Promise((r) => chrome.once('exit', r));
-  chrome.kill();
-  await Promise.race([exited, sleep(3000)]);
+  if (chrome) {
+    const exited = new Promise((r) => chrome.once('exit', r));
+    chrome.kill();
+    await Promise.race([exited, sleep(3000)]);
+  }
+  await webkit?.close();
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 process.exit(failed ? 1 : 0);

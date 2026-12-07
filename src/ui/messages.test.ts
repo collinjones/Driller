@@ -68,15 +68,15 @@ describe('voicing messages', () => {
     if (ok.kind !== 'voicing') throw new Error('no voicing');
     const bent = msg({ ...ok, bend: { bends: ['shape'], saved: 5, need: 4, ok: true, planned: false } });
     expect(bent.main).toContain('class="bent-tag"');
-    expect(bent.sub).toContain('Bent a rule (another inversion) to save 5 semitones');
-    expect(bent.log).toContain('bent: shape');
+    expect(bent.sub).toContain('Broke a rule (another inversion) to save 5 semitones');
+    expect(bent.log).toContain('broke: shape');
     const planned = msg({ ...ok, bend: { bends: ['root'], saved: 1, need: 4, ok: true, planned: true } });
-    expect(planned.sub).toContain('Bent a rule (the root in): it sets up the next changes');
+    expect(planned.sub).toContain('Broke a rule (the root in): it sets up the next changes');
     const wrong = strike(vg(), [57, 60, 64, 65], 0); // A C E F: not an A or B shape
     if (wrong.kind !== 'voicing') throw new Error('no voicing');
     const short = msg({ ...wrong, bend: { bends: ['shape'], saved: 1, need: 4, ok: false, planned: false } });
     expect(short.tone).toBe('bad');
-    expect(short.sub).toMatch(/^Bending \(another inversion\) counts only when it saves 4 semitones or more: this saved 1 semitone\. /);
+    expect(short.sub).toMatch(/^Breaking a rule \(another inversion\) counts only when it saves 4 semitones or more: this saved 1 semitone\. /);
     expect(msg({ ...wrong, bend: { bends: ['shape'], saved: null, need: 2, ok: false, planned: false } }).sub).toContain('there was nothing to move from');
   });
 

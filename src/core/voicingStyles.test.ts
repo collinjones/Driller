@@ -434,7 +434,8 @@ suite('the root option', () => {
   const rooted = (id: string) => drill(drillIdWithRoot(id, true));
   it('adds each shape with a free colour given up for the root, never the 3rd or 7th', () => {
     const d = rooted('lh-rootless-4');
-    expect(d.id).toBe('lh-rootless-4+root');
+    expect(d.id).toBe('lh-rootless-4~root:free'); // (the old '+root' still reads the same)
+    expect(drill('lh-rootless-4+root')).toBe(d);
     const cmaj = d.shapes!(ch('Cmaj7'));
     expect(cmaj).toContainEqual(expect.objectContaining({ rels: [4, 7, 11, 0], primary: false })); // E G B C
     for (const sh of cmaj) expect(sh.rels).toEqual(expect.arrayContaining([4, 11]));

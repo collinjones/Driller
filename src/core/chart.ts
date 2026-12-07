@@ -369,6 +369,20 @@ export function barGroups(chart: Chart, perRow = 4): BarGroup[] {
   return groups;
 }
 
+/**
+ * A beat as drawn (its bar's first time through) as played on the time through in view, where the player is at played
+ * bar `at` (-1: not started): the next time that bar is played from `at` on, or if it isn't played again, the last
+ * time it was. So on a repeat's 2nd time, its bars read as the 2nd time's, ahead and behind. Identity without repeats.
+ */
+export function passBeat(chart: Chart, drawnBeat: number, at: number): number {
+  if (!chart.form) return drawnBeat;
+  const { bar, beatInBar } = chart.barAt(drawnBeat);
+  const w = chart.form.played[bar.index].written;
+  const times = chart.form.played.flatMap((p, i) => (p.written === w ? [i] : []));
+  const i = times.find((k) => k >= at) ?? times[times.length - 1];
+  return chart.bars[i].startBeat + beatInBar + (drawnBeat - Math.floor(drawnBeat));
+}
+
 /** A chart-local beat as drawn: the same beat in its bar's first time through (identity without repeats). */
 export function pageBeat(chart: Chart, chartBeat: number): number {
   if (!chart.form) return chartBeat;

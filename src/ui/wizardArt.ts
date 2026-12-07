@@ -138,13 +138,6 @@ export function artStopGo(): string {
   );
 }
 
-/** Root OK: a rootless Cmaj7 with the root in place of the 9 (E G B C), the root marked. */
-export function artRootOk(): string {
-  const lo = 48, hi = 64;
-  const labels: Record<number, string> = { 52: '3', 55: '5', 59: '7', 60: 'R' };
-  return svg(keysBody(lo, hi, (m) => (m === 60 ? 'on' : labels[m] ? 'rose' : ''), { labels }));
-}
-
 /** Walking bass: a note on every beat; off = the two-feel, two notes a bar. */
 export function artWalking(on: boolean): string {
   const xs = on ? [12, 40, 68, 96] : [12, 68];

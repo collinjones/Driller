@@ -13,7 +13,7 @@ import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
 import { isRunDrill, type Turn } from '../core/runs';
 import { parsePicks, type ScalePicks } from '../core/scales';
-import { drillBaseId, getVoicingDrill, isStrictness, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Reach, type Strictness } from '../core/voicings';
+import { BENDS, bendableRules, drillBaseId, getVoicingDrill, isRuleMode, isStrictness, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Bend, type Reach, type RuleMode, type RuleModes, type Strictness } from '../core/voicings';
 
 export type Mode = 'lines' | 'comping' | 'together' | 'monitor';
 /** Lines' sub-tabs: target-note lines (guide tones, chord tones, the invented solo), or right-hand runs through the scales. */
@@ -65,7 +65,8 @@ export interface Settings {
   walking: boolean; // swing only
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
   chartShapes: boolean; // Comping and Together: each chord's suggested voicing drawn under it on the chart
-  rootOk: boolean; // Comping and Together's left hand: any style may give a free colour up for the root
+  /** Each voicing drill's own say on its bendable rules (root, shape, form, alter): dial, keep or free, by drill id (missing: dial). */
+  ruleModes: Record<string, RuleModes>;
   /** How firmly each voicing drill's preference rules hold, by the drill's own id (missing: Strict). */
   strictness: Record<string, Strictness>;
   tension: boolean; // Comping: resolving dominants split in two, natural (13) then altered
@@ -98,7 +99,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, rootOk: false, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -133,6 +134,8 @@ export function loadSettings(): Settings {
     if (!RUN_TOPS.includes(+s.runTop)) s.runTop = DEFAULTS.runTop;
     s.scalePicks = parsePicks(s.scalePicks);
     s.formPicks = parseFormPicks(s.formPicks);
+    s.ruleModes = parseRuleModes(s.ruleModes, (raw as { rootOk?: unknown }).rootOk === true, [s.compDrill, s.wideDrill, s.togetherLh]);
+    delete (s as { rootOk?: unknown }).rootOk;
     s.strictness = Object.fromEntries(Object.entries(s.strictness && typeof s.strictness === 'object' ? s.strictness : {}).filter(([, v]) => isStrictness(v) && v !== 'strict')) as Record<string, Strictness>;
     // the mix, each strength 0-1 (from before strengths: the devices that were on, at half strength)
     const old = (raw as { soloDevices?: unknown }).soloDevices;
@@ -272,4 +275,35 @@ export const strictnessFor = (s: Pick<Settings, 'strictness'>, drillId: string):
 export function setStrictness(s: Pick<Settings, 'strictness'>, drillId: string, level: Strictness): void {
   const id = drillBaseId(drillId);
   if (level === 'strict') delete s.strictness[id]; else s.strictness[id] = level;
+}
+
+/** A drill's rule modes, as the player set them (missing: dial). */
+export const ruleModesFor = (s: Pick<Settings, 'ruleModes'>, drillId: string): RuleModes => s.ruleModes[drillBaseId(drillId)] ?? {};
+
+/** Set how one of a drill's rules holds ('dial', the default, isn't stored). */
+export function setRuleMode(s: Pick<Settings, 'ruleModes'>, drillId: string, rule: Bend, mode: RuleMode): void {
+  const id = drillBaseId(drillId);
+  const m = { ...s.ruleModes[id] };
+  if (mode === 'dial') delete m[rule]; else m[rule] = mode;
+  if (Object.keys(m).length) s.ruleModes[id] = m; else delete s.ruleModes[id];
+}
+
+/**
+ * Stored rule modes, cleaned ('dial', the default, dropped). `rootOk`: from before rule modes, Root OK was on: the
+ * drills in use (`inUse`) get their root freed, as it was.
+ */
+export function parseRuleModes(raw: unknown, rootOk: boolean, inUse: string[]): Record<string, RuleModes> {
+  const out: Record<string, RuleModes> = {};
+  for (const [id, m] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    const clean = Object.fromEntries(BENDS.filter((k) => isRuleMode((m as RuleModes)?.[k]) && (m as RuleModes)[k] !== 'dial').map((k) => [k, (m as RuleModes)[k]]));
+    if (Object.keys(clean).length) out[id] = clean;
+  }
+  if (rootOk) {
+    for (const id of inUse) {
+      if (!isVoicingDrill(id) || !bendableRules(id).includes('root')) continue;
+      const base = drillBaseId(id);
+      out[base] = { ...out[base], root: out[base]?.root ?? 'free' };
+    }
+  }
+  return out;
 }

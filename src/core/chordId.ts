@@ -5,22 +5,12 @@
 // spells the notes as they are in it, and gives each reading its Roman numeral (ii7, V7/vi, bVII7).
 import { mod, parseNote, spell, type SpelledNote } from './notes';
 import { MAJOR_KEYS, MINOR_KEYS } from './keys';
+import { isKeyScale, keyScale } from './keyScales';
 
-export type ScaleMode = 'major' | 'minor' | 'dorian' | 'phrygian' | 'lydian' | 'mixolydian' | 'locrian' | 'harmonic' | 'melodic';
-
-export const SCALE_MODES: { id: ScaleMode; name: string; semis: number[]; minor: boolean }[] = [
-  { id: 'major', name: 'Major', semis: [0, 2, 4, 5, 7, 9, 11], minor: false },
-  { id: 'minor', name: 'Minor', semis: [0, 2, 3, 5, 7, 8, 10], minor: true },
-  { id: 'dorian', name: 'Dorian', semis: [0, 2, 3, 5, 7, 9, 10], minor: true },
-  { id: 'phrygian', name: 'Phrygian', semis: [0, 1, 3, 5, 7, 8, 10], minor: true },
-  { id: 'lydian', name: 'Lydian', semis: [0, 2, 4, 6, 7, 9, 11], minor: false },
-  { id: 'mixolydian', name: 'Mixolydian', semis: [0, 2, 4, 5, 7, 9, 10], minor: false },
-  { id: 'locrian', name: 'Locrian', semis: [0, 1, 3, 5, 6, 8, 10], minor: true },
-  { id: 'harmonic', name: 'Harmonic minor', semis: [0, 2, 3, 5, 7, 8, 11], minor: true },
-  { id: 'melodic', name: 'Melodic minor', semis: [0, 2, 3, 5, 7, 9, 11], minor: true },
-];
-export const isScaleMode = (m: unknown): m is ScaleMode => SCALE_MODES.some((x) => x.id === m);
-const modeOf = (m: ScaleMode) => SCALE_MODES.find((x) => x.id === m)!;
+/** A key's scale: an id from `keyScales` (major, dorian, altered, blues, half-whole...). */
+export type ScaleMode = string;
+export const isScaleMode = isKeyScale;
+const modeOf = keyScale;
 
 /** A key to hear chords in: its tonic (pitch class) and mode. */
 export interface KeyCtx { tonic: number; mode: ScaleMode }
@@ -57,6 +47,7 @@ export interface ChordReading {
   diatonic?: boolean;
 }
 
+const MAJOR_SEMIS = [0, 2, 4, 5, 7, 9, 11];
 const DEFAULT_ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 /** The degree (0-based, from the tonic) a chromatic root is spelled on: flats (bII bIII bV bVI bVII), but #IV off dominants. */
 const CHROMA_DEG: Record<number, number> = { 1: 1, 3: 2, 6: 4, 8: 5, 10: 6 };
@@ -68,10 +59,11 @@ function awkward(name: string, key: KeyCtx | null | undefined): boolean {
   return !key || !keySpellings(key).includes(name);
 }
 
-/** The key's scale, spelled (D E F# G A B C# in D major). */
-function keySpellings(key: KeyCtx): string[] {
+/** The key's scale, spelled (D E F# G A B C# in D major; C E♭ F G♭ G B♭ in C blues). */
+export function keySpellings(key: KeyCtx): string[] {
   const tonic = parseNote(tonicName(key));
-  return modeOf(key.mode).semis.map((s, i) => spell(tonic, i + 1, s));
+  const m = modeOf(key.mode);
+  return m.semis.map((s, i) => spell(tonic, m.degrees[i], s));
 }
 
 /** A root's name: as it is in the key (diatonic, or as a flat/sharp degree of it), or a plain one with no key. */
@@ -79,10 +71,11 @@ function rootSpelling(pc: number, key: KeyCtx | null | undefined, dominant: bool
   if (!key) return parseNote(DEFAULT_ROOTS[pc]);
   const tonic = parseNote(tonicName(key));
   const rel = mod(pc - key.tonic, 12);
-  const semis = modeOf(key.mode).semis;
-  let deg = semis.indexOf(rel);
+  const m = modeOf(key.mode);
+  const at = m.semis.indexOf(rel);
+  let deg = at >= 0 ? m.degrees[at] - 1 : -1;
   if (deg < 0) {
-    const major = SCALE_MODES[0].semis;
+    const major = MAJOR_SEMIS;
     deg = major.includes(rel) ? major.indexOf(rel) : rel === 6 && !dominant ? 3 : CHROMA_DEG[rel];
   }
   const name = spell(tonic, deg + 1, rel);
@@ -243,7 +236,8 @@ export function identifyChord(midis: readonly number[], key?: KeyCtx | null, max
   if (pcs.length < (fixed === null ? 3 : 2)) return [];
   const bass = mod(notes[0], 12);
   const scale = key ? scalePcs(key) : null;
-  const semis = key ? modeOf(key.mode).semis : null;
+  // stacking 3rds for each degree's own chord (ii7, V7) only makes sense in a 7-note scale
+  const semis = key && modeOf(key.mode).semis.length === 7 ? modeOf(key.mode).semis : null;
   const out: ChordReading[] = [];
   // a plain triad (major, minor, sus) over one of its notes: never heard as a rootless voicing
   const triad = pcs.length === 3 && pcs.some((r) => {
@@ -271,20 +265,20 @@ export function identifyChord(midis: readonly number[], key?: KeyCtx | null, max
 
     let numeral: string | undefined;
     let diatonic: boolean | undefined;
-    if (key && scale && semis) {
+    if (key && scale) {
       const deg = mod(root - key.tonic, 12);
       const inScale = scale.includes(root);
       diatonic = pcs.every((p) => scale.includes(p));
       if (!inScale) score += played ? 1 : 1.5;
       if (diatonic) score -= 0.5;
-      const d = semis.indexOf(deg);
-      if (d >= 0) {
+      const d = semis ? semis.indexOf(deg) : -1;
+      if (semis && d >= 0) {
         const dq = diatonicQuality(semis, d);
         if (r.quality === dq || (dq === '7' && r.quality === '7sus4') || r.quality.replace('6', 'maj7') === dq) score -= 0.5;
       }
       numeral = numeralOf(deg, r.quality, r.third === 3 && !r.quality.startsWith('+'), dominant);
       // a secondary dominant: a dominant (or vii°7) leading to a chord of the key other than I
-      if ((dominant || r.quality === '7#5' || r.quality === '7b5') && deg !== 7) {
+      if (semis && (dominant || r.quality === '7#5' || r.quality === '7b5') && deg !== 7) {
         const to = mod(deg - 7, 12);
         const td = semis.indexOf(to);
         if (td > 0 && !diatonicQuality(semis, td).startsWith('m7b5') && !diatonicQuality(semis, td).startsWith('dim')) {

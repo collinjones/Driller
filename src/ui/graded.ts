@@ -4,7 +4,7 @@
 // sums it up; its dialog lists it all, with the switches that change it. Read off the same DrillRules the grader
 // and the rules chips use. Pure: no DOM.
 import { APPROACHES, type Approach } from '../core/reharm';
-import { BEND_AT, handSpanName, STRICTNESS, type Strictness, type VoicingDrill } from '../core/voicings';
+import { BEND_AT, handSpanName, STRICTNESS, type Bend, type RuleMode, type RuleModes, type Strictness, type VoicingDrill } from '../core/voicings';
 import type { DrillRules, RootRule } from '../core/voicingRules';
 import { midiName } from '../core/notes';
 import type { Range } from '../core/voicings';
@@ -17,9 +17,10 @@ export type GradedSource = 'drill' | 'yours' | 'chart' | 'auto';
 /** How firm it is: fixed never bends; style is the drill itself; a preference is how the style is usually played. */
 export type Tier = 'fixed' | 'style' | 'pref';
 
-/** A rule's control in the dialog: a switch or a select mirroring the sidebar's, or a button. */
+/** A rule's control in the dialog: a switch or a select mirroring the sidebar's, a button, or how a preference rule holds. */
 export type GradedControl =
-  | { kind: 'switch'; setting: 'rootOk' | 'tension'; label: string; on: boolean; off?: string }
+  | { kind: 'switch'; setting: 'tension'; label: string; on: boolean; off?: string }
+  | { kind: 'mode'; rule: Bend; value: RuleMode }
   | { kind: 'select'; setting: 'approach'; value: string; options: { id: string; name: string }[] }
   | { kind: 'action'; action: 'clearForms' | 'range' | 'editVoicing'; label: string };
 
@@ -29,7 +30,9 @@ export interface GradedRule {
   tier: Tier;
   /** Its picture, on the strip and in the dialog (tinted by tier). */
   icon: IconName;
-  /** A few words: the rule as it stands. */
+  /** What it is, in a word or two (Range, Root, Must have): read before its value. */
+  label: string;
+  /** A few words: the rule as it stands, after its label. */
   text: string;
   /** One line more, for the dialog and the hover. */
   detail: string;
@@ -37,7 +40,10 @@ export interface GradedRule {
   short?: string;
   /** The rules dialog's section with its examples. */
   sec?: RuleSection;
-  control?: GradedControl;
+  /** Its controls, right of its examples: the first may take the examples' place when it has none. */
+  controls?: GradedControl[];
+  /** How the player holds it (a preference rule that can bend): dial, keep or free. */
+  mode?: RuleMode;
   /** At the strictness chosen, this rule may bend where keeping it costs a big move. */
   bends?: boolean;
 }
@@ -48,7 +54,9 @@ export interface GradedInput {
   rules: DrillRules;
   /** The player's own voicing (Mine): its rules set the root, and it can be edited. */
   mine: boolean;
-  rootOk: boolean;
+  /** The drill's rules that can bend, keep or be freed, and how the player holds each (missing: dial). */
+  bendable: Bend[];
+  modes: RuleModes;
   /** Chords of the chart as played with an A/B pick. */
   forms: number;
   /** 13 → alt (Comping only; null elsewhere): on, whether the drill has colours for it, dominants it splits. */
@@ -64,18 +72,18 @@ export interface GradedInput {
 }
 
 const ROOT: Record<RootRule, [string, string]> = {
-  bottom: ['root on the bottom', 'Every voicing stands on its root.'],
-  none: ['no root', 'The bass has the root: leave it out.'],
-  inside: ['root inside', 'The root may sit inside the voicing, never on the bottom.'],
-  optional: ['root optional', 'The root may be played or left out.'],
+  bottom: ['on the bottom', 'Every voicing stands on its root.'],
+  none: ['left out', 'The bass has the root: leave it out.'],
+  inside: ['inside, never lowest', 'The root may sit inside the voicing, never on the bottom.'],
+  optional: ['optional', 'The root may be played or left out.'],
 };
 
 const ROOT_SHORT: Record<RootRule, string> = { bottom: 'root low', none: 'no root', inside: 'root inside', optional: 'root any' };
 
 const DOMINANT = {
-  alter: ['resolving V altered', 'A plain dominant that resolves takes ♭9, ♯9 or ♭13.'],
-  natural: ['plain V natural', 'A plain dominant keeps natural colours (9, 13) unless altered ones are written.'],
-  free: ['plain V: any colour', 'A plain dominant may take natural or altered colours.'],
+  alter: ['altered when it resolves', 'A plain dominant (nothing written) that resolves takes ♭9, ♯9 or ♭13.', 'domAlter'],
+  natural: ['natural', 'A plain dominant keeps natural colours (9, 13) unless altered ones are written.', 'domNatural'],
+  free: ['any colour', 'A plain dominant may take natural or altered colours.', 'domFree'],
 } as const;
 
 const list = (labels: string[]) => labels.map(pretty).join(' ');
@@ -102,98 +110,115 @@ export function gradedRules(i: GradedInput): GradedRule[] {
   // ---- the drill
   const [usual, ...other] = r.sizes;
   out.push({
-    id: 'notes', icon: 'stack', source: 'drill', tier: 'style', sec: 'shapes', text: `${usual.size} notes`, short: String(usual.size),
-    detail: other.length ? `${usual.size} notes; ${other.map((o) => `${o.size} on ${o.syms.map(pretty).join(', ')}`).join('; ')}.` : `Every voicing has ${usual.size} notes.`,
+    id: 'notes', icon: `notes${Math.min(6, Math.max(2, usual.size))}` as IconName, source: 'drill', tier: 'style', sec: 'shapes',
+    label: 'Notes', text: other.length ? `${usual.size} per voicing (${other.map((o) => `${o.size} on ${o.syms.map(pretty).join(', ')}`).join('; ')})` : `${usual.size} per voicing`, short: String(usual.size),
+    detail: `How many keys a voicing holds down: ${usual.size}${other.length ? `, except ${other.map((o) => `${o.size} on ${o.syms.map(pretty).join(', ')}`).join('; ')}` : ''}.`,
   });
   const hold = r.hold.some((h) => h.labels.length);
   if (hold) {
     const all = common(r.hold), more = r.hold.some((h) => h.labels.length > all.length);
-    out.push({ id: 'hold', icon: 'guide', source: 'drill', tier: 'style', sec: 'shapes', text: all.length ? `holds ${all.map(pretty).join(' + ')}${more ? ' (+ more by chord)' : ''}` : 'holds its chord tones', detail: `Every voicing keeps ${perFamily(r.hold)}.` });
+    out.push({
+      id: 'hold', icon: 'mustHold', source: 'drill', tier: 'style', sec: 'shapes', label: 'Must have',
+      text: all.length ? `${all.map(pretty).join(' + ')}${more ? ', more on some chords' : ''}` : 'its chord tones',
+      detail: `Notes every voicing needs: one missing and it's wrong, whatever else it has. ${r.hold.length > 1 || r.hold[0]?.sym ? 'By chord: ' : ''}${perFamily(r.hold)}.`,
+    });
   }
+  const shapeCount = r.shapes?.map((f) => `${pretty(f.sym)} ${f.shapes.length + f.more}`).join(', ');
   out.push(r.shapes
-    ? { id: 'shapes', icon: 'shape', source: 'drill', tier: 'pref', sec: 'shapes', text: 'its shapes only', detail: `Only the drill's shapes count, stacked as listed (${r.shapes.map((f) => `${pretty(f.sym)}: ${f.shapes.length + f.more}`).join(', ')}).` }
-    : { id: 'shapes', icon: 'shape', source: 'drill', tier: 'pref', sec: 'shapes', text: 'any spacing', detail: 'Any stacking of the right notes counts, within the width and spacing rules.' });
+    ? { id: 'shapes', icon: 'shape', source: 'drill', tier: 'pref', sec: 'shapes', label: 'Shapes', text: "this style's only", detail: `The right notes aren't enough: they must be stacked the way this style stacks them, in one of its shapes (${shapeCount}). The examples show them.` }
+    : { id: 'shapes', icon: 'shape', source: 'drill', tier: 'pref', sec: 'shapes', label: 'Shapes', text: 'any stacking', detail: 'The right notes in any order count, within the width and spacing rules.' });
   const [rootText, rootDetail] = ROOT[r.root.rule];
   const rootException = r.root.except.length ? ` (${r.root.except.map((e) => `${pretty(e.sym)}: ${ROOT[e.rule][0]}`).join(', ')})` : '';
   out.push({
-    id: 'root', icon: r.root.rule === 'none' ? 'noRoot' : 'root', source: 'drill', tier: 'pref', sec: 'shapes', text: rootText, short: ROOT_SHORT[r.root.rule],
-    detail: rootDetail + rootException + (i.mine ? ' Your voicing sets this in its rules.' : i.rootOk ? ' Root OK is on: a free colour may give way to the root.' : ''),
-    control: i.mine ? { kind: 'action', action: 'editVoicing', label: 'Edit your voicing' }
-      : { kind: 'switch', setting: 'rootOk', label: 'Root OK', on: i.rootOk },
+    id: 'root', icon: r.root.rule === 'none' ? 'noRoot' : 'root', source: 'drill', tier: 'pref', sec: 'shapes', label: 'Root', text: rootText, short: ROOT_SHORT[r.root.rule],
+    detail: rootDetail + rootException + (i.mine ? ' Your voicing sets this in its rules.' : ''),
+    ...(i.mine ? { controls: [{ kind: 'action', action: 'editVoicing', label: 'Edit your voicing' }] } : {}),
   });
   if (r.colours.some((c) => c.labels.some((l) => l !== 'R'))) {
-    out.push({ id: 'colours', icon: 'palette', source: 'drill', tier: 'pref', sec: 'shapes', text: 'may add colours', detail: `${perFamily(r.colours.map((c) => ({ ...c, labels: c.labels.filter((l) => l !== 'R') })))}. A written colour is always played.` });
+    out.push({ id: 'colours', icon: 'palette', source: 'drill', tier: 'pref', sec: 'shapes', label: 'Colours', text: 'extras allowed', detail: `Notes a voicing may add beyond the chord: ${perFamily(r.colours.map((c) => ({ ...c, labels: c.labels.filter((l) => l !== 'R') })))}. A colour written in the symbol must be played.` });
   }
   if (r.dominants !== 'none') {
-    const [text, detail] = DOMINANT[r.dominants];
-    out.push({ id: 'dominants', icon: 'resolve', source: 'drill', tier: 'pref', sec: 'dominants', text, detail });
+    const [text, detail, ico] = DOMINANT[r.dominants];
+    out.push({ id: 'dominants', icon: ico, source: 'drill', tier: 'pref', sec: 'dominants', label: 'Dominants', text, detail });
   }
   out.push({
-    id: 'width', icon: 'width', source: 'drill', tier: 'style', sec: 'width', text: `≤ ${r.width} semitones wide`,
-    detail: `Bottom to top at most ${r.width} semitones${r.handSpan !== undefined && r.handSpan < r.maxSpan ? ' (your hand span is narrower than the drill allows)' : ''}.`,
+    id: 'width', icon: 'width', source: 'drill', tier: 'style', sec: 'width', label: 'Width', text: `≤ ${r.width} semitones`,
+    detail: `Bottom note to top note, at most ${r.width} semitones${r.handSpan !== undefined && r.handSpan < r.maxSpan ? ' (your hand span is narrower than the drill allows)' : ''}.`,
   });
-  out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', text: `moves within ${r.leeway} of the smoothest`, short: `±${r.leeway}`, detail: `A voicing counts as a smooth move if it moves at most ${r.leeway} semitones more than the smoothest one (or the best plan ahead).` });
+  out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: `within ${r.leeway} of the smoothest`, short: `±${r.leeway}`, detail: `From one chord to the next, your notes may move at most ${r.leeway} semitones more in all than the smoothest voicing would (or the best plan ahead).` });
 
   // ---- the player's settings
   out.push({
-    id: 'range', icon: 'range', source: 'yours', tier: 'fixed', text: rangeText(r.range), short: rangeText(r.range),
-    detail: `Every note between ${rangeText(r.range)}${left ? ' (the left hand)' : ' (both hands)'}.`,
-    control: { kind: 'action', action: 'range', label: 'Change the range' },
+    id: 'range', icon: 'range', source: 'yours', tier: 'fixed', label: 'Range', text: rangeText(r.range), short: rangeText(r.range),
+    detail: `The lowest and highest notes a voicing may use${left ? ' (the left hand)' : ' (both hands)'}: ${rangeText(r.range)}.`,
+    controls: [{ kind: 'action', action: 'range', label: 'Change the range' }],
   });
   if (left && r.handSpan !== undefined) {
-    out.push({ id: 'span', icon: 'hand', source: 'yours', tier: 'fixed', text: `hand span ${handSpanName(r.handSpan)}`, short: handSpanName(r.handSpan).replace(/^an? /, ''), detail: 'Nothing wider is suggested or accepted.', control: { kind: 'action', action: 'range', label: 'Change the hand span' } });
+    out.push({ id: 'span', icon: 'hand', source: 'yours', tier: 'fixed', label: 'Hand span', text: handSpanName(r.handSpan), short: handSpanName(r.handSpan).replace(/^an? /, ''), detail: 'The widest your hand reaches: nothing wider is suggested or accepted.', controls: [{ kind: 'action', action: 'range', label: 'Change the hand span' }] });
   }
 
   // ---- this chart
   if (i.forms) {
-    out.push({ id: 'forms', icon: 'ab', source: 'chart', tier: 'pref', text: `${s(i.forms, 'chord')} with an A/B pick`, short: String(i.forms), detail: 'These chords take only the form you picked from the A/B badge under their shape.', control: { kind: 'action', action: 'clearForms', label: 'Clear the A/B picks' } });
+    out.push({ id: 'forms', icon: 'ab', source: 'chart', tier: 'pref', label: 'A/B picks', text: s(i.forms, 'chord'), short: String(i.forms), detail: 'These chords take only the form you picked from the A/B badge under their shape.', controls: [{ kind: 'action', action: 'clearForms', label: 'Clear the A/B picks' }] });
   }
   if (i.tension) {
     const t = i.tension;
     out.push({
-      id: 'tension', icon: 'spark', source: 'chart', tier: 'pref', text: !t.matters ? '13 → alt: no colours to alter' : t.on ? `13 → alt: ${s(t.split, 'dominant')} split` : '13 → alt off',
+      id: 'tension', icon: 'spark', source: 'chart', tier: 'pref', label: '13 → alt', text: !t.matters ? 'no colours to alter' : t.on ? `${s(t.split, 'dominant')} split` : 'off',
       short: t.on && t.matters ? 'alt' : undefined,
       detail: 'Each resolving dominant split in two, natural then altered.',
-      control: { kind: 'switch', setting: 'tension', label: 'Split', on: t.on, off: t.matters ? undefined : 'This drill has no colours: natural and altered sound the same.' },
+      controls: [{ kind: 'switch', setting: 'tension', label: 'Split', on: t.on, off: t.matters ? undefined : 'This drill has no colours: natural and altered sound the same.' }],
     });
   }
   if (i.approach) {
     const a = i.approach, name = APPROACHES.find((x) => x.id === a.id)?.name ?? a.id;
     out.push({
-      id: 'approach', icon: 'approach', source: 'chart', tier: 'pref', text: a.id === 'off' ? 'approach chords off' : `approach chords: ${name.toLowerCase()} (${a.added} added)`,
+      id: 'approach', icon: 'approach', source: 'chart', tier: 'pref', label: 'Approach chords', text: a.id === 'off' ? 'off' : `${name.toLowerCase()} (${a.added} added)`,
       short: a.id === 'off' ? undefined : name.toLowerCase(),
       detail: 'An extra chord on the last beat before each change.',
-      control: { kind: 'select', setting: 'approach', value: a.id, options: APPROACHES.map((x) => ({ id: x.id, name: x.name })) },
+      controls: [{ kind: 'select', setting: 'approach', value: a.id, options: APPROACHES.map((x) => ({ id: x.id, name: x.name })) }],
     });
   }
 
   // ---- the app's own
-  out.push({ id: 'mud', icon: 'mud', source: 'auto', tier: 'fixed', sec: 'mud', text: 'no muddy bottom', detail: 'Close intervals blur low down: each has a lowest note it may start on.' });
+  out.push({ id: 'mud', icon: 'mud', source: 'auto', tier: 'fixed', sec: 'mud', label: 'Low notes', text: 'spread out, not muddy', detail: 'Close intervals blur low down: each has a lowest note it may start on.' });
   if (i.exceptions) {
-    out.push({ id: 'exceptions', icon: 'warn', source: 'auto', tier: 'fixed', sec: 'exceptions', text: `${s(i.exceptions, 'chord')} stretch the range`, short: String(i.exceptions), detail: `Nothing keeping every rule fits ${rangeText(r.range)} for ${i.exceptions === 1 ? 'this chord' : 'these chords'}, so the register stretches (the notes and the shape never do).` });
+    out.push({ id: 'exceptions', icon: 'warn', source: 'auto', tier: 'fixed', sec: 'exceptions', label: 'Exceptions', text: `${s(i.exceptions, 'chord')} stretch the range`, short: String(i.exceptions), detail: `Nothing keeping every rule fits ${rangeText(r.range)} for ${i.exceptions === 1 ? 'this chord' : 'these chords'}, so the register stretches (the notes and the shape never do).` });
   }
-  // which preference rules bend at this strictness, and what bending must save
-  if (i.strictness !== 'strict') {
-    const at = BEND_AT[i.strictness];
-    const base = i.drill.strict ?? i.drill;
-    const can: Record<string, boolean> = {
-      root: !i.mine && !i.rootOk && !!base.shapes,
-      shapes: !!base.looseShapes,
-      forms: true,
-      dominants: !!base.alterResolving,
-    };
-    for (const r of out) {
-      if (!can[r.id]) continue;
+  // the preference rules that can bend ("break", to the player): how the player holds each (its own switch), and whether it breaks now
+  const at = i.strictness === 'strict' ? null : BEND_AT[i.strictness];
+  for (const r of out) {
+    const rule = RULE_BEND[r.id];
+    if (!rule || !i.bendable.includes(rule)) continue;
+    const mode = i.modes[rule] ?? 'dial';
+    r.mode = mode;
+    r.controls = [...(r.controls ?? []), { kind: 'mode', rule, value: mode }];
+    if (mode === 'free') {
+      r.detail += ' Free: always allowed (suggested where it helps).';
+      r.short ??= FREE_SHORT[r.id];
+    } else if (mode === 'keep') {
+      r.detail += ' Kept: never broken.';
+    } else if (at !== null) {
       r.bends = true;
-      r.detail += ` Bends where it saves ${at} semitones or more.`;
+      r.detail += ` May be broken where that saves ${at}+ semitones of movement.`;
       r.short ??= BEND_SHORT[r.id]; // a rule that can bend is on the strip, so it shows at a glance
     }
   }
   return out;
 }
 
-/** The strip's words for rules shown there only while they can bend. */
+/** Which bendable rule each row is. */
+const RULE_BEND: Record<string, Bend> = { root: 'root', shapes: 'shape', forms: 'form', dominants: 'alter' };
+/** The strip's words for rules shown there only while they can bend, or are free. */
 const BEND_SHORT: Record<string, string> = { shapes: 'shape', dominants: 'alt V' };
+const FREE_SHORT: Record<string, string> = { shapes: 'any inversion', dominants: 'V free' };
+
+/** How a rule holds: each mode's icon, name and words. */
+export const MODES: { id: RuleMode; name: string; icon: IconName; tip: string }[] = [
+  { id: 'dial', name: 'Dial', icon: 'dial', tip: 'Follows the strictness: kept at Strict, broken where it saves a jump at Flexible and Loose' },
+  { id: 'keep', name: 'Keep', icon: 'lock', tip: 'Never broken, at any strictness' },
+  { id: 'free', name: 'Free', icon: 'unlock', tip: 'Always allowed, and suggested where it saves movement' },
+];
 
 /** The strictness switch: three levels, each its icon, the chosen one pressed. */
 export const STRICT_ICONS: Record<Strictness, IconName> = { strict: 'lock', flexible: 'dial', loose: 'unlock' };
@@ -215,10 +240,10 @@ export const SOURCES: { id: GradedSource; name: string; icon: IconName }[] = [
   { id: 'auto', name: 'Always', icon: 'lock' },
 ];
 
-export const TIERS: Record<Tier, { name: string; tip: string; icon: IconName }> = {
-  fixed: { name: 'Fixed', tip: 'never bends: your hand and your range', icon: 'lock' },
-  style: { name: 'Style', tip: 'what makes the voicing this style', icon: 'gem' },
-  pref: { name: 'Preference', tip: 'how the style is usually played, not what makes it the style', icon: 'dial' },
+export const TIERS: Record<Tier, { name: string; phrase: string; tip: string; icon: IconName }> = {
+  fixed: { name: 'Fixed', phrase: 'never breaks', tip: 'your hand, your range, the sound: never broken', icon: 'lock' },
+  style: { name: 'Style', phrase: 'defines it', tip: 'what makes the voicing this style: never broken', icon: 'gem' },
+  pref: { name: 'Preference', phrase: 'can break', tip: 'how the style is usually played: may be broken where it saves a jump, at Flexible and Loose', icon: 'dial' },
 };
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -231,7 +256,7 @@ const tile = (r: GradedRule) =>
 export function gradedStripHtml(name: string, rules: GradedRule[], level: Strictness = 'strict', locked = false): string {
   return `<span class="gs-item gs-name">${icon('target')}<span>${esc(pretty(name))}</span></span>`
     + rules.filter((r) => r.short).map((r) =>
-      `<span class="gs-item t-${r.tier}${r.bends ? ' bends' : ''}" data-rule="${r.id}" data-tip="${esc(`${r.text}. ${r.detail}`)}">${icon(r.icon)}<span>${esc(pretty(r.short!))}</span></span>`).join('')
+      `<span class="gs-item t-${r.tier}${r.bends ? ' bends' : ''}${r.mode === 'free' ? ' free' : ''}" data-rule="${r.id}" data-tip="${esc(`${r.label}: ${pretty(r.text)}. ${r.detail}`)}">${icon(r.icon)}<span>${esc(pretty(r.short!))}</span></span>`).join('')
     + strictnessSwitch(level, locked) + `<span class="gs-more">${icon('info')}</span>`;
 }
 
@@ -240,6 +265,9 @@ function control(c: GradedControl, locked: boolean): string {
   switch (c.kind) {
     case 'switch':
       return `<label class="gr-switch"${c.off ? ` data-tip="${esc(c.off)}"` : ''}><input type="checkbox" data-set="${c.setting}"${c.on ? ' checked' : ''}${locked || c.off ? ' disabled' : ''}> ${c.label}</label>`;
+    case 'mode':
+      return `<span class="gr-mode" role="group" aria-label="How this rule holds">${MODES.map((m) =>
+        `<button type="button" data-mode="${c.rule}:${m.id}" aria-pressed="${m.id === c.value}" data-tip="${esc(`${m.name}: ${m.tip}`)}" aria-label="${m.name}"${dis}>${icon(m.icon)}</button>`).join('')}</span>`;
     case 'select':
       return `<select data-set="${c.setting}"${dis}>${c.options.map((o) => `<option value="${o.id}"${o.id === c.value ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
     case 'action': {
@@ -251,21 +279,21 @@ function control(c: GradedControl, locked: boolean): string {
 
 /** The tiers' key: each mark and colour, named. */
 const legend = () => `<div class="gr-legend">${(Object.keys(TIERS) as Tier[]).map((k) =>
-  `<span class="t-${k}" data-tip="${esc(`${TIERS[k].name}: ${TIERS[k].tip}`)}">${icon(TIERS[k].icon)}${TIERS[k].name}</span>`).join('')}</div>`;
+  `<span class="t-${k}" data-tip="${esc(`${TIERS[k].name}: ${TIERS[k].tip}`)}">${icon(TIERS[k].icon)}<b>${TIERS[k].name}</b><i>${TIERS[k].phrase}</i></span>`).join('')}</div>`;
 
 /** The dialog's body: the rules by where they come from, each with its picture, tier, examples and control. */
 export function gradedBody(drillName: string, rules: GradedRule[], locked: boolean, level: Strictness = 'strict'): string {
   const lv = STRICTNESS.find((x) => x.id === level)!;
-  const head = `<div class="gr-level">${strictnessSwitch(level, locked)}<span>${esc(lv.tip)}${level === 'strict' ? '' : ' A rule that can bend has a dashed edge.'}</span></div>`;
+  const head = `<div class="gr-level">${strictnessSwitch(level, locked)}<span>${esc(lv.tip)}${level === 'strict' ? '' : ' A rule that can break has a dashed edge.'}</span></div>`;
   return head + legend() + SOURCES.map((src) => {
     const rows = rules.filter((r) => r.source === src.id);
     if (!rows.length) return '';
     const head = src.id === 'drill' ? `${src.name}: ${esc(pretty(drillName))}` : src.name;
     return `<section class="gr-sec" data-src="${src.id}"><h3>${icon(src.icon)}${head}</h3><ul>${rows.map((r) =>
       `<li class="gr-row${r.bends ? ' bends' : ''}" data-rule="${r.id}" data-tier="${r.tier}">${tile(r)}`
-      + `<span class="gr-text"><b>${esc(pretty(r.text))}${r.bends ? ` <span class="gr-bend">bends at ≥${BEND_AT[level as Exclude<Strictness, 'strict'>]}</span>` : ''}</b><span>${esc(r.detail)}</span></span>`
+      + `<span class="gr-text"><b><span class="gr-label">${esc(r.label)}</span> ${esc(pretty(r.text))}${r.bends ? ` <span class="gr-bend">breaks at ≥${BEND_AT[level as Exclude<Strictness, 'strict'>]}</span>` : ''}</b><span>${esc(r.detail)}</span></span>`
       + (r.sec ? `<button type="button" class="gr-btn" data-sec="${r.sec}" data-tip="See it on examples" aria-label="Examples">${icon('keys')}</button>` : '<span></span>')
-      + (r.control ? control(r.control, locked) : '<span></span>')
+      + `<span class="gr-ctl">${(r.controls ?? []).map((c) => control(c, locked)).join('')}</span>`
       + '</li>').join('')}</ul></section>`;
   }).join('') + (locked ? '<p class="help">Stop to change these.</p>' : '');
 }

@@ -1,5 +1,5 @@
 // UI controller: owns settings and the DOM, wires input -> session -> views.
-import { parseChartText, sliceChart, type Chart, type Segment } from '../core/chart';
+import { parseChartText, passBeat, sliceChart, type Chart, type Segment } from '../core/chart';
 import { ALT_COLOURS, APPROACHES, reharm, SPLIT_ATS, tensionCue, tensionMatters, tensionReport, type TensionNote } from '../core/reharm';
 import { EXERCISES, getExercise } from '../core/exercises';
 import { getRunDrill, isRunDrill, RUN_DRILLS } from '../core/runs';
@@ -18,7 +18,7 @@ import { chartChanges, nextChordOf, type VoicingEvent, type VoicingSummary } fro
 import { chordStops, stepFrom, stepLine, type ChordStop } from '../core/stepper';
 import { defaultSpec, putSpec, removeSpec, specDrill, specDrillId, specIdOf, type VoicingSpec } from '../core/customVoicings';
 import { VoicingBuilder } from './voicer';
-import { allVoicingDrills, checkVoicing, setCustomDrills, DEFAULT_HAND_SPAN, drillIdFor, type Strictness, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, voicingForm, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, type Range } from '../core/voicings';
+import { allVoicingDrills, checkVoicing, setCustomDrills, DEFAULT_HAND_SPAN, bendableRules, drillIdFor, type Bend, type RuleMode, type Strictness, drillRange, hintWindow, fixRange, getVoicingDrill, HAND_SPANS, handSpanName, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, WIDE_RANGE_PRESETS, voicingTriad, voicingForm, type Level, type Reach, type VoicingDrill, isVoicingDrill, LEVELS, LH_RANGE_PRESETS, type Range } from '../core/voicings';
 import { CYCLE_KEYS, PRESETS, presetChartText } from '../core/presets';
 import { chartKeys, chartTextInKey, guessKey, keyName, keysOfMode, keyWithTonic, MAJOR_KEYS, MINOR_KEYS, parseKey, type PlayKey } from '../core/keys';
 import { FEELS } from '../core/backing';
@@ -48,14 +48,14 @@ import { LessonsPanel } from './lessons';
 import { scorePct, type Lesson } from '../core/lessons';
 import { fillIcons, icon } from './icons';
 import { initTips } from './tips';
-import { artComping, artFeel, artHands, artLines, artRuns, artTogether, artRange, artRhythm, artRootOk, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
+import { artComping, artFeel, artHands, artLines, artRuns, artTogether, artRange, artRhythm, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
 import { SECTIONS, sectionSummaries } from './sections';
 import { shapeKeys, shapeSpan } from './shapes';
 import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
 } from './messages';
-import { activeDrill, autoOn, chorusCount, DEFAULTS, runsOn, setAutoOn, setStrictness, strictnessFor, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, togetherLhLo, type LineKind, type Mode, type Settings } from './settings';
+import { activeDrill, autoOn, chorusCount, DEFAULTS, runsOn, ruleModesFor, setAutoOn, setRuleMode, setStrictness, strictnessFor, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, togetherLhLo, type LineKind, type Mode, type Settings } from './settings';
 import { runMessage, runStatBlocks, scaleSpelling, scaleTitle, togetherStatBlocks, togetherSummaryParagraphs } from './runMessages';
 import { soloHintHtml, soloMessage, soloStatBlocks, soloSummaryParagraphs } from './soloMessages';
 
@@ -132,9 +132,17 @@ export class App {
     const handlers = { noteOn: this.noteOn.bind(this), noteOff: this.noteOff.bind(this) };
     this.midi = new MidiInput(handlers, (s) => this.showMidiStatus(s));
     new ComputerKeyboard(handlers, (e) => this.isTyping(e));
-    this.initControls();
+    try {
+      this.initControls(); // ends by opening the saved tab
+    } catch (e) {
+      // Something in the setup failed before the tab was opened: open it anyway, or the sidebar shows every
+      // tab's cards at once and no tab is selected.
+      console.error('Toolshed setup:', e);
+      this.setMode(this.settings.mode);
+    }
     this.renderStats();
-    this.chartView.onHover = (beat, label) => this.showChangeTip(beat, label);
+    this.chartView.onHover = (beat, label) => this.showChangeTip(beat === null ? null : this.passOf(beat), label);
+    this.chartView.onPass = () => this.showShapes(); // a repeat's other time through: its shapes lead elsewhere
     // click a chord: start (or start again) from it, after a bar's count-in
     this.chartView.onPick = (beat) => {
       if (this.calib) return;
@@ -390,6 +398,9 @@ export class App {
   /** The player's notes go to MIDI out, not the built-in "My notes" synth. */
   private sendMine(): boolean { return this.midiOut.active && this.settings.midiOutMine; }
 
+  /** Asks for MIDI again (after navigator.requestMIDIAccess changed: the smoke test's fake bridge). */
+  reconnectMidi(): Promise<void> { return this.midi.init(); }
+
   /** Point MIDI out at the chosen output (none, or one not connected: the built-in synth plays). */
   private connectMidiOut(): void {
     const port = this.midi.output(this.settings.midiOut);
@@ -535,6 +546,7 @@ export class App {
     this.log(msg);
     this.playedAt.set(r.change.chartBeat, r);
     this.suggestCache = null;
+    this.showShapes(); // the chart's shapes follow what you played
     if (r.kind === 'voicing') {
       if (r.first && !together) this.chartView.mark(r.change.chartBeat, msg.tone);
       for (const n of r.notes) this.keyboard.flash(n, msg.tone === 'miss' ? 'warn' : msg.tone);
@@ -672,11 +684,7 @@ export class App {
     if (i < 0) { tip.hidden = true; return; }
     const drill = this.session?.grading.mode === 'voicing' ? this.session.grading.grader.drill : getVoicingDrill(this.vid(this.settings.exercise));
     const range = this.session?.cfg.voicingRange ?? this.compRange();
-    const mine = (k: number): number[] | undefined => {
-      const e = this.playedAt.get(changes[k].start);
-      if (e?.kind === 'voicingHeld') return e.notes;
-      return e?.kind === 'voicing' && e.check.ok && e.check.inRange ? e.notes : undefined;
-    };
+    const mine = this.playedVoicings(changes);
     const all = this.suggestions(chart, drill, range, mine);
     const prev = i > 0 ? i - 1 : changes.length - 1;
     const from = i > 0 || this.playedAt.has(changes[prev].start) ? mine(prev) ?? (i > 0 ? all[prev] : []) : [];
@@ -699,7 +707,22 @@ export class App {
   /** The suggested voicing on each change of the chart (cached until the chart or the drill's range changes). */
   /** The drill id a session, the hints and the rules use: the root version when the player allows the root. */
   private vid(id: string): string {
-    return drillIdFor(id, this.settings.rootOk, strictnessFor(this.settings, id));
+    return drillIdFor(id, strictnessFor(this.settings, id), ruleModesFor(this.settings, id));
+  }
+
+  /** A chord's beat as the chart draws it, as played on the time through in view (charts with repeats). */
+  private passOf(drawnBeat: number): number {
+    const chart = this.session?.cfg.chart ?? this.chart;
+    return chart ? passBeat(chart, drawnBeat, this.chartView.playedBar) : drawnBeat;
+  }
+
+  /** Your voicing on each change (by index into `changes`) where you played a valid one, or held one over. */
+  private playedVoicings(changes: ReturnType<typeof chartChanges>): (k: number) => number[] | undefined {
+    return (k) => {
+      const e = this.playedAt.get(changes[k].start);
+      if (e?.kind === 'voicingHeld') return e.notes;
+      return e?.kind === 'voicing' && e.check.ok && e.check.inRange ? e.notes : undefined;
+    };
   }
 
   private suggestions(chart: Chart, drill: VoicingDrill, range: Range, mine?: (k: number) => number[] | undefined): number[][] {
@@ -1464,7 +1487,7 @@ export class App {
     fill('runSplit', notes(RUN_SPLITS));
     fill('runTop', notes(RUN_TOPS));
     this.chartView.onScale = (i, el) => this.openScalePick(i, el);
-    this.chartView.onForm = (beat, el) => this.openFormPick(beat, el);
+    this.chartView.onForm = (beat, el) => this.openFormPick(this.passOf(beat), el);
     document.addEventListener('pointerdown', (e) => {
       if (!(e.target as HTMLElement).closest?.('#scalePick, button.sc, [data-ab]')) this.closeScalePick();
     });
@@ -1542,7 +1565,7 @@ export class App {
     // Auto-play: one box for each tab's own switch
     const autoBox = $<HTMLInputElement>('autoPlay');
     autoBox.addEventListener('change', () => { setAutoOn(s, autoBox.checked); saveSettings(s); this.onSettingChanged('autoPlay'); });
-    for (const id of ['hints', 'walking', 'stopGo', 'rootOk', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto', 'autoOctave'] as const) {
+    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto', 'autoOctave'] as const) {
       const el = $<HTMLInputElement>(id);
       el.checked = s[id];
       el.addEventListener('change', () => { s[id] = el.checked; saveSettings(s); this.onSettingChanged(id); });
@@ -1752,7 +1775,6 @@ export class App {
       });
     }
     $('artStopGo').innerHTML = artStopGo();
-    $('artRootOk').innerHTML = artRootOk();
   }
 
   /** The picture buttons show their select's value, and lock with it. */
@@ -2059,48 +2081,55 @@ export class App {
     const s = this.settings;
     if (s.mode === 'monitor' && mode !== 'monitor') { this.monitor.reset(); this.keyboard.clearHints(); }
     s.mode = mode;
-    s.exercise = activeDrill(s);
-    saveSettings(s);
     const comping = mode === 'comping';
     const together = mode === 'together';
     const runs = runsOn(s); // Lines · Runs or Hands together
+    // First the tab itself and which cards show: plain DOM that can't fail, so the sidebar is never left showing
+    // every tab's cards at once if a later step throws.
     document.body.classList.toggle('lines', mode === 'lines');
     document.body.classList.toggle('comping', comping);
     document.body.classList.toggle('together', together);
     document.body.classList.toggle('monitor', mode === 'monitor');
-    this.syncFold();
     for (const [id, m] of [['tabLines', 'lines'], ['tabComping', 'comping'], ['tabTogether', 'together'], ['tabMonitor', 'monitor']] as const) $(id).setAttribute('aria-selected', String(m === mode));
     for (const [id, h] of [['handLeft', 'left'], ['handWide', 'wide']] as const) $(id).setAttribute('aria-selected', String(h === s.compHands));
     for (const [id, k] of [['lineTargets', 'targets'], ['lineRuns', 'runs']] as const) $(id).setAttribute('aria-selected', String(k === s.lineKind));
-    this.fillDrills();
     $('compLevelSeg').style.display = comping ? '' : 'none';
     $('runBox').style.display = runs ? '' : 'none';
     $('togetherBox').style.display = together ? '' : 'none';
-    this.showSolo();
+    $('soloBox').style.display = 'none'; // showSolo opens it for the solo drill
     $('rhHead').style.display = together ? '' : 'none';
     $('runHandsRow').style.display = runs ? '' : 'none';
     $('splitRow').style.display = comping || runs ? 'none' : '';
-    this.showRange();
     $('tolRow').style.display = comping ? 'none' : ''; // comping rhythm is free
     $('suggestRow').style.display = comping || together ? '' : 'none';
     $('stopGoRow').style.display = comping ? '' : 'none';
     $('stopGoHelp').style.display = comping ? '' : 'none';
-    $('rootOkRow').style.display = comping || together ? '' : 'none';
     $('secTension').style.display = comping ? '' : 'none';
     $('approachRow').style.display = comping ? '' : 'none';
-    this.showTension();
-    this.showAuto();
-    this.showSuggestHelp();
     $('vCompRow').title = comping || together ? 'No backing piano here: you are the piano' : '';
-    this.keyboard.markSplit(comping ? 0 : runs ? s.runSplit : s.split);
-    this.showHandsPreview();
-    this.showDrill();
-    this.refreshChart();
-    this.showBeatDots(4, -1);
-    this.renderStats();
-    this.showSummaries();
-    this.setFeedback({ tone: 'miss', main: 'Press Start', sub: 'You get one bar of count-in, then play along.', log: '' });
-    if (mode === 'monitor') { this.endStep(); this.keyboard.markSplit(0); this.showMonitorScale(); }
+    // Then the rest, step by step: one that throws is logged and the others still run.
+    const steps: (() => void)[] = [
+      () => { s.exercise = activeDrill(s); saveSettings(s); },
+      () => this.syncFold(),
+      () => this.fillDrills(),
+      () => this.showSolo(),
+      () => this.showRange(),
+      () => this.showTension(),
+      () => this.showAuto(),
+      () => this.showSuggestHelp(),
+      () => this.keyboard.markSplit(comping ? 0 : runs ? s.runSplit : s.split),
+      () => this.showHandsPreview(),
+      () => this.showDrill(),
+      () => this.refreshChart(),
+      () => this.showBeatDots(4, -1),
+      () => this.renderStats(),
+      () => this.showSummaries(),
+      () => this.setFeedback({ tone: 'miss', main: 'Press Start', sub: 'You get one bar of count-in, then play along.', log: '' }),
+      () => { if (mode === 'monitor') { this.endStep(); this.keyboard.markSplit(0); this.showMonitorScale(); } },
+    ];
+    for (const step of steps) {
+      try { step(); } catch (e) { console.error('setMode:', e); }
+    }
   }
 
   /** Monitor: the key's scale dotted on the piano (nothing with no key). */
@@ -2433,8 +2462,8 @@ export class App {
   }
 
   /**
-   * Under each chord on the chart, its suggested voicing on a small keyboard (as the hints would lead into it, from a
-   * fresh start; every keyboard spans all the chart's voicings, so they line up key for key): Comping's drill, or Together's left hand. Off with the Shapes switch, or on Lines.
+   * Under each chord on the chart, its suggested voicing on a small keyboard (as the hints would lead into it: from a
+   * fresh start, or from the voicing you played on the change before; a change you played shows yours; every keyboard spans all the chart's voicings, so they line up key for key): Comping's drill, or Together's left hand. Off with the Shapes switch, or on Lines.
    */
   private showShapes(): void {
     const s = this.settings;
@@ -2446,16 +2475,20 @@ export class App {
     if (!on || !s.chartShapes || !chart) { this.chartView.setShapes(null); return; }
     const drill = getVoicingDrill(this.vid(id));
     const range = this.session?.cfg.voicingRange ?? this.compRange();
-    const key = [drill.id, range.lo, range.hi, range.reach, s.suggest].join();
+    const changes = chartChanges(chart);
+    // where you played a valid voicing, the chart shows yours, and the changes after it lead on from it, as the hints do
+    const mine = this.playedVoicings(changes);
+    const played = changes.map((_, k) => mine(k)?.join(' ') ?? '').join('|');
+    const key = [drill.id, range.lo, range.hi, range.reach, s.suggest, played].join();
     if (this.shapeCache?.chart !== chart || this.shapeCache.key !== key) {
-      this.shapeCache = { chart, key, voicings: suggestedVoicings(chart, drill, range, s.suggest) };
+      const plan = suggestedVoicings(chart, drill, range, s.suggest, mine);
+      this.shapeCache = { chart, key, voicings: plan.map((v, k) => mine(k) ?? v) };
     }
     const all = this.shapeCache.voicings;
-    const changes = chartChanges(chart);
     const at = new Map(changes.map((ch, i) => [ch.start, { ch, i }]));
     const span = shapeSpan(all.flat()); // one keyboard for the whole chart: same length, keys lined up
     this.chartView.setShapes((beat) => {
-      const c = at.get(beat);
+      const c = at.get(passBeat(chart, beat, this.chartView.playedBar));
       if (!c) return null;
       const held = c.i > 0 && all[c.i].join() === all[c.i - 1].join();
       const notes = all[c.i] ?? [];
@@ -2487,7 +2520,7 @@ export class App {
     const split = comping && this.written && s.tension && matters
       ? tensionReport(this.written, { alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }).filter((n) => n.why === 'split').length : 0;
     return {
-      drill, rules: drillRules(drill.strict ?? drill, range), mine: specIdOf(id) !== null, rootOk: s.rootOk, forms,
+      drill, rules: drillRules(drill.strict ?? drill, range), mine: specIdOf(id) !== null, bendable: bendableRules(id), modes: ruleModesFor(s, id), forms,
       tension: comping ? { on: s.tension, matters, split } : null,
       approach: comping ? { id: s.approach, added: chart?.segments.filter((g) => g.added === 'approach').length ?? 0 } : null,
       exceptions: chartExceptions(chords, drill.strict ?? drill, range).length,
@@ -2539,10 +2572,16 @@ export class App {
     dlg.addEventListener('click', (e) => {
       if (e.target === dlg) { dlg.close(); return; } // a click on the backdrop
       const t = e.target as HTMLElement;
+      const id = this.gradedId();
       const lv = t.closest<HTMLButtonElement>('[data-strict]');
       if (lv) { this.setStrictness(lv.dataset.strict as Strictness); return; }
+      const md = t.closest<HTMLButtonElement>('[data-mode]');
+      if (md) {
+        const [rule, mode] = md.dataset.mode!.split(':') as [Bend, RuleMode];
+        if (id && !this.session) { setRuleMode(s, id, rule, mode); saveSettings(s); this.onSettingChanged('strictness'); }
+        return;
+      }
       const ex = t.closest<HTMLElement>('[data-sec]');
-      const id = this.gradedId();
       if (ex && id) { this.openRules(this.vid(id), ex.dataset.sec as RuleSection); return; }
       const act = t.closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'clearForms' && !this.session) {
@@ -2618,11 +2657,6 @@ export class App {
     const s = this.settings;
     $('vbActions').hidden = s.mode !== 'comping';
     $('vbEdit').hidden = specIdOf(id) === null;
-    // the player's own voicings set the root in their rules: Root OK has nothing to add
-    const mine = specIdOf(s.mode === 'together' ? s.togetherLh : id) !== null;
-    $<HTMLInputElement>('rootOk').disabled = mine;
-    $('rootOkRow').classList.toggle('off', mine);
-    $('rootOkRow').title = mine ? 'Your own voicing sets the root in its rules (edit it: Root)' : '';
     // the scale under each chord on the chart is the run's: say so where the run is explained
     $('exDesc').textContent = describeDrill(id) + (runsOn(s) ? ' The scale for each chord is under it on the chart: click it to pick another.' : '');
     const lh = s.togetherLh;
@@ -2687,7 +2721,7 @@ export class App {
     if (id === 'midiOutMine' || id === 'midiOutAuto') { this.midiOut.silence(); return; } // nothing left hanging
     if (id === 'split') this.keyboard.markSplit(this.settings.split);
     if (id === 'hints' || id === 'suggest') { this.updateHints(); this.showSuggestHelp(); }
-    if (id === 'rootOk' || id === 'strictness') { this.showDrill(); this.updateHints(); }
+    if (id === 'strictness') { this.showDrill(); this.updateHints(); }
     if (!(id in VOLUME_BUS) && id !== 'cal') this.showSummaries();
     if (id in VOLUME_BUS) this.audio.setVolume(VOLUME_BUS[id], this.settings[id as 'vBass']);
     if (!(id in VOLUME_BUS)) this.refreshStep();

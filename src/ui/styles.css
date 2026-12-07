@@ -1146,6 +1146,8 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .gr-legend { display: flex; gap: 14px; font-size: 12px; color: var(--dim); margin: 2px 0 6px; }
 .gr-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .gr-legend .ico { color: var(--t); }
+.gr-legend b { font-weight: 600; color: var(--text); }
+.gr-legend i { font-style: normal; }
 .gr-sec { margin: 10px 0; }
 .gr-sec h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
 .gr-sec ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
@@ -1160,6 +1162,7 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .gr-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .gr-text b { font-weight: 600; font-size: 13px; }
 .gr-text span { font-size: 12px; color: var(--dim); }
+.gr-text b .gr-label { display: inline-block; min-width: 0; margin-right: 5px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
 .gr-row > select, .gr-row > .gr-btn, .gr-row > .gr-switch { justify-self: end; }
 .gr-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; background: none; border: 1px solid transparent; border-radius: 7px; color: var(--dim); cursor: pointer; }
 .gr-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--line); }
@@ -1185,3 +1188,40 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .bar .chords .shape .bent-mark { position: absolute; right: -15px; bottom: -1px; color: #c58cff; display: grid; }
 .bar .chords .shape .bent-mark .ico { width: 12px; height: 12px; }
 .bent-tag { font-size: 11px; font-weight: 600; color: #c58cff; border: 1px dashed currentColor; border-radius: 999px; padding: 0 6px; vertical-align: middle; }
+/* a rule's controls: its mode (dial · keep · free) and any buttons */
+.gr-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.gr-mode { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.gr-mode button { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; background: none; border: 0; color: var(--dim); cursor: pointer; }
+.gr-mode button + button { border-left: 1px solid var(--line); }
+.gr-mode button[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.gr-mode button:disabled { cursor: default; opacity: .6; }
+.gs-item.free { outline: 1px solid var(--t); outline-offset: -1px; }
+
+/* ---------------------------------------------------------------- Monitor: the key's scale picker */
+.mon-scale-lbl { margin: 8px 0 4px; color: var(--dim); }
+.mon-scale { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.ms-fams { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.ms-fam { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 2px 4px; border-radius: 7px; font-size: 11px; color: var(--dim); background: transparent; position: relative; }
+.ms-fam.on { color: var(--text); background: var(--panel2); border-color: var(--accent); }
+.ms-fam.cur::after { content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.ms-dots { display: flex; gap: 1px; }
+.ms-dots i { width: 4px; height: 7px; border-radius: 1px; background: var(--line); }
+.ms-dots i.on { background: var(--dim); }
+.ms-fam.on .ms-dots i.on { background: var(--accent); }
+.ms-list { display: flex; flex-direction: column; margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ms-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: none; border-radius: 0; background: transparent; text-align: left; font-size: 12px; }
+.ms-row + .ms-row { border-top: 1px solid var(--line); }
+.ms-row:hover { background: var(--panel2); }
+.ms-row.on { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.ms-n { width: 12px; flex: none; color: var(--dim); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
+.ms-name { flex: 1; min-width: 0; line-height: 1.2; }
+.ms-strip { display: flex; gap: 2px; flex: none; }
+.ms-strip i { font-style: normal; width: 17px; height: 17px; line-height: 15px; text-align: center; font-size: 10px; border: 1px solid var(--line); border-radius: 3px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.ms-strip i.fl { background: #39414d; border-color: #39414d; color: var(--text); }
+.ms-strip i.sh { border: 1.5px solid var(--text); color: var(--text); font-weight: 700; line-height: 14px; }
+.ms-strip i.dfl { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 700; }
+.ms-list.sets .ms-strip i { width: 15px; letter-spacing: -.5px; }
+.ms-foot { font-size: 12px; color: var(--dim); padding: 2px 2px 0; }
+.ms-foot b { color: var(--text); font-weight: 600; }
+.ms-notes { color: var(--text); letter-spacing: .02em; margin-top: 2px; }
+.ms-notes.dim { color: var(--dim); }

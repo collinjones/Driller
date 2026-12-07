@@ -5,8 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Toolshed — tools for shedding</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#111418">
+<style>
+  /* Splash: inline so it paints before the app's stylesheet (loaded by script) arrives. */
+  html, body { background: #111418; }
+  html:not(.sp-done) { overflow: hidden; }
+  #splash { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; background: #111418;
+    background-image: radial-gradient(ellipse 60% 45% at 50% 42%, rgba(106,169,255,.10), transparent 70%);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; color: #e7eaee;
+    transition: opacity .35s ease, visibility .35s; }
+  #splash .sp-box { display: flex; flex-direction: column; align-items: center; gap: 18px; animation: sp-in .5s ease-out both; }
+  #splash .sp-logo { width: 56px; height: 56px; filter: drop-shadow(0 6px 24px rgba(106,169,255,.25)); }
+  #splash .sp-name { font-size: 18px; font-weight: 600; letter-spacing: .01em; }
+  #splash .sp-name span { color: #8a94a3; font-weight: 400; }
+  #splash .sp-bar { width: 140px; height: 3px; border-radius: 3px; background: #20252d; overflow: hidden; position: relative; }
+  #splash .sp-bar::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 3px;
+    background: linear-gradient(90deg, transparent, #6aa9ff, transparent); animation: sp-slide 1.1s ease-in-out infinite; }
+  html.sp-done #splash { opacity: 0; visibility: hidden; pointer-events: none; }
+  @keyframes sp-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @keyframes sp-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #splash .sp-box, #splash .sp-bar::after { animation: none; } #splash { transition: none; } }
+</style>
 </head>
 <body>
+<div id="splash" role="status" aria-label="Loading Toolshed"><div class="sp-box"><img class="sp-logo" src="/logo.svg" alt=""><div class="sp-name">Toolshed <span>· tools for shedding</span></div><div class="sp-bar"></div></div></div>
 <header>
   <h1><img class="logo" src="/logo.svg" alt="">Toolshed <span>· tools for shedding</span></h1>
   <nav class="tabs" role="tablist">
@@ -47,7 +70,8 @@
       <summary><span class="sec-ico" data-icon="keys" data-tip="Monitor: play a chord and see its likeliest name, with the other ways to hear it (* rootless: the root isn't played). Click one to see its notes; click a chord in the history to hear it again."></span><span class="sec-name">Monitor</span><span class="sec-sum" id="sumMonitor"></span></summary>
       <div class="sec-body">
         <label class="row" title="The key: notes are spelled as it has them, readings that belong to it come first, and each chord gets its Roman numeral"><span>Key</span><select id="monKey"></select></label>
-        <label class="row" title="The key's mode: which notes count as in the key (dotted on the piano)"><span>Mode</span><select id="monMode"></select></label>
+        <div class="row pic mon-scale-lbl"><span class="row-ico" data-icon="keys" data-tip="The key's scale: which notes count as in the key (dotted on the piano). Pick a family, then a scale in it. The four parent families (major, melodic minor, harmonic minor, harmonic major) give seven modes each, every mode the parent started on its next note; the others are 5-, 6-, 8- and 9-note sets. Degrees are against the major scale: ♭ shaded, ♯ outlined, 𝄫 solid."></span><span>Scale</span></div>
+        <div class="mon-scale" id="monScale"></div>
         <label class="row pic"><span class="row-ico" data-icon="loop" data-tip="Hold: the last chord stays up, dimmed, after you let go"></span><span>Hold</span><input id="monHold" type="checkbox"></label>
         <label class="row pic"><span class="row-ico" data-icon="info" data-tip="Rootless: a bass player has the root. With a key set, the key is the root: whatever you play is named over it, from a two-note shell to a six-note spread (key C: E B♭ D F♯ A is C13♯11; E B♭ is C7). Change the key as the chords change. With no key, voicings holding a 3rd and a 7th (or 6th), and a colour if there are only three, are named for the root they imply: E G B D is Cmaj9, not Em7. Triads and sus chords stay as they are."></span><span>Rootless</span><input id="monRootless" type="checkbox"></label>
         <div class="row"><span class="spacer"></span><button type="button" id="monClear">Clear history</button></div>
@@ -178,8 +202,6 @@
         <div id="suggestHelp" class="tip-src"></div>
         <label class="row pic" id="stopGoRow"><span class="art" id="artStopGo" data-tip="Stop &amp; go" data-tip-from="stopGoHelp"></span><span>Stop &amp; go</span><input id="stopGo" type="checkbox"></label>
         <div id="stopGoHelp" class="tip-src">The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.</div>
-        <label class="row pic" id="rootOkRow"><span class="art" id="artRootOk" data-tip="Root OK" data-tip-from="rootOkHelp"></span><span>Root OK</span><input id="rootOk" type="checkbox"></label>
-        <div id="rootOkHelp" class="tip-src">Any style may play the root in place of a free colour (an unwritten 9, 13 or 5), when holding it beats a jump: Cmaj7 rootless E G B C. The root may also stand in for a half-diminished chord's unwritten 11 (B♭maj7 D F A C → Bm7♭5 D F A B). The 3rd, the 7th and written colours always stay. Suggested where it saves movement, always accepted.</div>
         <label class="row pic" id="approachRow"><span class="row-ico" data-icon="approach" data-tip="Approach chords" data-tip-from="approachHelp"></span><span>Approach</span><select id="approach"></select></label>
         <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (side-slipping; Chromatic takes the side the bass is coming from), or its dominant. Added chords are shown small on the chart. A chord only one beat long has no beat to spare.</div>
         <div id="walkingHelp" class="tip-src"></div>

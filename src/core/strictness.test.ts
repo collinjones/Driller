@@ -4,7 +4,7 @@ import { parseChord, type Chord } from './chords';
 import { ConstantTempoMap } from './tempoMap';
 import { createVoicingGrader, type VoicingEvent } from './voicingGrader';
 import {
-  BEND_AT, candidateVoicings, checkVoicing, drillBaseId, drillIdFor, getVoicingDrill, LH_RANGE, movement, plannedVoicing,
+  BEND_AT, bendableRules, candidateVoicings, checkVoicing, drillBaseId, drillIdFor, getVoicingDrill, LH_RANGE, movement, plannedVoicing,
   smoothest, strictnessOf, VOICING_DRILLS, WIDE_RANGE, type Range,
 } from './voicings';
 
@@ -35,16 +35,19 @@ function rng(seed: number) {
 
 describe('strictness', () => {
   it('ids: Strict is the drill as it was; the others carry their level', () => {
-    expect(drillIdFor('lh-rootless-4', false)).toBe('lh-rootless-4');
-    expect(drillIdFor('lh-rootless-4', true, 'flexible')).toBe('lh-rootless-4+root@flexible');
+    expect(drillIdFor('lh-rootless-4')).toBe('lh-rootless-4');
+    expect(drillIdFor('lh-rootless-4', 'flexible', { root: 'free' })).toBe('lh-rootless-4@flexible~root:free');
+    expect(drillIdFor('lh-rootless-4', 'strict', { root: 'dial', form: 'keep' })).toBe('lh-rootless-4~form:keep');
+    expect(drillIdFor('lh-quartal', 'loose', { root: 'free', shape: 'free' })).toBe('lh-quartal@loose~root:free'); // 4ths keep their shapes
     expect(getVoicingDrill('lh-rootless-4')).toBe(VOICING_DRILLS['lh-rootless-4']);
     const flex = getVoicingDrill('lh-rootless-4@flexible');
     expect(flex.strict).toBe(VOICING_DRILLS['lh-rootless-4']);
     expect(flex.bendAt).toBe(BEND_AT.flexible);
     expect(getVoicingDrill('lh-rootless-4@loose').bendAt).toBe(BEND_AT.loose);
     expect(getVoicingDrill('lh-rootless-4@flexible')).toBe(flex); // cached: the voicing caches stay warm
-    expect(strictnessOf('lh-rootless-4+root@loose')).toBe('loose');
-    expect(drillBaseId('lh-rootless-4+root@loose')).toBe('lh-rootless-4');
+    expect(strictnessOf('lh-rootless-4@loose~root:free')).toBe('loose');
+    expect(drillBaseId('lh-rootless-4@loose~root:free')).toBe('lh-rootless-4');
+    expect(drillBaseId('lh-rootless-4+root')).toBe('lh-rootless-4'); // the old spelling of root:free
   });
 
   it('a looser drill keeps its own shapes first, then the bends, each tagged and priced', () => {
@@ -59,7 +62,7 @@ describe('strictness', () => {
     const q = getVoicingDrill('lh-quartal@flexible').shapes!(c);
     expect(q.some((s) => s.bend === 'shape')).toBe(false);
     // Root OK on: the root is no bend
-    expect(getVoicingDrill('lh-rootless-4+root@flexible').shapes!(c).some((s) => s.bend === 'root')).toBe(false);
+    expect(getVoicingDrill('lh-rootless-4@flexible~root:free').shapes!(c).some((s) => s.bend === 'root')).toBe(false);
   });
 
   it('another inversion of the right notes bends the shape: wrong at Strict, a bend at Flexible', () => {
@@ -170,5 +173,46 @@ describe('strictness', () => {
       }
     }
     expect(bent).toBeGreaterThan(0);
+  });
+});
+
+describe('each rule\'s own mode: dial, keep, free', () => {
+  const c = parseChord('Dm7');
+  const inv = [57, 60, 64, 65]; // A C E F: another inversion
+  it('which rules a drill has', () => {
+    expect(bendableRules('lh-rootless-alt')).toEqual(['root', 'shape', 'form', 'alter']);
+    expect(bendableRules('lh-rootless-4')).toEqual(['root', 'shape', 'form']);
+    expect(bendableRules('lh-quartal')).toEqual(['root']);
+    expect(bendableRules('lh-guide-pairs')).toEqual([]);
+  });
+  it('keep: never bends, even at Loose', () => {
+    const d = getVoicingDrill('lh-rootless-4@loose~shape:keep');
+    expect(d.bendKinds).toEqual(['root', 'form']);
+    expect(checkVoicing(inv, c, d, LH)).toMatchObject({ ok: false, badShape: true });
+    expect(getVoicingDrill('lh-rootless-4@loose~root:keep,shape:keep,form:keep')).toBe(VOICING_DRILLS['lh-rootless-4']); // nothing left to bend
+  });
+  it('free: the drill as the player has it, at any strictness, never graded as a bend', () => {
+    for (const id of ['lh-rootless-4~shape:free', 'lh-rootless-4@flexible~shape:free']) {
+      const d = getVoicingDrill(id);
+      expect(checkVoicing(inv, c, d, LH), id).toMatchObject({ ok: true, bends: [] });
+    }
+    expect(getVoicingDrill('lh-rootless-4@flexible~shape:free').strict!.id).toBe('lh-rootless-4~shape:free');
+    // a free root is the old Root OK
+    expect(checkVoicing([52, 55, 59, 60], parseChord('Cmaj7'), getVoicingDrill('lh-rootless-4~root:free'), LH)).toMatchObject({ ok: true, bends: [] });
+  });
+  it('free form: the A/B picks don\'t bind', () => {
+    const a: Chord = { ...c, form: 'A' };
+    const b = [60, 64, 65, 69]; // C E F A: B form
+    expect(checkVoicing(b, a, getVoicingDrill('lh-rootless-4~form:free'), LH)).toMatchObject({ ok: true, wrongForm: false, bends: [] });
+  });
+  it('free alteration: a resolving dominant may stay natural, the rules say so', () => {
+    const d = getVoicingDrill('lh-rootless-alt~alter:free');
+    expect(d.alterResolving).toBe(false);
+    expect(checkVoicing([53, 57, 59, 64], parseChord('G7'), d, LH, parseChord('Cmaj7'))).toMatchObject({ ok: true, bends: [] });
+  });
+  it('a free rule is suggested only where it saves movement: the textbook shapes stay first', () => {
+    const d = getVoicingDrill('lh-rootless-4~shape:free,root:free');
+    expect(d.shapes!(c).slice(0, VOICING_DRILLS['lh-rootless-4'].shapes!(c).length)).toEqual(VOICING_DRILLS['lh-rootless-4'].shapes!(c));
+    expect(d.shapes!(c).filter((s) => !s.primary).every((s) => (s.odd ?? 1) >= 1)).toBe(true);
   });
 });

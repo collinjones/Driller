@@ -23,7 +23,7 @@ describe('shapeKeys', () => {
     // a voicing that bends a rule: a dial mark, and the bend in the title
     const bent = shapeKeys([57, 60, 64, 65], parseChord('Dm7'), false, null, null, undefined, undefined, ['shape']);
     expect(bent.html).toContain('class="bent-mark"');
-    expect(bent.title).toContain('bends a rule: another inversion');
+    expect(bent.title).toContain('breaks a rule: another inversion');
     expect(shapeKeys([57, 60, 64, 65], parseChord('Dm7')).html).not.toContain('bent-mark');
   });
 

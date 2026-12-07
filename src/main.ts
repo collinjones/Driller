@@ -1,11 +1,34 @@
 import './ui/styles.css';
 import { App } from './ui/app';
+import { bootPlatform, installFakeBridge } from './platform';
 
-const app = new App();
+function hideSplash(): void {
+  // Fade out on the next frame, once the app's first layout has painted; then drop it from the page.
+  requestAnimationFrame(() => {
+    document.documentElement.classList.add('sp-done');
+    const el = document.getElementById('splash');
+    setTimeout(() => el?.remove(), 400);
+  });
+}
+
+bootPlatform(); // before the app asks for MIDI
+
+let app: App;
+try {
+  app = new App();
+} finally {
+  hideSplash();
+}
 
 // Test hook for browser smoke tests (scripts/smoke.mjs).
 (window as unknown as { __toolshed: unknown }).__toolshed = {
   app,
   get session() { return app.session; },
   heardNow: () => app.audio.heardNow(),
+  /** MIDI through the bridge shim over a fake native side, as on the iPad; restore() puts the browser's back. */
+  async fakeMidiBridge() {
+    const { fake, restore } = installFakeBridge();
+    await app.reconnectMidi();
+    return { fake, restore: async () => { restore(); await app.reconnectMidi(); } };
+  },
 };

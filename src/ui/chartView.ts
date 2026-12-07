@@ -16,6 +16,9 @@ export class ChartView {
   /** With repeats: the tile per written bar, and the played bar highlighted last. */
   private pageEls = new Map<number, HTMLElement>();
   private lastPlayed = -1;
+  /** With repeats: the played bar in view (-1: none), and a call when it moves on (the time through may have changed). */
+  get playedBar(): number { return this.lastPlayed; }
+  onPass: (() => void) | null = null;
 
   /** Called with the chart-local start beat of the chord under the pointer (null when it leaves), and its label. */
   onHover: ((chartBeat: number | null, label: HTMLElement | null) => void) | null = null;
@@ -262,6 +265,7 @@ export class ChartView {
     const form = this.chart!.form!;
     const p = form.played[played];
     this.lastPlayed = played;
+    this.onPass?.();
     this.el.querySelectorAll<HTMLElement>('.rep-times').forEach((x) => { x.textContent = x.dataset.times!; x.classList.remove('live'); });
     if (p.end >= 0) {
       const x = this.pageEls.get(p.end)?.querySelector<HTMLElement>('.rep-times');
@@ -273,7 +277,9 @@ export class ChartView {
   }
 
   clearHighlight(): void {
+    const was = this.lastPlayed;
     this.lastPlayed = -1;
+    if (was >= 0) this.onPass?.();
     this.el.querySelectorAll<HTMLElement>('.rep-times').forEach((x) => { x.textContent = x.dataset.times!; x.classList.remove('live'); });
     this.curBar?.classList.remove('cur');
     this.curMark?.classList.remove('now');

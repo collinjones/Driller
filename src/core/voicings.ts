@@ -1,6 +1,6 @@
 // Voicing drills: what counts as a valid voicing over a chord, how far a hand moves between voicings, and
 // which valid voicing to suggest. Intervals are "rels": semitones above the chord root (0..11).
-import { type Chord } from './chords';
+import { parseChord, type Chord } from './chords';
 import { mod } from './notes';
 import {
   bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, neoSoulShapes, neoSoulWideShapes, QUARTAL_3, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
@@ -95,6 +95,10 @@ export interface VoicingDrill {
   strict?: VoicingDrill;
   /** Semitones of movement a bent voicing must save to count (and what a bend adds to a suggestion's cost). */
   bendAt?: number;
+  /** The rules that bend (at `bendAt`). */
+  bendKinds?: Bend[];
+  /** The player freed the A/B form: a chord's picked form doesn't bind. */
+  formFree?: boolean;
 }
 
 /** Where the voicings must sit (MIDI, inclusive), and how far the hand can stretch. */
@@ -500,8 +504,8 @@ export const VOICING_DRILLS: Record<string, VoicingDrill> = Object.fromEntries(D
 export type Strictness = 'strict' | 'flexible' | 'loose';
 export const STRICTNESS: { id: Strictness; name: string; tip: string }[] = [
   { id: 'strict', name: 'Strict', tip: 'Every rule as written.' },
-  { id: 'flexible', name: 'Flexible', tip: 'A preference rule may bend when keeping it costs a jump of 4 semitones or more.' },
-  { id: 'loose', name: 'Loose', tip: 'A preference rule may bend when bending saves 2 semitones or more.' },
+  { id: 'flexible', name: 'Flexible', tip: 'A preference rule may break when keeping it costs a jump of 4 semitones or more.' },
+  { id: 'loose', name: 'Loose', tip: 'A preference rule may break when breaking it saves 2 semitones or more.' },
 ];
 export const isStrictness = (x: unknown): x is Strictness => STRICTNESS.some((s) => s.id === x);
 /** What a bend must save, per strictness (semitones of movement). */
@@ -513,12 +517,50 @@ export const BEND_AT: Record<Exclude<Strictness, 'strict'>, number> = { flexible
  */
 export type Bend = 'root' | 'shape' | 'form' | 'alter';
 
-/** A drill id with the root option on: `lh-rootless-4+root`. */
+export const BENDS: Bend[] = ['root', 'shape', 'form', 'alter'];
+/**
+ * How the player holds each of those rules, per drill: 'dial' (default) bends it at the strictness chosen, 'keep'
+ * never bends it, 'free' allows it always (part of the drill as the player has it; a little dearer than the style's
+ * own, so suggested where it saves movement, never graded as a bend). Root 'free' is the old Root OK.
+ */
+export type RuleMode = 'dial' | 'keep' | 'free';
+export type RuleModes = Partial<Record<Bend, RuleMode>>;
+export const isRuleMode = (x: unknown): x is RuleMode => x === 'dial' || x === 'keep' || x === 'free';
+
+/**
+ * A drill id says how it's played: `lh-rootless-4@flexible~root:free,form:keep` (strictness after `@`, rule modes
+ * after `~`; Strict and 'dial' are left out). `+root` is the old spelling of `~root:free`.
+ */
 export const ROOT_SUFFIX = '+root';
-/** A drill id at a strictness: `lh-rootless-4@flexible` (`+root@flexible` with the root option). */
 export const STRICT_SEP = '@';
-const unbent = (id: string) => id.split(STRICT_SEP)[0];
-const baseId = (id: string) => { const u = unbent(id); return u.endsWith(ROOT_SUFFIX) ? u.slice(0, -ROOT_SUFFIX.length) : u; };
+const MODE_SEP = '~';
+
+interface DrillIdParts { base: string; level: Strictness; modes: RuleModes }
+
+function parseDrillId(id: string): DrillIdParts {
+  let rest = id;
+  const modes: RuleModes = {};
+  const t = rest.indexOf(MODE_SEP);
+  if (t >= 0) {
+    for (const part of rest.slice(t + 1).split(',')) {
+      const [k, v] = part.split(':');
+      if (BENDS.includes(k as Bend) && isRuleMode(v)) modes[k as Bend] = v;
+    }
+    rest = rest.slice(0, t);
+  }
+  let level: Strictness = 'strict';
+  const a = rest.indexOf(STRICT_SEP);
+  if (a >= 0) {
+    const l = rest.slice(a + 1);
+    if (!isStrictness(l)) throw new Error('Unknown strictness ' + id);
+    level = l;
+    rest = rest.slice(0, a);
+  }
+  if (rest.endsWith(ROOT_SUFFIX)) { rest = rest.slice(0, -ROOT_SUFFIX.length); modes.root ??= 'free'; }
+  return { base: rest, level, modes };
+}
+
+const modesText = (modes: RuleModes) => BENDS.filter((k) => modes[k] && modes[k] !== 'dial').map((k) => `${k}:${modes[k]}`).join(',');
 
 /** The player's own voicings (see customVoicings), registered by the app as it loads and after every edit. */
 let customDrills: Record<string, VoicingDrill> = {};
@@ -532,37 +574,69 @@ export function setCustomDrills(list: VoicingDrill[]): void {
 /** Every drill, built-in first, then the player's own. */
 export const allVoicingDrills = (): VoicingDrill[] => [...DRILL_LIST, ...Object.values(customDrills)];
 
-export const isVoicingDrill = (id: string): boolean => baseId(id) in VOICING_DRILLS || unbent(id) in customDrills;
+const plainDrill = (base: string): VoicingDrill | undefined => customDrills[base] ?? VOICING_DRILLS[base];
 
-/** The id a session and the rules use: the drill's own, or its root version when the player allows the root (the player's own voicings set the root themselves). */
-export const drillIdWithRoot = (id: string, rootOk: boolean): string => (rootOk && baseId(id) in VOICING_DRILLS ? baseId(id) + ROOT_SUFFIX : unbent(id));
+export const isVoicingDrill = (id: string): boolean => {
+  try { return !!plainDrill(parseDrillId(id).base); } catch { return false; }
+};
 
-/** The id a session grades: with the root option, at a strictness (Strict: the plain id). */
-export const drillIdFor = (id: string, rootOk: boolean, strictness: Strictness = 'strict'): string =>
-  drillIdWithRoot(id, rootOk) + (strictness === 'strict' ? '' : STRICT_SEP + strictness);
+/** The drill's own id, without its strictness or rule modes: what per-drill settings are kept by. */
+export const drillBaseId = (id: string): string => parseDrillId(id).base;
 
 /** The strictness an id is graded at. */
-export const strictnessOf = (id: string): Strictness => { const s = id.split(STRICT_SEP)[1]; return isStrictness(s) ? s : 'strict'; };
+export const strictnessOf = (id: string): Strictness => parseDrillId(id).level;
 
-/** The drill's own id, without the root option or strictness: what per-drill settings are kept by. */
-export const drillBaseId = (id: string): string => (unbent(id) in customDrills ? unbent(id) : baseId(id));
+/** The rule modes an id carries (missing: 'dial'). */
+export const ruleModesOf = (id: string): RuleModes => parseDrillId(id).modes;
 
-const withRootCache = new Map<string, VoicingDrill>();
+/**
+ * The id a session grades: the drill at a strictness, with the player's rule modes (only those its rules have: the
+ * player's own voicings set their root). Strict with every rule on the dial: the plain id.
+ */
+export function drillIdFor(id: string, strictness: Strictness = 'strict', modes: RuleModes = {}): string {
+  const base = drillBaseId(id);
+  const can = bendableRules(base);
+  const mods = modesText(Object.fromEntries(Object.entries(modes).filter(([k]) => can.includes(k as Bend))));
+  return base + (strictness === 'strict' ? '' : STRICT_SEP + strictness) + (mods ? MODE_SEP + mods : '');
+}
+
+/** The old Root OK: a built-in drill with the root free. */
+export const drillIdWithRoot = (id: string, rootOk: boolean): string => drillIdFor(id, strictnessOf(id), { ...ruleModesOf(id), root: rootOk ? 'free' : undefined });
+
+const RULE_CHORDS_AB = ['Dm7', 'G7', 'Cmaj7'];
+
+/** The preference rules a drill has that can bend (or be kept, or freed). */
+export function bendableRules(id: string): Bend[] {
+  const d = plainDrill(drillBaseId(id));
+  if (!d) return [];
+  const mine = d.id.startsWith('my:');
+  return BENDS.filter((k) => k === 'root' ? !mine && !!d.shapes
+    : k === 'shape' ? !!d.looseShapes
+    : k === 'form' ? RULE_CHORDS_AB.some((s) => voicesAB(d, parseChord(s)))
+    : !!d.alterResolving);
+}
+
+/** Built drills, per plain drill object (the player's own are rebuilt on every edit), by the rest of their id. */
+let builtCache = new WeakMap<VoicingDrill, Map<string, VoicingDrill>>();
 
 export function getVoicingDrill(id: string): VoicingDrill {
-  const at = id.indexOf(STRICT_SEP);
-  if (at >= 0) {
-    const level = id.slice(at + 1);
-    if (!isStrictness(level)) throw new Error('Unknown strictness ' + id);
-    return withBends(getVoicingDrill(id.slice(0, at)), level);
-  }
-  if (id in customDrills) return customDrills[id];
-  const d = VOICING_DRILLS[baseId(id)];
-  if (!d) throw new Error('Unknown voicing drill ' + id);
-  if (id === d.id) return d;
-  let r = withRootCache.get(d.id);
-  if (!r) withRootCache.set(d.id, (r = withRoot(d)));
-  return r;
+  const p = parseDrillId(id);
+  const plain = plainDrill(p.base);
+  if (!plain) throw new Error('Unknown voicing drill ' + id);
+  const can = bendableRules(p.base);
+  const free = can.filter((k) => p.modes[k] === 'free');
+  const dial = p.level === 'strict' ? [] : can.filter((k) => (p.modes[k] ?? 'dial') === 'dial');
+  if (!free.length && !dial.length) return plain;
+  let mine = builtCache.get(plain);
+  if (!mine) builtCache.set(plain, (mine = new Map()));
+  const build = (key: string, make: () => VoicingDrill) => { let d = mine!.get(key); if (!d) mine!.set(key, (d = make())); return d; };
+  // the drill as the player has it (free rules in), then the bends the dial allows on top
+  const freeModes = Object.fromEntries(free.map((k) => [k, 'free'])) as RuleModes;
+  const writtenId = drillIdFor(p.base, 'strict', freeModes);
+  const written = free.length ? build(writtenId, () => loosen(plain, free, null, writtenId)) : plain;
+  if (!dial.length) return written;
+  const fullId = drillIdFor(p.base, p.level, p.modes);
+  return build(fullId, () => loosen(written, dial, BEND_AT[p.level as Exclude<Strictness, 'strict'>], fullId));
 }
 
 /**
@@ -604,10 +678,8 @@ function withRoot(d: VoicingDrill): VoicingDrill {
     }
     return out;
   };
-  return { ...d, id: d.id + ROOT_SUFFIX, shapes, ...fromShapes(shapes) };
+  return { ...d, id: d.id + ROOT_SUFFIX, shapes, ...fromShapes(shapes) }; // (its shapes are what `loosen` uses)
 }
-
-const bendCache = new WeakMap<VoicingDrill, Map<Strictness, VoicingDrill>>();
 
 /** Every order of a list (a shape's notes; at most six). */
 function permutations<T>(xs: T[]): T[][] {
@@ -616,21 +688,19 @@ function permutations<T>(xs: T[]): T[][] {
 }
 
 /**
- * A drill at a looser strictness: its own shapes, then the ones that bend a preference rule, each tagged with the
- * rule and priced at what bending must save (so suggestions bend only where it pays). Cached per drill object.
+ * A drill with some of its preference rules loosened: its own shapes first, then those that break one of `kinds`.
+ * `pen` null: the rules are free (the extras are the drill's own, a little dearer than its textbook shapes);
+ * a number: they bend (each extra tagged with its rule, priced at what bending must save, so suggestions bend only
+ * where it pays), and the result keeps `d` as `strict`, the drill a bend must beat.
  */
-function withBends(d: VoicingDrill, level: Strictness): VoicingDrill {
-  if (level === 'strict') return d;
-  let byLevel = bendCache.get(d);
-  if (!byLevel) bendCache.set(d, (byLevel = new Map()));
-  const hit = byLevel.get(level);
-  if (hit) return hit;
-  const pen = BEND_AT[level];
+function loosen(d: VoicingDrill, kinds: Bend[], pen: number | null, id: string): VoicingDrill {
+  const has = (k: Bend) => kinds.includes(k);
   const own = d.shapes;
-  const mine = d.id.startsWith('my:');
-  // the root: only where the player hasn't allowed it already (Root OK), and not in their own voicings (their rules set it)
-  const rooted = own && !mine && !d.id.endsWith(ROOT_SUFFIX) ? withRoot(d).shapes! : null;
+  const rooted = has('root') && own ? withRoot(d).shapes! : null;
   const key = (sh: Shape) => sh.rels.join() + '|' + (sh.gaps?.join() ?? '');
+  const extra = (sh: Shape, bend: NonNullable<Shape['bend']>): Shape => pen === null
+    ? { ...sh, primary: false, odd: Math.max(sh.odd ?? 1, (sh.primary ? 0 : sh.odd ?? 1) + 1), bend: undefined, penalty: undefined }
+    : { ...sh, primary: false, bend, penalty: pen };
   const shapes = own && ((c: Chord, next?: Chord): Shape[] => {
     const base = own(c, next);
     const seen = new Set(base.map(key));
@@ -639,37 +709,41 @@ function withBends(d: VoicingDrill, level: Strictness): VoicingDrill {
       const k = key(sh);
       if (seen.has(k) || shapeSpan(sh) > d.maxSpan) return;
       seen.add(k);
-      out.push({ ...sh, primary: false, bend, penalty: pen });
+      out.push(extra(sh, bend));
     };
     // a resolving dominant the drill alters, left natural: its shapes as if it didn't resolve
-    if (mustAlter(d, c, next)) for (const sh of own(c)) add(sh, 'alter');
+    if (has('alter') && mustAlter(d, c, next)) for (const sh of own(c)) add(sh, 'alter');
     if (rooted) for (const sh of rooted(c, next)) add(sh, 'root');
-    if (d.looseShapes) {
+    if (has('shape') && d.looseShapes) {
       for (const sh of base) if (!sh.gaps) for (const rels of permutations(sh.rels)) add({ name: '', rels, primary: false }, 'shape');
     }
     return out;
   });
-  // the player's own voicings match any stacking of their rules: an unaltered resolving dominant bends 'alter'
+  // the player's own voicings match any stacking of their rules: an unaltered resolving dominant is the 'alter' rule
+  const alter = has('alter') && d.alterResolving;
   const match = d.match && ((sorted: number[], c: Chord, next?: Chord): Shape | null => {
     const m = d.match!(sorted, c, next);
-    if (m || !mustAlter(d, c, next)) return m;
+    if (m || !alter || !mustAlter(d, c, next)) return m;
     const loose = d.match!(sorted, c);
-    return loose && { ...loose, primary: false, bend: 'alter', penalty: pen };
+    return loose && extra(loose, 'alter');
   });
   // the player's own keep their notes rules, widened on a dominant that may stay natural
+  const widen = (c: Chord, next?: Chord) => alter && mustAlter(d, c, next);
   const notes: Pick<VoicingDrill, 'required' | 'colors'> = match ? {
-    required: (c, next) => (mustAlter(d, c, next) ? d.required(c, next).filter((r) => d.required(c).includes(r)) : d.required(c, next)),
+    required: (c, next) => (widen(c, next) ? d.required(c, next).filter((r) => d.required(c).includes(r)) : d.required(c, next)),
     colors: (c, next) => {
-      if (!mustAlter(d, c, next)) return d.colors(c, next);
+      if (!widen(c, next)) return d.colors(c, next);
       const req = new Set(d.required(c, next).filter((r) => d.required(c).includes(r)));
       return [...new Set([...d.required(c, next), ...d.colors(c, next), ...d.required(c), ...d.colors(c)])].filter((r) => !req.has(r)).sort((a, b) => a - b);
     },
   } : shapes ? fromShapes(shapes) : { required: d.required, colors: d.colors };
-  const out: VoicingDrill = {
-    ...d, id: d.id + STRICT_SEP + level, strict: d, bendAt: pen,
-    ...(shapes ? { shapes } : {}), ...notes, ...(match ? { match } : {}),
-  };
-  byLevel.set(level, out);
+  const out: VoicingDrill = { ...d, id, ...(shapes ? { shapes } : {}), ...notes, ...(match ? { match } : {}) };
+  if (pen === null) {
+    if (has('alter')) out.alterResolving = false; // a resolving dominant may stay natural
+    if (has('form')) out.formFree = true; // the A/B picks don't bind
+  } else {
+    Object.assign(out, { strict: d, bendAt: pen, bendKinds: kinds });
+  }
   return out;
 }
 
@@ -753,6 +827,7 @@ export interface VoicingCheck {
 }
 
 export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): VoicingCheck {
+  if (drill.formFree && chord.form) chord = { ...chord, form: undefined };
   const req = drill.required(chord, next);
   const size = voicingSize(drill, chord, next);
   const allowed = new Set([...req, ...drill.colors(chord, next)]);
@@ -767,7 +842,7 @@ export function checkVoicing(notes: number[], chord: Chord, drill: VoicingDrill,
   // a picked form is asked for only where the drill can give it in the range
   const otherForm = notesOk && !badShape && !!chord.form && form !== chord.form;
   // at a looser strictness the other form bends the pick, where the drill as written could give the picked one
-  const formBent = otherForm && drill.bendAt !== undefined && formAvailable(chord, drill.strict!, range, next);
+  const formBent = otherForm && !!drill.bendKinds?.includes('form') && formAvailable(chord, drill.strict!, range, next);
   const wrongForm = otherForm && !formBent && formAvailable(chord, drill, range, next);
   const ok = notesOk && !badShape && !wrongForm;
   const bends: Bend[] = ok ? [...(shape?.bend ? [shape.bend] : []), ...(formBent ? ['form' as const] : [])] : [];
@@ -944,7 +1019,7 @@ export function soundCost(v: number[], chord: Chord, drill: VoicingDrill, range:
 export function bendPenalty(v: number[], chord: Chord, drill: VoicingDrill, range: Range, next?: Chord, shape?: Shape | null): number {
   if (drill.bendAt === undefined) return 0;
   const sh = shape === undefined ? matchShape(v, chord, drill, next) : shape;
-  const form = !!chord.form && formFrom(sh, v, chord, drill, next) !== chord.form && formAvailable(chord, drill.strict!, range, next);
+  const form = !!chord.form && !!drill.bendKinds?.includes('form') && formFrom(sh, v, chord, drill, next) !== chord.form && formAvailable(chord, drill.strict!, range, next);
   return (sh?.penalty ?? 0) + (form ? drill.bendAt : 0);
 }
 
@@ -996,6 +1071,7 @@ export const formAvailable = (chord: Chord, drill: VoicingDrill, range: Range, n
   !!chord.form && !candidateSet(chord, drill, range, next).formless;
 
 function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): CandidateSet {
+  if (drill.formFree && chord.form) chord = { ...chord, form: undefined };
   const key = `${chord.sym}|${chord.form ?? ''}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
   let mine = cache.get(drill);
   if (!mine) cache.set(drill, (mine = new Map()));
@@ -1022,7 +1098,7 @@ function legalIn(chord: Chord, drill: VoicingDrill, within: Range, range: Range,
   const out: Candidate[] = [];
   const span = spanLimit(drill, range);
   // a looser drill may play the other form than the one picked, where the drill as written has the picked one
-  const bendForm = drill.bendAt !== undefined && !!chord.form && formAvailable(chord, drill.strict!, range, next);
+  const bendForm = !!drill.bendKinds?.includes('form') && !!chord.form && formAvailable(chord, drill.strict!, range, next);
   const keep = (v: number[], shape: Shape | null) => {
     if (chord.form && !bendForm && formFrom(shape, v, chord, drill, next) !== chord.form) return;
     if (v[0] >= within.lo && v[v.length - 1] <= within.hi && v[v.length - 1] - v[0] <= span && (mud || !isMuddy(v))) {

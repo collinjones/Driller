@@ -5,7 +5,8 @@ import { customId, findRhythm, type CustomRhythm } from '../core/customRhythms';
 import { EXERCISES } from '../core/exercises';
 import { getSoloDrill, isSoloDrill } from '../core/solo';
 import { chartKeys } from '../core/keys';
-import { SCALE_MODES, tonicName } from '../core/chordId';
+import { tonicName } from '../core/chordId';
+import { keyScale } from '../core/keyScales';
 import { midiName } from '../core/notes';
 import { ALT_COLOURS, APPROACHES } from '../core/reharm';
 import { getRunDrill, isRunDrill } from '../core/runs';
@@ -19,6 +20,12 @@ export type Section = 'monitor' | 'drill' | 'changes' | 'time' | 'playing' | 'te
 export const SECTIONS: Section[] = ['monitor', 'drill', 'changes', 'time', 'playing', 'tension', 'auto'];
 
 const note = (m: number) => noteLbl(midiName(m));
+
+/** A scale's name as it reads after a key: "D major", "C dorian", "F blues", "G altered". */
+export function modeWord(id: string): string {
+  const k = keyScale(id);
+  return (id === 'major' ? 'major' : id === 'minor' ? 'minor' : k.name.replace(/^[A-Z][a-z]/, (w) => w.toLowerCase()));
+}
 
 export function sectionSummaries(s: Settings, saved: readonly SavedProgression[] = [], rhythms: readonly CustomRhythm[] = []): Record<Section, string> {
   const comping = s.mode === 'comping';
@@ -63,7 +70,6 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   if (!comping && !runs) parts.push(s.split ? `from ${note(s.split)}` : 'all notes');
   parts.push(s.hints ? (comping && s.suggest === 'smoothest' ? 'smoothest shown' : 'targets on') : 'targets off');
   if (comping && s.stopGo && !s.autoPlay) parts.push('stop & go'); // auto-play turns it off
-  if ((comping || together) && s.rootOk) parts.push('root OK');
   if (comping && s.approach !== 'off') parts.push(`approach ${APPROACHES.find((a) => a.id === s.approach)!.name.toLowerCase()}`);
   if (s.walking && s.feel === 'swing') parts.push('walking bass');
   // Auto-play (Comping only)
@@ -74,7 +80,7 @@ export function sectionSummaries(s: Settings, saved: readonly SavedProgression[]
   const tension = !s.tension ? 'off' : ['on', ALT_COLOURS.find((a) => a.id === s.tensionAlt)!.name,
     s.tensionAt === 'half' ? '' : s.tensionAt === 'last' ? 'last beat' : 'last 2 beats',
     s.tensionWhich === 'all' ? 'every V' : '', s.tensionOver ? 'overrides' : ''].filter(Boolean).join(' · ');
-  const monMode = SCALE_MODES.find((m) => m.id === s.monMode)?.name.toLowerCase() ?? s.monMode;
+  const monMode = modeWord(s.monMode);
   const monitor = [s.monKey < 0 ? 'no key' : `${noteLbl(tonicName({ tonic: s.monKey, mode: s.monMode }))} ${monMode}`,
     s.monHold ? 'hold' : '', s.monRootless ? 'rootless' : ''].filter(Boolean).join(' · ');
 
