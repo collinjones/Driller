@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
+// npm run dev:https: the network dev server over https (scripts/dev-https.sh makes the certificate), so the microphone works
+const https = process.env.DEV_HTTPS ? { key: readFileSync('.cert/key.pem'), cert: readFileSync('.cert/cert.pem') } : undefined;
+
 export default defineConfig({
-  server: { host: '127.0.0.1' },
+  server: { host: '127.0.0.1', https },
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',

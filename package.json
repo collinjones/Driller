@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 8765 --open",
     "dev:lan": "vite --port 8765 --host",
+    "dev:https": "scripts/dev-https.sh",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 8765",
     "test": "vitest run",

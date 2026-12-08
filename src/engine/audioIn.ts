@@ -7,7 +7,7 @@ import type { AudioEngine } from './audio';
 import type { NoteInputHandlers } from './input';
 
 export interface AudioInDevice { id: string; name: string }
-export type AudioInState = 'off' | 'on' | 'denied' | 'none' | 'unsupported';
+export type AudioInState = 'off' | 'on' | 'denied' | 'none' | 'insecure' | 'unsupported';
 
 // The worklet: sums the input's channels (an interface's instrument is often on one side only) and posts a hop at a time.
 const WORKLET = `
@@ -65,6 +65,8 @@ export class AudioIn {
   /** Opens the input (`deviceId` '' = the default). Call from a user gesture: it starts the audio too. */
   async start(deviceId = ''): Promise<AudioInState> {
     this.stop();
+    // every browser hides the microphone (and the worklet) on a page that isn't secure: plain http on a network address
+    if (!window.isSecureContext) return this.state = 'insecure';
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') return this.state = 'unsupported';
     const ctx = this.audio.ensure();
     try {

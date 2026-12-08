@@ -37,6 +37,7 @@ const MSG: Record<AudioInState, string> = {
   on: '',
   denied: 'The browser was refused the microphone: allow it in the site settings, then Listen again.',
   none: 'No audio input found. Plug in the interface and Listen again.',
+  insecure: `The browser allows audio input only on a secure page: open the app at http://localhost:${location.port || '8765'} on this computer (or over https), not at ${location.hostname}.`,
   unsupported: 'Audio input doesn’t work in this browser.',
 };
 

@@ -8,6 +8,7 @@ Chrome or Edge only: the app needs Web MIDI.
 
 ## Commands
 - `npm run dev`: Vite dev server on http://127.0.0.1:8765 (reloads as files change)
+- `npm run dev:https`: the dev server on the network over https (`scripts/dev-https.sh`: a self-signed certificate made once into `.cert/`, gitignored), so another computer's browser lets the tuner have the microphone (plain http on a network address hides it; each browser warns once about the certificate)
 - `npm test`: Vitest unit tests (Node; core + pure engine/ui helpers)
 - `npm run typecheck`: `tsc --noEmit`, strict
 - `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
