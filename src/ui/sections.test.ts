@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sectionFlags, songInfo } from './sections';
+import { midiInputLabel, sectionFlags, songInfo } from './sections';
 import { DEFAULTS, type Settings } from './settings';
 
 const with_ = (o: Partial<Settings>): Settings => ({ ...DEFAULTS, ...o });
@@ -25,4 +25,13 @@ describe('sectionFlags', () => {
     expect(sectionFlags(with_({ mode: 'comping', approach: 'dominant' })).approach).toBe(true);
     expect(sectionFlags(with_({ mode: 'lines', tension: true, approach: 'dominant' }))).toMatchObject({ tension: false, approach: false });
   });
+});
+
+describe('midiInputLabel', () => {
+  const devs = [{ id: 'a', name: 'Keystation' }, { id: 'b', name: 'IAC Bus' }, { id: 'c', name: 'Roland' }];
+  it('names the input picked in Settings', () => expect(midiInputLabel(devs, 'c', 'a')).toBe('Roland'));
+  it('else the one last played on', () => expect(midiInputLabel(devs, 'all', 'b')).toBe('IAC Bus'));
+  it('else the only one', () => expect(midiInputLabel(devs.slice(0, 1), 'all', null)).toBe('Keystation'));
+  it('several, none in use: they are there', () => expect(midiInputLabel(devs, 'all', null)).toBe('Inputs available'));
+  it('a pick or a played input that is gone does not count', () => expect(midiInputLabel(devs, 'zz', 'yy')).toBe('Inputs available'));
 });

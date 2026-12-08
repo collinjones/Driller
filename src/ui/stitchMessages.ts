@@ -20,7 +20,10 @@ const INTERVALS = ['the same note', 'a half step', 'a whole step', 'a minor 3rd'
 export function intervalWords(semis: number): string {
   const n = Math.abs(semis);
   if (n <= 12) return INTERVALS[n];
-  return 'an octave and ' + INTERVALS[n - 12].replace(/^(the same note)$/, 'nothing');
+  // past an octave (a bar can be moved two or more): the octaves, then what's left
+  const oct = Math.floor(n / 12), rest = n % 12;
+  const octs = oct === 1 ? 'an octave' : `${oct} octaves`;
+  return rest === 0 ? octs : `${octs} and ${INTERVALS[rest]}`;
 }
 
 /** A source bar: WJD counts a pickup as bar 0. */

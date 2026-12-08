@@ -35,3 +35,12 @@ export function sectionFlags(s: Settings): { auto: boolean; approach: boolean; t
   const comping = s.mode === 'comping';
   return { auto: autoOn(s), approach: comping && s.approach !== 'off', tension: comping && s.tension };
 }
+
+/**
+ * The MIDI pill's name for the inputs: the one in use (picked in Settings, else the last played on, else the only one),
+ * or, with several and none in use yet, that they're there.
+ */
+export function midiInputLabel(devices: readonly { id: string; name: string }[], selected: string, active: string | null): string {
+  const named = (id: string | null) => devices.find((d) => d.id === id)?.name;
+  return (selected !== 'all' && named(selected)) || named(active) || (devices.length === 1 ? devices[0].name : 'Inputs available');
+}

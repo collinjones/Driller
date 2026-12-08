@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons', 'instrument', 'fretboard'];
+const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons', 'instrument', 'fretboard', 'tuner'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -247,6 +247,40 @@ try {
     check(r.folded.btnShown && r.folded.titleHidden && r.folded.icons >= 4, `folded strip: section icons and the unfold button: ${JSON.stringify(r.folded)}`);
     check(r.back.w > 250 && !r.back.cls && r.back.saved === false, `the button unfolds it again: ${JSON.stringify(r.back)}`);
     check(r.key === 56 && r.keyBack > 250, `[ folds and unfolds: ${r.key} ${r.keyBack}`);
+  });
+
+  // The header's tempo pill: the metronome swaps the box for a slider (the number stays as its readout) and back
+  await section('tempopill', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), S = window.__toolshed.app.settings;
+      const out = { start: [$('hdrTempoSlide').hidden, $('hdrTempo').readOnly].join() };
+      $('hdrTempoMode').click();
+      out.sliding = [$('hdrTempoSlide').hidden, $('hdrTempo').readOnly, $('hdrTempoSlide').value, S.tempoSlide].join();
+      const sl = $('hdrTempoSlide'); sl.value = '168'; sl.dispatchEvent(new Event('input'));
+      out.slid = [S.tempo, $('tempo').value, $('hdrTempo').value].join();
+      const t = $('tempo'); t.value = '144'; t.dispatchEvent(new Event('input'));
+      out.follows = sl.value;
+      $('startBtn').click(); out.locked = [sl.disabled, $('hdrTempoMode').disabled].join(); window.__toolshed.app.stop(false);
+      $('hdrTempoMode').click();
+      out.back = [$('hdrTempoSlide').hidden, $('hdrTempo').readOnly, S.tempoSlide].join();
+      out.focused = document.activeElement === $('hdrTempo'); // ready to type
+      $('hdrTempo').blur();
+      t.value = '120'; t.dispatchEvent(new Event('input'));
+      return out;
+    })()`);
+    if (VERBOSE) console.log(r);
+    check(r.focused, 'tempopill: back to typing, the box has the focus');
+    check(r.start === 'true,false', `tempopill: starts as a box to type in: ${r.start}`);
+    check(r.sliding === 'false,true,120,true', `tempopill: the metronome makes it a slider, the number its readout: ${r.sliding}`);
+    check(r.slid === '168,168,168', `tempopill: the slider sets the tempo: ${r.slid}`);
+    check(r.follows === '144', `tempopill: the slider follows the tempo set elsewhere: ${r.follows}`);
+    check(r.locked === 'true,true', `tempopill: locked while playing: ${r.locked}`);
+    check(r.back === 'true,false,false', `tempopill: the metronome again: back to typing: ${r.back}`);
+    if (SHOTS) {
+      await evaluate(`document.getElementById('hdrTempoMode').click()`);
+      await shot('tempopill');
+      await evaluate(`(() => { document.getElementById('hdrTempoMode').click(); document.getElementById('hdrTempo').blur(); })()`);
+    }
   });
 
   // The header names the song and its key and holds the tempo; the folded cards carry an on/off light, no words
@@ -635,6 +669,83 @@ try {
     check(o.up.correct === o.up.slots && o.up.slots > 0 && o.up.correct === o.plain.correct, `octave: still graded as written: ${JSON.stringify(o)}`);
   });
 
+  // Together's Auto-play: each hand's strength on its own slider, heard live; only on Together
+  await section('autovel', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const out = { hiddenComping: (() => { $('tabComping').click(); return $('autoVelRows').hidden; })() };
+      $('tabTogether').click();
+      if ($('autoNormRh').checked) $('autoNormRh').click(); // whatever an earlier run left
+      set('autoVelLh', 1); set('autoVelRh', 1);
+      out.shownTogether = !$('autoVelRows').hidden;
+      out.sub = $('autoRhythmSub').style.display !== 'none' && $('autoRhythmSub').textContent;
+      set('tempo', 200);
+      if (!$('autoPlay').checked) $('autoPlay').click();
+      const split = window.__toolshed.app.settings.runSplit;
+      const play = async () => {
+        const rec = { lh: [], rh: [] };
+        $('startBtn').click();
+        const S = window.__toolshed.session;
+        S.cfg.pianoOut = { play: (t, m, d, v) => rec[m < split ? 'lh' : 'rh'].push(v), silence() {} };
+        await sleep(2500);
+        $('startBtn').click();
+        await sleep(100);
+        const avg = (a) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+        return { lh: avg(rec.lh), rh: avg(rec.rh), n: [rec.lh.length, rec.rh.length], rhMin: Math.min(...rec.rh), rhMax: Math.max(...rec.rh) };
+      };
+      out.even = await play();
+      set('autoVelLh', 0.5); set('autoVelRh', 1.5);
+      out.label = $('autoVelLhVal').textContent + ' ' + $('autoVelRhVal').textContent;
+      out.apart = await play();
+      const x = (id) => Math.round($(id).getBoundingClientRect().left);
+      out.aligned = [x('autoVelLh'), x('autoVelRh')];
+      $('autoNormRh').click();
+      out.normRows = { knob: $('autoVelRh').hidden, brackets: !$('autoRhBar').hidden };
+      // drag: the low bracket right, the band left by 10, the bare track near the high end
+      const bar = $('autoRhBar'), br = bar.getBoundingClientRect(), xOf = (v) => br.left + ((v - 1) / 126) * br.width;
+      const drag = (el, x0, x1) => {
+        const ev = (type, x) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, pointerId: 1 }));
+        bar.setPointerCapture = () => {};
+        ev('pointerdown', x0); bar.dispatchEvent(new PointerEvent('pointermove', { clientX: x1, pointerId: 1 })); bar.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+      };
+      set('autoRhLo', 55); set('autoRhHi', 100);
+      drag(bar.querySelector('.vrange-h.lo'), xOf(55), xOf(70));
+      out.dragLo = [$('autoRhLo').value, $('autoRhHi').value];
+      drag(bar.querySelector('.vrange-band'), xOf(85), xOf(75));
+      out.dragBand = [$('autoRhLo').value, $('autoRhHi').value, $('autoRhVal').textContent];
+      set('autoRhLo', 64); set('autoRhHi', 64);
+      out.flat = await play();
+      set('autoRhLo', 90); out.pushed = [$('autoRhLo').value, $('autoRhHi').value]; // the low end pushes the high one up
+      set('autoRhLo', 40); set('autoRhHi', 100);
+      out.ranged = await play();
+      $('autoNormRh').click(); set('autoRhLo', 55); set('autoRhHi', 100);
+      set('autoVelLh', 1); set('autoVelRh', 1); $('autoPlay').click();
+      return out;
+    })()`);
+    if (VERBOSE) console.log(r);
+    check(r.hiddenComping && r.shownTogether, `autovel: the hands' sliders only on Together: ${JSON.stringify(r)}`);
+    check(r.aligned.every((v) => v === r.aligned[0]), `autovel: the sliders line up: ${r.aligned}`);
+    check(r.normRows.knob && r.normRows.brackets, `autovel: normalized, Right's knob becomes two brackets: ${JSON.stringify(r.normRows)}`);
+    check(Math.abs(r.dragLo[0] - 70) <= 1 && r.dragLo[1] === '100', `autovel: a bracket moves its own end: ${r.dragLo}`);
+    check(Math.abs(r.dragBand[0] - r.dragLo[0] + 10) <= 1 && r.dragBand[1] - r.dragBand[0] === 100 - r.dragLo[0] && r.dragBand[2] === r.dragBand[0] + '–' + r.dragBand[1],
+      `autovel: the band moves both: ${r.dragBand}`);
+    check(Math.abs(r.flat.rhMin - 64 / 127) < 0.01 && Math.abs(r.flat.rhMax - 64 / 127) < 0.01, `autovel: one level flattens the right hand: ${JSON.stringify(r.flat)}`);
+    check(r.pushed.join() === '90,90', `autovel: the range stays a range: ${r.pushed}`);
+    check(r.ranged.rhMin >= 40 / 127 - 0.01 && r.ranged.rhMax <= 100 / 127 + 0.01 && r.ranged.rhMax - r.ranged.rhMin > 0.1,
+      `autovel: the right hand fits the range, keeping its shape: ${JSON.stringify(r.ranged)}`);
+    if (SHOTS) {
+      await evaluate(`(() => { document.getElementById('tabTogether').click(); document.getElementById('autoNormRh').click(); document.getElementById('secAuto').open = true; document.getElementById('secAuto').scrollIntoView(); })()`);
+      await shot('autovel-card');
+      await evaluate(`(() => { document.getElementById('autoNormRh').click(); document.getElementById('secAuto').open = false; })()`);
+    }
+    check(r.sub === 'Left Hand Rhythm', `autovel: the rhythm's subtitle: ${r.sub}`);
+    check(r.label === '50% 150%', `autovel: shown as percent: ${r.label}`);
+    check(r.even.n[0] > 0 && r.even.n[1] > 0 && r.apart.n[0] > 0 && r.apart.n[1] > 0, `autovel: both hands played: ${JSON.stringify(r)}`);
+    check(Math.abs(r.apart.lh / r.even.lh - 0.5) < 0.05 && Math.abs(r.apart.rh / r.even.rh - 1.5) < 0.15,
+      `autovel: left softer, right louder: ${JSON.stringify(r)}`);
+  });
+
   // Rhythms of the player's own: start one from Charleston, edit its grid (one or two bars), rename it; Auto-play
   // plays it as edited; delete falls back to the default
   await section('rhythms', async () => {
@@ -750,6 +861,19 @@ try {
       const { fake, restore } = await T.fakeMidiBridge();
       await sleep(50);
       const out = { pill: $('midiStatus').innerText, inputs: [...$('midiInput').options].map((o) => o.textContent), outputs: [...$('midiOutput').options].map((o) => o.textContent) };
+      // two keyboards: the pill names the one in use (played on, or picked in Settings), none yet: that they're there
+      fake.plug('input', { id: 'fake-in2', name: 'Second keyboard' });
+      await sleep(50);
+      out.two = $('midiStatus').innerText;
+      fake.play('fake-in2', [0x90, 62, 90, 62, 0]);
+      await sleep(50);
+      out.played = $('midiStatus').innerText;
+      const inSel = $('midiInput');
+      inSel.value = [...inSel.options].find((o) => o.textContent === 'Bridge keyboard').value; inSel.dispatchEvent(new Event('change'));
+      out.picked = $('midiStatus').innerText;
+      inSel.value = 'all'; inSel.dispatchEvent(new Event('change'));
+      fake.unplug('fake-in2');
+      await sleep(50);
       // a note played on the bridge keyboard reaches the app: it goes on to a spy MIDI out, as the player's notes do
       const heard = [];
       T.app.midiOut.port = { send: (d) => heard.push([...d].join(',')) };
@@ -775,6 +899,8 @@ try {
     })()`);
     if (VERBOSE) console.log(r);
     check(r.pill.includes('Bridge keyboard') && r.inputs.includes('Bridge keyboard') && r.outputs.includes('Bridge sound module'), `bridge ports listed: ${JSON.stringify(r)}`);
+    check(r.two.includes('Inputs available') && r.played.includes('Second keyboard') && r.picked.includes('Bridge keyboard'),
+      `the pill names the input in use: ${JSON.stringify([r.two, r.played, r.picked])}`);
     check(r.heard.join(' ') === '144,60,100 128,60,0', `a note on the bridge keyboard reaches the app: ${JSON.stringify(r.heard)}`);
     check(r.port === 'Bridge sound module' && r.sent.includes('144,64,90') && r.sent.includes('128,64,0') && r.hostOk, `MIDI out through the bridge, on its clock: ${JSON.stringify(r)}`);
     check(r.afterUnplug.includes('No MIDI'), `unplugging shows no MIDI: ${r.afterUnplug}`);
@@ -3028,6 +3154,30 @@ try {
     })()`);
     check(odd.notes > 4 && odd.staves === 4 && odd.meters >= 2 && odd.keySig === 0, `a stitched solo in 3/4 and 5/4, written out: ${JSON.stringify(odd)}`);
     await shot('score-odd');
+
+    // the score fits its card at any width: narrower, fewer bars to a line, drawn again to fit; wider, more
+    const fit = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('preset', 'blues'); $('tabLines').click(); $('lineSolo').click();
+      for (let i = 0; i < 300 && !$('fbScore').querySelector('svg .vf-stavenote'); i++) await sleep(50);
+      const look = () => {
+        const sc = $('fbScore'), card = sc.closest('.card').getBoundingClientRect(), svg = sc.querySelector('svg');
+        return { w: sc.clientWidth, svg: Math.round(svg?.getBoundingClientRect().width ?? 0), fits: Math.round(sc.getBoundingClientRect().right) <= Math.round(card.right) + 1,
+          staves: sc.querySelectorAll('.vf-stave').length };
+      };
+      const settle = async (w0) => { for (let i = 0; i < 60; i++) { await sleep(50); const l = look(); if (l.w !== w0 && Math.abs(l.svg - l.w) <= 2) break; } await sleep(150); return look(); };
+      const wide = look();
+      const lay = document.querySelector('.layout');
+      lay.style.width = '900px';
+      const narrow = await settle(wide.w);
+      lay.style.width = '';
+      const back = await settle(narrow.w);
+      set('preset', '251-long'); $('lineTargets').click();
+      return { wide, narrow, back };
+    })()`);
+    check(fit.narrow.fits && fit.narrow.svg <= fit.narrow.w + 2 && fit.narrow.staves < fit.wide.staves && fit.back.staves === fit.wide.staves && fit.back.fits,
+      `score: fits its card at any width, fewer bars to a line when narrow: ${JSON.stringify(fit)}`);
   });
 
   // Lines · Invented solo from real bars: the stitches under the bars (a colour per source, notches and gaps at the
@@ -3243,13 +3393,14 @@ try {
         && document.querySelectorAll('#chart .stitches button.rr').length === a.picks.length - 1;
       // the dice: a new solo, the locked piece as it was
       out.rolled1 = await roll();
-      const b = shown();
+      let b = shown();
       out.kept = lock0.every((t) => JSON.stringify(b.picks[t]) === JSON.stringify(a.picks[t]));
       out.changed = b.picks.every((p, t) => lock0.includes(t) || p[0] !== a.picks[t][0]);
       out.stillLocked = document.querySelectorAll('#chart .st.locked').length >= lock0.length;
       // pick a piece to reroll: shift-click its ribbon; the dice counts it, and rerolls only it
-      // one bar in the middle of a longer piece where there is one (the case asked for), else the last bar
-      const long = b.pieces.find((p) => p.last > p.first && !lock0.includes(p.last));
+      // one bar in the middle of a longer piece (the case asked for): roll till the solo has one
+      let long = b.pieces.find((p) => p.last > p.first && !lock0.includes(p.last));
+      for (let n = 0; n < 5 && !long; n++) { await roll(); b = shown(); long = b.pieces.find((p) => p.last > p.first && !lock0.includes(p.last)); }
       const tk = long ? long.last : b.picks.length - 1;
       out.mid = !!long;
       const redo = [tk];
@@ -3361,6 +3512,60 @@ try {
     check(r.remembered === 'tabComping', 'instrument: piano reopens on the tab left: ' + r.remembered);
     await shot('instrument');
     if (SHOTS) { await evaluate(`window.__toolshed.app.setInstrument('bass4')`); await shot('instrument-bass'); }
+  });
+
+  // Audio input & tuner (bass): an oscillator stands in for the instrument, through the real worklet and tracker
+  await section('tuner', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__toolshed.app, out = {};
+      const shown = (id) => $(id).offsetParent !== null;
+      out.piano = shown('tunerBtn');
+      app.setInstrument('bass4');
+      $('monKeys').querySelector('.mk.on')?.click();
+      out.bass = { shown: shown('tunerBtn'), label: $('tunerNote').textContent };
+      $('tunerBtn').click(); await sleep(50);
+      out.panel = shown('tunerPanel');
+      const ctx = app.audio.ensure();
+      const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, 12 / 1200) }); // A1, 12 cents sharp
+      const amp = new GainNode(ctx, { gain: 0 });
+      osc.connect(amp); osc.start();
+      await app.tuner.input.startFrom(amp);
+      amp.gain.setValueAtTime(0.3, ctx.currentTime + 0.05);
+      await sleep(600);
+      out.on = { note: $('tunerNote').textContent, big: $('tbNote').textContent, sub: $('tbSub').textContent, cents: $('tbCents').textContent, state: $('tunerBtn').dataset.state,
+        lit: [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join(), chord: $('monChord').textContent, btn: $('audioOn').textContent };
+      osc.frequency.setValueAtTime(41.2034, ctx.currentTime); // E1, in tune: a slide, no pluck
+      await sleep(500);
+      out.e = { note: $('tunerNote').textContent, sub: $('tbSub').textContent, state: $('tunerBtn').dataset.state, lit: [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join() };
+      amp.gain.setValueAtTime(0, ctx.currentTime);
+      await sleep(500);
+      out.off = { lit: $('fret').querySelectorAll('.sp.down').length, big: $('tbNote').textContent };
+      app.tuner.turnOff(); osc.stop();
+      out.stopped = { label: $('tunerNote').textContent, on: $('tunerBtn').classList.contains('on'), saved: app.settings.audioIn };
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      app.setInstrument('piano');
+      return out;
+    })()`);
+    // a look at it listening: A1 a little flat, the panel open
+    await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), app = window.__toolshed.app, ctx = app.audio.ensure();
+      app.setInstrument('bass4');
+      const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, -9 / 1200) });
+      osc.start(); window.__tunerOsc = osc;
+      await app.tuner.input.startFrom(osc);
+      $('tunerBtn').click(); await new Promise((r) => setTimeout(r, 500));
+    })()`);
+    await shot('tuner');
+    await evaluate(`(() => { const app = window.__toolshed.app; app.tuner.turnOff(); window.__tunerOsc.stop(); document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); app.setInstrument('piano'); })()`);
+    check(!r.piano && r.bass.shown && r.bass.label === 'Input' && r.panel, 'tuner: only on bass/guitar, "Input" till it listens, opens its panel: ' + JSON.stringify([r.piano, r.bass, r.panel]));
+    check(r.on.note === 'A' && r.on.big === 'A' && /A string/.test(r.on.sub) && /^\+1[0-4] ¢$/.test(r.on.cents) && r.on.state === 'sharp' && r.on.btn === 'Stop listening',
+      'tuner: reads A1 12 cents sharp, the open A string: ' + JSON.stringify(r.on));
+    check(r.on.lit.split(',').includes('1:0') && r.on.chord.includes('A'), 'tuner: the note heard lights the fretboard and the Monitor names it: ' + JSON.stringify(r.on));
+    check(r.e.note === 'E' && /E string/.test(r.e.sub) && r.e.state === 'ok' && r.e.lit.split(',').includes('0:0') && !r.e.lit.split(',').includes('1:0'),
+      'tuner: a slide to E1 in tune: a new note, the A gone: ' + JSON.stringify(r.e));
+    check(r.off.lit === 0 && r.off.big === '–', 'tuner: silence ends the note: ' + JSON.stringify(r.off));
+    check(r.stopped.label === 'Input' && !r.stopped.on && r.stopped.saved === false, 'tuner: Stop listening: ' + JSON.stringify(r.stopped));
   });
 
   await section('fretboard', async () => {

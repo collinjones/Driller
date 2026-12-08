@@ -1,4 +1,5 @@
 // A practice session: count-in, backing track, and live grading on one clock.
+import { normalizeVel, velSpan } from '../core/dynamics';
 import { createAutoComper } from '../core/autoComp';
 import { createAutoLines, createAutoRun, createAutoSolo } from '../core/autoLine';
 import { backingEvents, SWING, type Feel } from '../core/backing';
@@ -49,6 +50,10 @@ export interface SessionConfig {
   autoRhythm?: () => Rhythm;
   /** Auto-play: semitones to sound it up (12 = an octave), asked as it goes; the graders still hear it as written. */
   autoShift?: () => number;
+  /** Auto-play: each hand's strength, a multiple of its strikes' own dynamics, asked as it goes. Default 1. */
+  autoGain?: (hand: Hand) => number;
+  /** Auto-play: a hand's velocities normalized into this range (0-1), keeping their shape; null as played. Asked as it goes. */
+  autoRange?: (hand: Hand) => readonly [number, number] | null;
   /** Auto-play: a key goes down or up, as it is heard, in the left hand (voicings) or the right (a line). */
   onAutoNote?: (midi: number, on: boolean, hand: Hand) => void;
   /** Auto-play: play the voicings here (MIDI out) instead of on the built-in piano. */
@@ -103,6 +108,8 @@ interface Strike { key: string; beat: number; dur: number; vel: number; notes: n
 /** One hand of auto-play: what it plays, and the grader it is fed to as it is heard. */
 interface AutoLane {
   hand: Hand;
+  /** The span its velocities really use (`velSpan`), for normalizing. */
+  span?: [number, number];
   between(from: number, to: number): Strike[];
   at(beat: number): Strike | null;
   feed(midi: number, time: number): SessionEvent[];
@@ -218,7 +225,7 @@ export class PracticeSession {
     const line = (auto: ReturnType<typeof createAutoLines>, feed: (m: number, t: number) => SessionEvent[]) => {
       const strike = (n: { i: number; beat: number; dur: number; vel: number; midi: number }): Strike => ({ key: String(n.i), beat: n.beat, dur: n.dur, vel: n.vel, notes: [n.midi] });
       lanes.push({
-        hand: 'rh', feed, off: () => {}, queue: [],
+        hand: 'rh', feed, off: () => {}, queue: [], span: velSpan(auto.between(-1e9, 1e9).map((n) => n.vel)),
         between: (a, b) => auto.between(a, b).map(strike),
         at: (b) => { const n = auto.at(b); return n && strike(n); },
       });
@@ -326,14 +333,17 @@ export class PracticeSession {
   /** Auto-play: sound a hand's strikes in [from, to) and queue them for the grader. */
   private playAuto(lane: AutoLane, from: number, to: number): void {
     const shift = this.cfg.autoShift?.() ?? 0;
+    const gain = this.cfg.autoGain?.(lane.hand) ?? 1;
+    const range = lane.span && this.cfg.autoRange?.(lane.hand);
     const sound = (v: Strike, beat: number) => {
+      const vel = (range ? normalizeVel(v.vel, lane.span!, range) : v.vel) * gain;
       const t = this.tempoMap.beatToTime(beat);
       const dur = this.tempoMap.beatToTime(v.beat + v.dur) - t;
       const piano = this.cfg.pianoOut;
       // both hands on the piano (its volume: the Comping piano slider), or on the player's keyboard (MIDI out)
       for (const n of v.notes) {
         const m = n + shift;
-        if (piano) piano.play(t, m, dur, v.vel); else this.audio.ep(t, m, dur, v.vel, this.out.comp);
+        if (piano) piano.play(t, m, dur, vel); else this.audio.ep(t, m, dur, vel, this.out.comp);
       }
     };
     if (from === this.autoResume) {

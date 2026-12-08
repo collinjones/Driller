@@ -14,6 +14,10 @@ export class MidiInput {
   private access: MIDIAccess | null = null;
   /** 'all' or a specific input id. */
   selected = 'all';
+  /** The input last played on (null: none yet, or it's gone). */
+  active: string | null = null;
+  /** Called when a note comes from another input than the last. */
+  onActive: ((id: string) => void) | null = null;
 
   constructor(private handlers: NoteInputHandlers, private onStatus: (s: MidiStatus) => void) {}
 
@@ -39,10 +43,14 @@ export class MidiInput {
         if (!e.data) return;
         const [st, d1, d2] = e.data;
         const type = st & 0xf0;
-        if (type === 0x90 && d2 > 0) this.handlers.noteOn(d1, d2, e.timeStamp);
+        if (type === 0x90 && d2 > 0) {
+          if (this.active !== inp.id) { this.active = inp.id; this.onActive?.(inp.id); }
+          this.handlers.noteOn(d1, d2, e.timeStamp);
+        }
         else if (type === 0x80 || (type === 0x90 && d2 === 0)) this.handlers.noteOff(d1);
       };
     });
+    if (this.active && !devices.some((d) => d.id === this.active)) this.active = null;
     const outputs: MidiDevice[] = [];
     this.access.outputs.forEach((o) => outputs.push({ id: o.id, name: o.name ?? o.id }));
     this.onStatus({ state: devices.length ? 'ok' : 'none', devices, outputs });

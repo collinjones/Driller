@@ -1,4 +1,5 @@
 // UI controller: owns settings and the DOM, wires input -> session -> views.
+import { rangeBar } from './rangeBar';
 import { parseChartText, passBeat, sliceChart, type Chart, type Segment } from '../core/chart';
 import { ALT_COLOURS, APPROACHES, reharm, SPLIT_ATS, tensionCue, tensionMatters, tensionReport, type TensionNote } from '../core/reharm';
 import { EXERCISES, getExercise } from '../core/exercises';
@@ -6,7 +7,7 @@ import { getRunDrill, isRunDrill, RUN_DRILLS } from '../core/runs';
 import { DEVICES, type Device } from '../core/licks';
 import { getSoloStyle, SOLO_STYLES } from '../core/soloStyles';
 import { createSolo, getSoloDrill, isSoloDrill, SOLO_DRILLS, soloFromChoruses, type Solo, type SoloNote } from '../core/solo';
-import { notateSolo, wordSpans, type NotationBar } from '../core/notation';
+import { notateSolo, scorePerLine, wordSpans, type NotationBar } from '../core/notation';
 import { drawScore, loadVexFlow, scoreWidth } from './notation';
 import { RealBars, REAL_MAX_CHORUSES, soloSig, type PieceMarks, type RealOpts } from './soloReal';
 import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } from './stitchMessages';
@@ -58,9 +59,11 @@ import { fillIcons, icon, type IconName } from './icons';
 import { getInstrument, INSTRUMENTS, toolFor, type InstrumentId } from '../core/instrument';
 import { initTips, setTipExtra } from './tips';
 import { artFeel, artHands, artRange, artRhythm, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
-import { SECTIONS, sectionFlags, songInfo } from './sections';
+import { SECTIONS, midiInputLabel, sectionFlags, songInfo } from './sections';
 import { shapeKeys, shapeSpan } from './shapes';
 import { whyCard } from './why';
+import { Tuner } from './tuner';
+import { AudioIn } from '../engine/audioIn';
 import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
@@ -160,6 +163,8 @@ export class App {
   /** The Why tab shows every row (its "Show more" open); back to compact on each new chord. */
   private tipMore = false;
   private midi: MidiInput;
+  /** Bass and guitar: notes heard through an audio input, and the header's tuner. */
+  readonly tuner: Tuner;
   /** Where the player's notes and Auto-play's voicings go when an output is picked. */
   readonly midiOut = new MidiOut();
   private lastBeat: number | null = null;
@@ -173,7 +178,10 @@ export class App {
   constructor() {
     const handlers = { noteOn: this.noteOn.bind(this), noteOff: this.noteOff.bind(this) };
     this.midi = new MidiInput(handlers, (s) => this.showMidiStatus(s));
+    this.midi.onActive = () => this.showMidiPill();
     new ComputerKeyboard(handlers, (e) => this.isTyping(e));
+    const heard = new AudioIn(this.audio, { noteOn: (m, v, t) => this.noteOn(m, v, t, true), noteOff: (m) => this.noteOff(m) }, (f) => this.tuner.frame(f));
+    this.tuner = new Tuner(heard, { instrument: () => getInstrument(this.settings.instrument), settings: this.settings, save: () => saveSettings(this.settings) });
     try {
       this.initControls(); // ends by opening the saved tab
     } catch (e) {
@@ -216,6 +224,15 @@ export class App {
     });
     let resized = 0;
     window.addEventListener('resize', () => { clearTimeout(resized); resized = window.setTimeout(() => this.updateScore(), 150); });
+    // the score's own width (the sidebar folding, the window, the layout): drawn again to fit, never wider than its card
+    let scoreW = 0;
+    new ResizeObserver(() => {
+      const w = $('fbScore').clientWidth;
+      if (!w || w === scoreW) return;
+      scoreW = w;
+      clearTimeout(resized);
+      resized = window.setTimeout(() => this.updateScore(), 100);
+    }).observe($('fbScore'));
   }
 
   // ---------------------------------------------------------------- session lifecycle
@@ -357,6 +374,14 @@ export class App {
       autoPlay: autoOn(s), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
       autoRhythm: () => this.currentRhythm(),
       autoShift: () => (this.settings.autoOctave ? 12 : 0),
+      autoGain: (hand) => {
+        const g = this.settings;
+        return g.mode !== 'together' ? 1 : hand === 'lh' ? g.autoVelLh : g.autoNormRh ? 1 : g.autoVelRh; // normalized, the range is its strength
+      },
+      autoRange: (hand) => {
+        const g = this.settings;
+        return g.mode === 'together' && hand === 'rh' && g.autoNormRh ? [g.autoRhLo / 127, g.autoRhHi / 127] : null;
+      },
       onAutoNote: (m, on, hand) => this.keyboard.set(m, hand === 'lh' ? 'lh' : 'down', on),
       pianoOut: this.midiOut.active && s.midiOutAuto ? midiPiano(this.midiOut, this.audio, () => this.settings.midiOutVel) : undefined,
       solo: !soloOn(s) || !isSoloDrill(s.exercise) ? undefined : ((g) => ({
@@ -550,8 +575,9 @@ export class App {
   }
 
   // ---------------------------------------------------------------- input
-  noteOn(midi: number, vel: number, perfTs: number): void {
-    if (this.sendMine()) this.midiOut.noteOn(midi, vel); else this.audio.monitorOn(midi, vel);
+  /** A note played; `heard` = from the audio input (the instrument already sounds: nothing more is played). */
+  noteOn(midi: number, vel: number, perfTs: number, heard = false): void {
+    if (heard) { /* the player hears their own instrument */ } else if (this.sendMine()) this.midiOut.noteOn(midi, vel); else this.audio.monitorOn(midi, vel);
     const s = this.settings;
     const lh = s.mode === 'comping' ? midi <= this.compRange().hi : runsOn(s) || s.mode === 'together' ? midi < s.runSplit : s.mode === 'lines' && s.split > 0 && midi < s.split;
     this.keyboard.set(midi, lh ? 'lh' : 'down', true);
@@ -612,16 +638,24 @@ export class App {
     return (e.target as HTMLElement).matches?.('textarea, input[type=number], input[type=text], select') ?? false;
   }
 
+  private lastMidi: MidiStatus | null = null;
+  /** The pill alone again: another input picked or played on. */
+  private showMidiPill(): void {
+    const s = this.lastMidi;
+    if (!s || s.state !== 'ok') return;
+    $('midiStatus').querySelector('.midi-name')!.textContent = midiInputLabel(s.devices, this.midi.selected, this.midi.active);
+  }
+
   private showMidiStatus(s: MidiStatus): void {
     const pill = $('midiStatus');
     const text = {
-      ok: 'MIDI: ' + s.devices.map((d) => d.name).join(', '),
+      ok: 'MIDI inputs: ' + s.devices.map((d) => d.name).join(', '),
       none: 'MIDI: no device found (computer keys work)',
       unsupported: 'Web MIDI not supported here, use Chrome or Edge',
       blocked: 'MIDI blocked: allow it in site settings',
     }[s.state];
     const short = {
-      ok: s.devices.length === 1 ? s.devices[0].name : `${s.devices.length} MIDI inputs`,
+      ok: midiInputLabel(s.devices, this.midi.selected, this.midi.active),
       none: 'No MIDI',
       unsupported: 'No Web MIDI',
       blocked: 'MIDI blocked',
@@ -630,6 +664,7 @@ export class App {
     pill.querySelector('.midi-name')!.textContent = short;
     pill.title = text + ' — click for MIDI settings';
     pill.className = 'pill midi-pill ' + (s.state === 'ok' ? 'ok' : s.state === 'none' ? '' : 'err');
+    this.lastMidi = s;
     const sel = $<HTMLSelectElement>('midiInput');
     const prev = sel.value;
     sel.innerHTML = '<option value="all">All MIDI inputs</option>' + s.devices.map((d) => `<option value="${d.id}">${d.name}</option>`).join('');
@@ -1713,7 +1748,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'rangeBtn', 'rangeMore']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'rangeBtn', 'rangeMore']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
@@ -1757,9 +1792,10 @@ export class App {
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeScalePick(); });
     this.fillRhythms();
 
-    const numeric = new Set(['tempo', 'tol', 'cal', 'midiOutVel', 'vBass', 'vComp', 'vDrums', 'vMe', 'runSplit', 'runTop']);
-    const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', tol: (v) => v + ' ms' };
-    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'tol', 'cal', 'suggest', 'approach', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'vBass', 'vComp', 'vDrums', 'vMe', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource'] as const) {
+    const numeric = new Set(['tempo', 'tol', 'cal', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'runSplit', 'runTop']);
+    const pct = (v: number | string) => Math.round(+v * 100) + '%';
+    const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', tol: (v) => v + ' ms', autoVelLh: pct, autoVelRh: pct };
+    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'tol', 'cal', 'suggest', 'approach', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource'] as const) {
       const el = $<HTMLInputElement>(id);
       el.value = String(s[id]);
       const label = document.getElementById(id + 'Val');
@@ -1776,6 +1812,7 @@ export class App {
       });
       if (el.tagName === 'SELECT') el.addEventListener('change', () => el.blur());
     }
+    rangeBar($('autoRhBar'), $<HTMLInputElement>('autoRhLo'), $<HTMLInputElement>('autoRhHi'), $('autoRhVal'));
     // Invented solo: its vocabulary (with none on it's made from the scale alone), and another solo
     const devBox = $('soloDevices');
     const chip = (kind: 'notes' | 'rhythm') => DEVICES.filter((d) => d.kind === kind)
@@ -1853,7 +1890,7 @@ export class App {
     // Auto-play: one box for each tab's own switch
     const autoBox = $<HTMLInputElement>('autoPlay');
     autoBox.addEventListener('change', () => { setAutoOn(s, autoBox.checked); saveSettings(s); this.onSettingChanged('autoPlay'); });
-    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto', 'autoOctave'] as const) {
+    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto', 'autoOctave', 'autoNormRh'] as const) {
       const el = $<HTMLInputElement>(id);
       el.checked = s[id];
       el.addEventListener('change', () => { s[id] = el.checked; saveSettings(s); this.onSettingChanged(id); });
@@ -1925,7 +1962,7 @@ export class App {
     const wizard = new SetupWizard(s, { beforeOpen: () => this.stop(false), finish: () => this.finishSetup() });
     click('wizardBtn', () => { $('mixPanel').hidden = true; wizard.open(); });
     this.lessons = new LessonsPanel({ apply: (l) => this.applyLesson(l), beforeOpen: () => { $('mixPanel').hidden = true; this.stop(false); } });
-    $<HTMLSelectElement>('midiInput').addEventListener('change', (e) => { this.midi.selected = (e.target as HTMLSelectElement).value; });
+    $<HTMLSelectElement>('midiInput').addEventListener('change', (e) => { this.midi.selected = (e.target as HTMLSelectElement).value; this.showMidiPill(); });
     $<HTMLSelectElement>('midiOutput').addEventListener('change', (e) => {
       s.midiOut = (e.target as HTMLSelectElement).value;
       saveSettings(s);
@@ -2048,6 +2085,7 @@ export class App {
     if (inst.family !== 'piano') this.fretboard.setInstrument(inst);
     if (view !== this.keyboard) { this.keyboard.clearHints(); this.keyboard = view; }
     this.monitor?.reset(); // its words are the instrument's ("Play a note")
+    this.tuner?.instrumentChanged();
   }
 
   /** The fretboard's bar (Monitor): box or whole neck, and which box. */
@@ -2555,7 +2593,31 @@ export class App {
       if (e.key === 'Enter') box.blur();
       if (e.key === 'Escape') { box.value = slider.value; box.blur(); }
     });
-    box.addEventListener('focus', () => box.select());
+    box.addEventListener('focus', () => { if (!box.readOnly) box.select(); });
+    // the metronome swaps the box for a slider (the number stays, as its readout) and back
+    const slide = $<HTMLInputElement>('hdrTempoSlide');
+    const mode = $('hdrTempoMode');
+    const showMode = () => {
+      const on = this.settings.tempoSlide;
+      slide.hidden = !on;
+      box.readOnly = on;
+      box.tabIndex = on ? -1 : 0;
+      $('hdrBpm').classList.toggle('sliding', on);
+      mode.setAttribute('aria-pressed', String(on));
+      slide.value = slider.value;
+    };
+    mode.addEventListener('click', () => {
+      this.settings.tempoSlide = !this.settings.tempoSlide;
+      saveSettings(this.settings);
+      showMode();
+      if (this.settings.tempoSlide) slide.focus(); else box.focus();
+    });
+    slide.addEventListener('input', () => {
+      if (slide.value === slider.value) return;
+      slider.value = slide.value;
+      slider.dispatchEvent(new Event('input')); // the Time card's slider: the setting, the header's number
+    });
+    showMode();
     $('hdrSong').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.sideFolded = false; // the Changes card must be in view, not just its icon
@@ -2770,6 +2832,14 @@ export class App {
     $<HTMLInputElement>('autoPlay').checked = autoOn(s);
     const voicings = s.mode !== 'lines';
     for (const id of ['autoRhythmRow', 'artRhythm', 'rhythmEdit']) $(id).style.display = voicings ? '' : 'none';
+    $('autoVelRows').hidden = s.mode !== 'together';
+    // normalized, the Right slider's knob becomes the range's two brackets: its softest and loudest velocity
+    for (const id of ['autoVelRh', 'autoVelRhVal']) $(id).hidden = s.autoNormRh;
+    for (const id of ['autoRhBar', 'autoRhVal']) $(id).hidden = !s.autoNormRh;
+    $('autoVelRhRow').dataset.tip = s.autoNormRh
+      ? 'Right hand, normalized: its own velocities fitted between the brackets (velocity 1-127), softest to loudest, keeping their shape. Drag a bracket to move one end, or the band between them to move both. Brackets together: every note at one level.'
+      : 'Right hand\'s strength: how hard Auto-play strikes the line, against the left hand. 100% is as written; its accents vary around it. Can be changed while it plays.';
+    $('autoRhythmSub').style.display = voicings && !(s.mode === 'comping' && s.compHands === 'wide') ? '' : 'none'; // Two hands strikes both
     const what = s.mode === 'lines' && isSoloDrill(s.exercise)
       ? 'the invented solo, swung, every note named for what it does (a target, an enclosure into one, a bebop scale…)'
       : s.mode === 'lines' && runsOn(s)
@@ -3233,7 +3303,7 @@ export class App {
     }
     el.classList.remove('building');
     const n = chart.bars.length, T = chart.totalBeats;
-    const perLine = el.clientWidth >= 1150 ? 4 : 2;
+    const perLine = scorePerLine(el.clientWidth); // as many bars to a line as the width holds well, two lines
     let g = 0;
     if (this.session && this.lastBeat !== null && this.lastBeat >= 0) g = Math.floor(this.lastBeat / T) * n + chart.barAt(mod(this.lastBeat, T)).bar.index;
     const span = this.stepSpan();
@@ -3605,6 +3675,7 @@ export class App {
     $('hdrKey').hidden = !song.key;
     const bpm = $<HTMLInputElement>('hdrTempo');
     if (document.activeElement !== bpm) bpm.value = String(s.tempo);
+    $<HTMLInputElement>('hdrTempoSlide').value = String(s.tempo);
     this.showPictures();
   }
 
@@ -3691,7 +3762,18 @@ export class App {
     if (id === 'feel') this.showFeel();
     if (id === 'autoRhythm') this.showRhythm();
     if (id === 'spaceKey') return;
-    if (id === 'midiOutVel') return;
+    if (id === 'autoRhLo' || id === 'autoRhHi') { // the range stays a range: one thumb pushes the other
+      const g = this.settings;
+      if (g.autoRhLo > g.autoRhHi) {
+        const other = id === 'autoRhLo' ? 'autoRhHi' : 'autoRhLo';
+        g[other] = g[id];
+        $<HTMLInputElement>(other).value = String(g[other]);
+        $(other + 'Val').textContent = String(g[other]);
+        saveSettings(g);
+      }
+    }
+    if (id === 'autoNormRh') this.showAuto();
+    if (['midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'autoNormRh'].includes(id)) return; // asked live by Auto-play
     if (id === 'midiOutMine' || id === 'midiOutAuto') { this.midiOut.silence(); return; } // nothing left hanging
     if (id === 'split') { this.keyboard.markSplit(this.settings.split); this.showHandsPreview(); }
     if (id === 'hints' || id === 'suggest') { this.updateHints(); this.showSuggestHelp(); }

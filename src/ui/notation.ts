@@ -59,6 +59,7 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
   const height = TOP + lines * LINE_H;
   const renderer = new Renderer(el as HTMLDivElement, Renderer.Backends.SVG);
   renderer.resize(width, height);
+  if (o.width === undefined) el.style.removeProperty('width'); // VexFlow sizes the container too: without a set width it's the card's, so it can shrink
   const ctx = renderer.getContext();
   const vfKey = o.key || undefined;
 

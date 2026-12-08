@@ -97,6 +97,12 @@ export interface Settings {
   autoLines: boolean; // Lines: the app plays the line
   autoTogether: boolean; // Hands together: the app plays the run and the voicings
   autoOctave: boolean; // Auto-play sounds (and lights) an octave up; it is graded as written
+  autoVelLh: number; // Hands together's Auto-play: the left hand's strength, a multiple of its own dynamics (0.2-1.5)
+  autoVelRh: number; // and the right hand's
+  tempoSlide: boolean; // the header's tempo pill as a slider (the metronome toggles it), not a box to type in
+  autoNormRh: boolean; // Hands together's Auto-play: the right hand's velocities normalized into autoRhLo-autoRhHi (1-127), keeping their shape
+  autoRhLo: number;
+  autoRhHi: number;
   autoRhythm: string; // the rhythm auto-play comps in: a built-in id, or 'custom:<id>' (the player's own)
   feel: Feel; // the band's groove
   spaceKey: 'pause' | 'stop'; // what Space does while playing (it always starts)
@@ -108,6 +114,9 @@ export interface Settings {
   monMode: ScaleMode; // Monitor: the key's mode
   monHold: boolean; // Monitor: the last chord stays up after the keys are let go
   monRootless: boolean; // Monitor: voicings are heard as rootless (named for the root they imply) first
+  audioIn: boolean; // bass and guitar: notes come from an audio input (pitch read), and the tuner runs
+  audioDevice: string; // which audio input ('' = the default)
+  audioGate: number; // the input's silence level, dBFS (lower = more sensitive)
   fretShow: 'box' | 'neck'; // bass and guitar: the key's scale in one position box, or over the whole neck
   fretWidth: number; // how many frets the box spans (BOX_MIN–BOX_MAX)
   fretBox: number; // where the box is: its first fret (-1 = the tonic's own box); a new key or scale keeps the box nearest it
@@ -121,7 +130,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   instrument: 'piano', instTabs: {}, mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartStitches: true, scoreWords: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, fretShow: 'box', fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartStitches: true, scoreWords: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -191,6 +200,11 @@ export function loadSettings(): Settings {
     if (!isTensionWhich(s.tensionWhich)) s.tensionWhich = 'resolving';
     s.autoLines = s.autoLines === true;
     s.autoTogether = s.autoTogether === true;
+    s.autoNormRh = s.autoNormRh === true;
+    s.tempoSlide = s.tempoSlide === true;
+    for (const k of ['autoRhLo', 'autoRhHi'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(1, Math.min(127, Math.round(+s[k]))) : DEFAULTS[k];
+    if (s.autoRhLo > s.autoRhHi) [s.autoRhLo, s.autoRhHi] = [s.autoRhHi, s.autoRhLo];
+    for (const k of ['autoVelLh', 'autoVelRh'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(0.2, Math.min(1.5, +s[k])) : 1;
     if (!isApproach(s.approach)) s.approach = 'off';
     if (typeof s.midiOut !== 'string') s.midiOut = '';
     s.midiOutVel = Math.max(1, Math.min(127, Math.round(+s.midiOutVel) || DEFAULTS.midiOutVel));
@@ -201,6 +215,9 @@ export function loadSettings(): Settings {
     if (!isScaleMode(s.monMode)) s.monMode = 'major';
     s.monHold = s.monHold !== false;
     s.monRootless = s.monRootless === true;
+    s.audioIn = s.audioIn === true;
+    if (typeof s.audioDevice !== 'string') s.audioDevice = '';
+    s.audioGate = Number.isFinite(+s.audioGate) ? Math.max(-72, Math.min(-18, Math.round(+s.audioGate))) : -48;
     if (s.fretShow !== 'neck') s.fretShow = 'box';
     s.fretWidth = Number.isInteger(s.fretWidth) && s.fretWidth >= 4 && s.fretWidth <= 12 ? s.fretWidth : 5;
     s.fretBox = Number.isInteger(s.fretBox) && s.fretBox >= -1 && s.fretBox <= 30 ? s.fretBox : -1;

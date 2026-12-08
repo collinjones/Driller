@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Toolshed — tools for shedding</title>
+<title>Toolshed</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#111418">
@@ -29,9 +29,9 @@
 </style>
 </head>
 <body>
-<div id="splash" role="status" aria-label="Loading Toolshed"><div class="sp-box"><img class="sp-logo" src="/logo.svg" alt=""><div class="sp-name">Toolshed <span>· tools for shedding</span></div><div class="sp-bar"></div></div></div>
+<div id="splash" role="status" aria-label="Loading Toolshed"><div class="sp-box"><img class="sp-logo" src="/logo.svg" alt=""><div class="sp-name">Toolshed </div><div class="sp-bar"></div></div></div>
 <header>
-  <h1><img class="logo" src="/logo.svg" alt="">Toolshed <span>· tools for shedding</span></h1>
+  <h1><img class="logo" src="/logo.svg" alt="">Toolshed </h1>
   <div class="popwrap inst-wrap">
     <button type="button" id="instBtn" class="inst-btn" aria-haspopup="true" aria-label="Instrument" data-tip="Your instrument: piano, bass or guitar. Each has its own tools and settings."><span id="instName"></span></button>
     <div id="instPanel" class="card popover inst-panel" hidden><h3>Instrument</h3><div class="inst-opts" id="instOpts"></div></div>
@@ -59,10 +59,26 @@
   </nav>
   <div class="now-song" id="nowSong">
     <button type="button" id="hdrSong" class="hs-song" data-tip="The changes and their key: click to pick others"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span></button>
-    <label class="hs-bpm" data-tip="Tempo: type a number (the Time card has the slider and Tap)"><span class="hs-ico" data-icon="metronome"></span><input id="hdrTempo" type="number" min="40" max="260" step="1" inputmode="numeric" aria-label="Tempo in bpm"><span>bpm</span></label>
+    <div class="hs-bpm" id="hdrBpm"><button type="button" id="hdrTempoMode" class="hs-ico hs-metro" data-icon="metronome" aria-pressed="false" aria-label="Tempo: slider or typing" data-tip="Tempo: click the metronome to switch between typing a number and a slider (the Time card has Tap)"></button><input id="hdrTempoSlide" type="range" min="40" max="260" step="1" aria-label="Tempo" hidden><input id="hdrTempo" type="number" min="40" max="260" step="1" inputmode="numeric" aria-label="Tempo in bpm"><span>bpm</span></div>
   </div>
   <div class="spacer"></div>
   <button id="midiStatus" class="pill midi-pill" title="MIDI settings"><span class="dot"></span><span class="midi-name">MIDI</span></button>
+  <div class="popwrap tuner-wrap">
+    <button type="button" id="tunerBtn" class="pill tuner-pill" aria-haspopup="true" aria-label="Audio input and tuner"><span class="tp-ico" data-icon="fork"></span><span id="tunerNote" class="tp-note">Input</span><span class="tp-meter"><i id="tunerDot"></i></span></button>
+    <div id="tunerPanel" class="card popover tuner-panel" hidden>
+      <h3>Input &amp; tuner</h3>
+      <div class="tb">
+        <div class="tb-head"><b id="tbNote" class="tb-note">–</b><span id="tbSub" class="tb-sub"></span></div>
+        <div class="tb-scale" data-tip="Flat on the left, sharp on the right: green within 5 cents"><span class="tb-zone"></span><span class="tb-mid"></span><i id="tbNeedle" hidden></i></div>
+        <div class="tb-foot"><span id="tbCents" class="tb-cents"></span><span id="tbHz" class="tb-hz"></span></div>
+      </div>
+      <label class="row tb-row"><span class="tb-lbl" data-icon="plug"></span><select id="audioDevice" aria-label="Audio input"><option value="">Default input</option></select></label>
+      <label class="row tb-row" data-tip="Sensitivity: further right hears quieter notes. Set it just above the hum (the mark on the meter)"><span class="tb-lbl" data-icon="ear"></span><input id="audioGate" type="range" min="18" max="72" step="1" aria-label="Sensitivity"></label>
+      <div class="tb-level" data-tip="Your input's level; past the mark it's a note"><i id="tbLevel"></i><b id="tbGate"></b></div>
+      <div class="tb-actions"><button type="button" id="audioOn" class="primary">Listen</button></div>
+      <p id="audioMsg" class="tb-msg"></p>
+    </div>
+  </div>
   <div class="hdr-transport">
     <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
     <button id="startBtn" class="primary">Start</button>
@@ -244,6 +260,14 @@
         <label class="row pic" id="autoPlayRow"><span class="row-ico" data-icon="play" data-tip="Play it for me" data-tip-from="autoPlayHelp"></span><span>Play it for me</span><input id="autoPlay" type="checkbox"></label>
         <div id="autoPlayHelp" class="tip-src"></div>
         <label class="row pic" id="autoOctaveRow"><span class="row-ico" data-icon="octaveUp" data-tip="Up an octave: Auto-play sounds (and lights the keys) 12 semitones higher than written. The hints and messages still name the notes as written. Can be switched while it plays."></span><span>Up an octave</span><input id="autoOctave" type="checkbox"></label>
+        <div id="autoVelRows" hidden>
+          <div class="auto-sub">Strength</div>
+          <label class="row auto-vel" data-tip="Left hand's strength: how hard Auto-play strikes the voicings, against the right hand. 100% is as written; its accents vary around it. Can be changed while it plays."><span class="row-ico" data-icon="hand"></span><span>Left</span><input id="autoVelLh" type="range" min="0.2" max="1.5" step="0.05" aria-label="Left hand's strength"><span class="val" id="autoVelLhVal"></span></label>
+          <div class="row auto-vel" id="autoVelRhRow" data-tip="Right hand's strength: how hard Auto-play strikes the line, against the left hand. 100% is as written; its accents vary around it. Can be changed while it plays."><span class="row-ico flip" data-icon="hand"></span><span>Right</span><input id="autoVelRh" type="range" min="0.2" max="1.5" step="0.05" aria-label="Right hand's strength"><div id="autoRhBar" hidden></div><span class="val" id="autoVelRhVal"></span><span class="val" id="autoRhVal" hidden></span></div>
+          <label class="row pic" data-tip="Normalize the right hand: its own velocities (a real solo's as its player played them) are fitted into the range below, softest to loudest, keeping their shape: accents stay louder, ghost notes softer. Both ends at one value plays every note at it. Can be changed while it plays."><span class="row-ico flip" data-icon="sliders"></span><span>Normalize right hand</span><input id="autoNormRh" type="checkbox"></label>
+          <div hidden><input id="autoRhLo" type="range" min="1" max="127" step="1" aria-label="Right hand's softest velocity"><span id="autoRhLoVal"></span><input id="autoRhHi" type="range" min="1" max="127" step="1" aria-label="Right hand's loudest velocity"><span id="autoRhHiVal"></span></div>
+        </div>
+        <div class="auto-sub" id="autoRhythmSub">Left Hand Rhythm</div>
         <div class="row preset-row" id="autoRhythmRow"><select id="autoRhythm" aria-label="Rhythm"></select>
           <span class="icon-actions">
             <button id="rhythmNew" class="icon-btn" data-icon="plus" title="A rhythm of your own, starting from this one" aria-label="New rhythm from this"></button>

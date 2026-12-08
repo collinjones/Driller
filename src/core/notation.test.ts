@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseChartText } from './chart';
-import { beatGroups, keyAccidentals, keySignature, notateSolo, parsePitch, wordSpans, writeSpan } from './notation';
+import { beatGroups, keyAccidentals, keySignature, notateSolo, parsePitch, scorePerLine, wordSpans, writeSpan } from './notation';
 import { WALKIN_69 } from './fixtures/walkin69';
 import { soloFromChoruses, type SoloNote } from './solo';
 
@@ -162,5 +162,11 @@ describe('lead-sheet rhythm conventions', () => {
   });
   it('legato: a note a little short of the next is written to it, not with a sixteenth rest', () => {
     expect(bar([N(0, 0.4, 60), N(0.5, 0.3, 62), N(1, 0.45, 64), N(1.5, 0.5, 65), N(2, 2, 67)])).toBe('8 8 8 8 h');
+  });
+});
+
+describe('the score: bars to a line by its width', () => {
+  it('as many as hold 280 px each, one at least, four at most', () => {
+    expect([200, 279, 280, 559, 560, 802, 840, 1150, 2400].map(scorePerLine)).toEqual([1, 1, 1, 1, 2, 2, 3, 4, 4]);
   });
 });

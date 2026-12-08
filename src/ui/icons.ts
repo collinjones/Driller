@@ -76,6 +76,12 @@ const ICONS = {
   sidebar: P('M2.5 3h11v10h-11zM6 3v10M3.8 5.5h1M3.8 7.5h1'),
   unfold: P('M4.5 5.7 8 2.2l3.5 3.5M4.5 10.3 8 13.8l3.5-3.5M2.5 8h11'),
   plus: P('M8 3v10M3 8h10'),
+  /** Tuning fork. */
+  fork: P('M5.4 1.6v5.2a2.6 2.6 0 0 0 5.2 0V1.6M8 9.4v5'),
+  /** Plug: an input's lead. */
+  plug: P('M5.5 1.8v3M10.5 1.8v3M3.8 4.8h8.4v2.6a4.2 4.2 0 0 1-8.4 0zM8 11.6v2.8'),
+  /** Ear: what's heard. */
+  ear: P('M4.4 6.2a3.6 3.6 0 1 1 7.2 0c0 2-1.6 2.6-2.2 3.8-.5 1-.6 2.4-1.8 3.2-1 .6-2.4.2-2.8-.8') + P('M6.4 6.4a1.6 1.6 0 1 1 3 .8'),
   /** Chart builder: a grid of beats. */
   grid: '<rect x="1.5" y="3" width="13" height="10" rx="1"/>' + P('M1.5 8h13M4.75 3v10M8 3v10M11.25 3v10'),
   /** Loop: repeat signs round a section. */

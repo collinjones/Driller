@@ -351,3 +351,11 @@ export function wordSpans(solo: Pick<Solo, 'note'>, from: number, to: number): W
   }
   return out;
 }
+
+/** The score's width each bar wants at least to read well (sixteenths and their beams), in pixels. */
+export const BAR_MIN_PX = 280;
+
+/** Bars to a line of a score `width` pixels wide: as many as hold `BAR_MIN_PX` each, 1 to 4. Pure. */
+export function scorePerLine(width: number): number {
+  return Math.max(1, Math.min(4, Math.floor(width / BAR_MIN_PX)));
+}

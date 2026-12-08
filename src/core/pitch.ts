@@ -1,0 +1,257 @@
+// Pitch from audio, one note at a time: a bass or guitar through an audio interface. Pure: samples in, readings and
+// note on/off out. Chords are never read (see the instrument layer: single notes only).
+//
+// YIN (de Cheveigné & Kawahara 2002) finds the period; a tracker turns the readings into notes: a rise in level is an
+// onset (its time is the note's), the pitch read once the window holds the new note; a steady change of pitch while it
+// rings is a slide or hammer-on (a new note, no rise); the level falling away ends it.
+
+export const hzOf = (midi: number): number => 440 * Math.pow(2, (midi - 69) / 12);
+export const midiOfHz = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
+
+export interface PitchRead { hz: number; /** 1 - YIN's dip: 1 a pure tone, below ~.8 noise. */ clarity: number }
+
+/**
+ * YIN over `buf` (sample rate `sr`), for a fundamental between `minHz` and `maxHz`. The buffer must hold at least twice
+ * the longest period. Null when nothing periodic is there.
+ */
+export function yin(buf: ArrayLike<number>, sr: number, minHz: number, maxHz: number, threshold = 0.15): PitchRead | null {
+  const tauMin = Math.max(2, Math.floor(sr / maxHz));
+  const tauMax = Math.min(Math.ceil(sr / minHz), Math.floor(buf.length / 2));
+  if (tauMax <= tauMin + 2) return null;
+  const w = buf.length - tauMax;
+  const d = new Float64Array(tauMax + 2);
+  for (let tau = 1; tau <= tauMax + 1; tau++) {
+    let sum = 0;
+    for (let j = 0; j < w; j++) { const x = buf[j] - buf[j + tau]; sum += x * x; }
+    d[tau] = sum;
+  }
+  // cumulative mean normalised difference
+  const c = new Float64Array(tauMax + 2);
+  c[0] = 1;
+  let run = 0;
+  for (let tau = 1; tau <= tauMax + 1; tau++) { run += d[tau]; c[tau] = run > 0 ? (d[tau] * tau) / run : 1; }
+  let best = -1;
+  for (let tau = tauMin; tau <= tauMax; tau++) {
+    if (c[tau] < threshold) {
+      while (tau + 1 <= tauMax && c[tau + 1] < c[tau]) tau++;
+      best = tau;
+      break;
+    }
+  }
+  if (best < 0) {
+    // nothing under the threshold: the deepest dip, if it's any good at all
+    for (let tau = tauMin; tau <= tauMax; tau++) if (best < 0 || c[tau] < c[best]) best = tau;
+    if (best < 0 || c[best] > 0.5) return null;
+  }
+  // parabolic interpolation around the dip
+  let t = best;
+  if (best > 1 && best < tauMax + 1) {
+    const a = c[best - 1], b = c[best], e = c[best + 1];
+    const den = a + e - 2 * b;
+    if (den > 0) t = best + (a - e) / (2 * den);
+  }
+  return { hz: sr / t, clarity: Math.max(0, 1 - c[best]) };
+}
+
+export type NoteEvent = { type: 'on'; midi: number; vel: number; t: number } | { type: 'off'; midi: number; t: number };
+
+/** One analysis step (a hop): what the tuner shows, and the notes it started or ended. */
+export interface PitchFrame {
+  /** The time of the hop's last sample (the caller's clock, ms). */
+  t: number;
+  /** The hop's level, dBFS. */
+  level: number;
+  /** The pitch read, if any, and the nearest note and how far off it is (smoothed for a tuner). */
+  hz: number | null;
+  note: number | null;
+  cents: number;
+  events: NoteEvent[];
+}
+
+export interface TrackerOptions {
+  sr: number;
+  /** The instrument's lowest and highest notes (MIDI): readings outside them (a note's margin) are ignored. */
+  lo: number;
+  hi: number;
+  /** Below this level (dBFS) it's silence. */
+  gate?: number;
+}
+
+/** Samples per hop at the input rate; at 48 kHz about 10.7 ms. */
+export const HOP = 512;
+/** A rise this many dB over the quietest of the last few hops is an onset (a pluck). */
+const RISE_DB = 6;
+/** Hops of the same reading to start a note after an onset, and to change note with no onset (a slide, a hammer-on). */
+const AFTER_ONSET = 2;
+const LEGATO = 3;
+/** A note dies when the level falls this far below its peak (or under the gate's release). */
+const DECAY_DB = 36;
+const RELEASE_DB = 6;
+/** An onset not resolved into a note within this long is dropped. */
+const ONSET_WAIT_MS = 350;
+/** Loud but no pitch for this long: the note is over (muted, scraped). */
+const LOST_MS = 180;
+const MIN_CLARITY = 0.8;
+/** Rising hops this close together are one onset. */
+const REFRACTORY_MS = 60;
+
+/** Turns an input's samples into pitch readings and notes. */
+export class PitchTracker {
+  readonly sr: number;
+  readonly lo: number;
+  readonly hi: number;
+  gate: number;
+  /** The window (input-rate samples), decimated by `dec` before YIN. */
+  private readonly dec: number;
+  private readonly win: Float32Array;
+  private readonly minHz: number;
+  private readonly maxHz: number;
+  private filled = 0;
+  private hopAt = 0;
+  private hopSq = 0;
+  /** Each hop's energy (mean square), and the smoothed level per hop, for the last few hops. */
+  private sq: number[] = [];
+  private levels: number[] = [];
+  /** Hops the level is measured over: a whole period of the lowest note at least (a hop is shorter than a low B's). */
+  private readonly span: number;
+  private cur: number | null = null;
+  private peak = -120;
+  private onsetAt: number | null = null;
+  private cand: { m: number; n: number; t: number } | null = null;
+  private lostSince: number | null = null;
+  private lastRise = -1e9;
+  private tune: number[] = [];
+
+  constructor(o: TrackerOptions) {
+    this.sr = o.sr;
+    this.lo = o.lo;
+    this.hi = o.hi;
+    this.gate = o.gate ?? -48;
+    this.minHz = hzOf(o.lo - 1.5);
+    this.maxHz = hzOf(o.hi + 1.5);
+    // ~11 kHz or more after decimation (and 6 harmonics of the top note): bass and guitar both go to a quarter at 44.1/48k
+    this.dec = Math.max(1, Math.floor(o.sr / Math.max(11025, 6 * this.maxHz)));
+    const tauMax = Math.ceil(o.sr / this.dec / this.minHz) + 2;
+    const len = 2 * tauMax * this.dec;
+    this.win = new Float32Array(Math.ceil(len / HOP) * HOP);
+    this.span = Math.max(2, Math.ceil(o.sr / this.minHz / HOP));
+  }
+
+  /** The window's length in ms: how long after an onset the pitch can be read. */
+  get windowMs(): number { return (this.win.length / this.sr) * 1000; }
+
+  /** Feed samples; `tEnd` is the time (ms) of the last one. One frame per hop completed. */
+  push(samples: ArrayLike<number>, tEnd: number): PitchFrame[] {
+    const out: PitchFrame[] = [];
+    const n = samples.length;
+    const msPer = 1000 / this.sr;
+    for (let i = 0; i < n; i++) {
+      const x = samples[i];
+      // the window slides by one hop at a time: write into its tail
+      this.win[this.win.length - HOP + this.hopAt] = x;
+      this.hopSq += x * x;
+      if (++this.hopAt === HOP) {
+        const t = tEnd - (n - 1 - i) * msPer;
+        out.push(this.frame(t));
+        this.win.copyWithin(0, HOP);
+        this.hopAt = 0;
+        this.hopSq = 0;
+      }
+    }
+    return out;
+  }
+
+  /** Forget everything (a note sounding is ended at `t`). */
+  reset(t: number): NoteEvent[] {
+    const ev: NoteEvent[] = this.cur !== null ? [{ type: 'off', midi: this.cur, t }] : [];
+    this.cur = null; this.onsetAt = null; this.cand = null; this.lostSince = null; this.lastRise = -1e9; this.tune = []; this.sq = []; this.levels = [];
+    this.win.fill(0); this.filled = 0; this.hopAt = 0; this.hopSq = 0;
+    return ev;
+  }
+
+  private read(): PitchRead | null {
+    const d = this.dec, n = Math.floor(this.win.length / d);
+    const buf = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let k = 0; k < d; k++) s += this.win[i * d + k];
+      buf[i] = s / d;
+    }
+    return yin(buf, this.sr / d, this.minHz, this.maxHz);
+  }
+
+  private frame(t: number): PitchFrame {
+    this.sq.push(this.hopSq / HOP);
+    if (this.sq.length > this.span) this.sq.shift();
+    const level = 10 * Math.log10(this.sq.reduce((a, b) => a + b, 0) / this.sq.length + 1e-12);
+    this.filled = Math.min(this.win.length, this.filled + HOP);
+    const hopMs = (HOP / this.sr) * 1000;
+    const events: NoteEvent[] = [];
+    const end = (at: number) => { if (this.cur !== null) events.push({ type: 'off', midi: this.cur, t: at }); this.cur = null; };
+    const start = (m: number, at: number) => {
+      end(at);
+      const vel = Math.round(30 + Math.max(0, Math.min(1, (this.peak - this.gate) / 40)) * 90);
+      events.push({ type: 'on', midi: m, vel, t: at });
+      this.cur = m;
+      this.lostSince = null;
+    };
+
+    // the level before this rise could have started: the quietest of the hops a whole span back
+    const back = this.levels.slice(0, Math.max(1, this.levels.length - this.span + 1));
+    const quiet = back.length ? Math.min(...back) : -120;
+    this.levels.push(level);
+    if (this.levels.length > 2 * this.span) this.levels.shift();
+
+    // silence: whatever rang is over
+    if (level < this.gate - RELEASE_DB || (this.cur !== null && level < this.peak - DECAY_DB)) {
+      end(t);
+      this.onsetAt = null; this.cand = null; this.tune = [];
+      return { t, level, hz: null, note: null, cents: 0, events };
+    }
+    const rise = level > this.gate && level > quiet + RISE_DB;
+    // a rise lasts a few hops (the quietest hop before it stays in view): only its first is the onset
+    if (rise && t - this.lastRise > REFRACTORY_MS) { this.onsetAt = t - hopMs / 2; this.cand = null; this.peak = level; }
+    if (rise) { this.lastRise = t; this.peak = Math.max(this.peak, level); }
+    else if (this.onsetAt !== null || this.cur !== null) this.peak = Math.max(this.peak, level);
+    if (this.onsetAt !== null && t - this.onsetAt > ONSET_WAIT_MS) this.onsetAt = null;
+
+    const r = level > this.gate - RELEASE_DB && this.filled >= this.win.length * 0.5 ? this.read() : null;
+    const ok = r && r.clarity >= MIN_CLARITY ? r : null;
+    const m = ok ? Math.round(midiOfHz(ok.hz)) : null;
+    const usable = m !== null && m >= this.lo - 1 && m <= this.hi + 1 ? m : null;
+
+    if (usable === null) {
+      if (this.cur !== null && level > this.gate - RELEASE_DB) {
+        this.lostSince ??= t;
+        if (t - this.lostSince > LOST_MS) end(t);
+      }
+    } else {
+      this.lostSince = null;
+      if (this.onsetAt !== null) {
+        // a pluck: read the pitch once the window holds mostly the new note
+        if (t - this.onsetAt >= this.windowMs * 0.55) {
+          this.cand = this.cand && this.cand.m === usable ? { ...this.cand, n: this.cand.n + 1 } : { m: usable, n: 1, t: this.onsetAt };
+          if (this.cand.n >= AFTER_ONSET && level > this.gate) { start(usable, this.onsetAt); this.onsetAt = null; this.cand = null; }
+        }
+      } else if (usable !== this.cur) {
+        // no pluck: a slide or a hammer-on, or a note that crept in softly. An octave jump needs longer (YIN's slips)
+        this.cand = this.cand && this.cand.m === usable ? { ...this.cand, n: this.cand.n + 1 } : { m: usable, n: 1, t: t - hopMs };
+        const need = this.cur !== null && Math.abs(usable - this.cur) === 12 ? LEGATO + 3 : LEGATO;
+        if (this.cand.n >= need && level > this.gate) { start(usable, this.cand.t); this.cand = null; }
+      } else this.cand = null;
+    }
+
+    // the tuner: the median of the last few readings near the same note
+    let hz: number | null = null, note: number | null = null, cents = 0;
+    if (ok && level > this.gate - RELEASE_DB) {
+      if (this.tune.length && Math.abs(midiOfHz(this.tune[this.tune.length - 1]) - midiOfHz(ok.hz)) > 0.6) this.tune = [];
+      this.tune.push(ok.hz);
+      if (this.tune.length > 5) this.tune.shift();
+      hz = [...this.tune].sort((a, b) => a - b)[this.tune.length >> 1];
+      const f = midiOfHz(hz);
+      note = Math.round(f);
+      cents = Math.round((f - note) * 100);
+    } else this.tune = [];
+    return { t, level, hz, note, cents, events };
+  }
+}
