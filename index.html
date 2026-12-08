@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Toolshed</title>
+<title>Driller</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#111418">
@@ -29,13 +29,20 @@
 </style>
 </head>
 <body>
-<div id="splash" role="status" aria-label="Loading Toolshed"><div class="sp-box"><img class="sp-logo" src="/logo.svg" alt=""><div class="sp-name">Toolshed </div><div class="sp-bar"></div></div></div>
+<div id="splash" role="status" aria-label="Loading Driller"><div class="sp-box"><img class="sp-logo" src="/logo.svg" alt=""><div class="sp-name">Driller </div><div class="sp-bar"></div></div></div>
 <header>
-  <h1><img class="logo" src="/logo.svg" alt="">Toolshed </h1>
+  <h1><img class="logo" src="/logo.svg" alt="">Driller </h1>
   <div class="popwrap inst-wrap">
     <button type="button" id="instBtn" class="inst-btn" aria-haspopup="true" aria-label="Instrument" data-tip="Your instrument: piano, bass or guitar. Each has its own tools and settings."><span id="instName"></span></button>
     <div id="instPanel" class="card popover inst-panel" hidden><h3>Instrument</h3><div class="inst-opts" id="instOpts"></div></div>
   </div>
+  <nav class="tabs" role="tablist">
+    <button id="tabLines" class="tab" role="tab" data-mode="lines"><span class="tab-art mon-art" data-icon="melody"></span>Lines</button>
+    <button id="tabComping" class="tab" role="tab" data-mode="comping"><span class="tab-art mon-art" data-icon="chordStem"></span>Comping</button>
+    <button id="tabTogether" class="tab" role="tab" data-mode="together" title="Hands together: a run through each chord's scale over left-hand voicings"><span class="tab-art mon-art" data-icon="hands"></span>Together</button>
+    <button id="tabWalking" class="tab" role="tab" data-mode="walking" title="Walking: walking bass lines over the changes, every note graded"><span class="tab-art mon-art" data-icon="walk"></span>Walking</button>
+    <button id="tabMonitor" class="tab" role="tab" data-mode="monitor" title="Monitor: play any chord and see what it is"><span class="tab-art mon-art" data-icon="keys"></span>Monitor</button>
+  </nav>
   <div class="hdr-tools">
     <div class="popwrap">
       <button id="mixBtn" class="icon-btn ghost" data-icon="sliders" title="Mixer" aria-label="Mixer"><span class="wiz-lbl">Mixer</span></button>
@@ -51,12 +58,6 @@
     <button id="wizardBtn" class="icon-btn ghost" data-icon="wand" title="Quick setup: pick a drill, the changes and options in three steps" aria-label="Setup Wizard"><span class="wiz-lbl">Setup</span></button>
     <button id="settingsBtn" class="icon-btn ghost" data-icon="gear" title="Settings: MIDI, latency, space bar" aria-label="Settings"><span class="wiz-lbl">Settings</span></button>
   </div>
-  <nav class="tabs" role="tablist">
-    <button id="tabLines" class="tab" role="tab" data-mode="lines"><span class="tab-art mon-art" data-icon="melody"></span>Lines</button>
-    <button id="tabComping" class="tab" role="tab" data-mode="comping"><span class="tab-art mon-art" data-icon="chordStem"></span>Comping</button>
-    <button id="tabTogether" class="tab" role="tab" data-mode="together" title="Hands together: a run through each chord's scale over left-hand voicings"><span class="tab-art mon-art" data-icon="hands"></span>Together</button>
-    <button id="tabMonitor" class="tab" role="tab" data-mode="monitor" title="Monitor: play any chord and see what it is"><span class="tab-art mon-art" data-icon="keys"></span>Monitor</button>
-  </nav>
   <div class="now-song" id="nowSong">
     <button type="button" id="hdrSong" class="hs-song" data-tip="The changes and their key: click to pick others"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span></button>
     <div class="hs-bpm" id="hdrBpm"><button type="button" id="hdrTempoMode" class="hs-ico hs-metro" data-icon="metronome" aria-pressed="false" aria-label="Tempo: slider or typing" data-tip="Tempo: click the metronome to switch between typing a number and a slider (the Time card has Tap)"></button><input id="hdrTempoSlide" type="range" min="40" max="260" step="1" aria-label="Tempo" hidden><input id="hdrTempo" type="number" min="40" max="260" step="1" inputmode="numeric" aria-label="Tempo in bpm"><span>bpm</span></div>
@@ -98,6 +99,18 @@
           <button id="lineRuns" class="tab" role="tab" data-kind="runs" title="Runs: the right hand through each chord's scale: steps, 3rds, triads, 7ths"><span class="tab-ico" data-icon="shoe"></span>Runs</button>
           <button id="lineSolo" class="tab" role="tab" data-kind="solo" title="Generate solo: a whole solo over the changes, built from real bars of jazz solos. Listen, then play it back"><span class="tab-ico" data-icon="bulb"></span>Generate solo</button>
         </nav>
+        <div class="seg walk-groups" id="walkGroups" role="group" aria-label="Kind of drill"></div>
+        <div class="walk-list" id="walkList" role="group" aria-label="Drill"></div>
+        <div class="walk-mix" id="walkMixBox" hidden>
+          <div class="row"><span class="row-ico" data-icon="sliders" data-tip="Your mix: the techniques Mixed patterns draws on, a bar at a time. Each is shaded in its colour on the staff."></span><span class="grow">Your mix</span>
+            <button type="button" id="walkAll" class="pick-btn" data-tip="Every technique">All</button>
+            <button type="button" id="walkDice" class="icon-btn solo-new" data-icon="dice" data-tip="Another arrangement of the same techniques" aria-label="Another arrangement"></button></div>
+          <div id="walkMoves" class="walk-moves" role="group" aria-label="Techniques in the mix"></div>
+        </div>
+        <div class="walk-mix walk-skip" id="walkSkipBox" hidden>
+          <div class="row"><span class="row-ico" data-icon="metronome" data-tip="Skip on: which beat's swung &quot;and&quot; the skip falls on, or a different beat each bar (by the dice)."></span><span class="grow">Skip on</span>
+            <div class="seg skip-seg" id="walkSkipAt" role="group" aria-label="Skip on the and of beat"><button type="button" data-v="1" data-tip="The &quot;and&quot; of 1">1&amp;</button><button type="button" data-v="2" data-tip="The &quot;and&quot; of 2">2&amp;</button><button type="button" data-v="3" data-tip="The &quot;and&quot; of 3">3&amp;</button><button type="button" data-v="each" data-icon="dice" data-tip="A different beat each bar" aria-label="A different beat each bar"></button></div></div>
+        </div>
         <select id="compLevel" hidden aria-label="Level"><option value="fundamentals">Fundamentals</option><option value="beyond">Beyond</option><option value="mine">Mine</option></select>
         <div class="seg level-seg" id="compLevelSeg" data-for="compLevel" role="group" aria-label="Level"><button type="button" data-v="fundamentals" class="lv-fund" data-tip="Fundamentals" data-tip-from="lvFundHelp">Fundamentals</button><button type="button" data-v="beyond" class="lv-beyond" data-tip="Beyond the basics" data-tip-from="lvBeyondHelp">Beyond</button><button type="button" data-v="mine" class="lv-mine" data-tip="Mine" data-tip-from="lvMineHelp">Mine</button></div>
         <div id="lvFundHelp" class="tip-src"></div>
@@ -285,7 +298,7 @@
           <button type="button" id="stepNext" class="step-btn" title="Next chord (→)" aria-label="Next chord">›</button>
         </div>
       </div>
-      <div class="card feedback named"><span class="card-name">Feedback</span><button type="button" class="shapes-btn score-words" id="scoreWords" aria-pressed="true" hidden data-tip="Vocabulary: each piece of jazz language shaded behind its notes and tagged under the staff: enclosures, chromatic approaches, arpeggios, pivots, 1-2-3-5, ♭9, bebop, blues, 4ths. Hover one for its name.">Vocabulary</button>
+      <div class="card feedback named"><span class="card-name">Feedback</span><button type="button" class="shapes-btn score-words" id="scoreWords" aria-pressed="true" hidden data-tip="Vocabulary: each piece of jazz language shaded behind its notes and tagged under the staff: enclosures, chromatic approaches, arpeggios, pivots, 1-2-3-5, ♭9, bebop, blues, 4ths. Hover one for its name.">Vocabulary</button><button type="button" class="shapes-btn score-tab" id="scoreTab" aria-pressed="false" hidden data-tip="Tab: the bass line as tablature, a line per string (the lowest at the bottom), each note's fret on its string, fingered to keep the hand in one place. Off: the staff.">Tab</button>
         <div class="fb-paused" id="fbPaused" hidden></div>
         <div class="fb-main" id="fbMain">Press Start</div>
         <div class="fb-sub" id="fbSub">You get one bar of count-in, then play along.</div>

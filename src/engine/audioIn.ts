@@ -11,7 +11,7 @@ export type AudioInState = 'off' | 'on' | 'denied' | 'none' | 'unsupported';
 
 // The worklet: sums the input's channels (an interface's instrument is often on one side only) and posts a hop at a time.
 const WORKLET = `
-class ToolshedTap extends AudioWorkletProcessor {
+class DrillerTap extends AudioWorkletProcessor {
   constructor() { super(); this.buf = new Float32Array(${HOP}); this.n = 0; }
   process(inputs) {
     const chans = inputs[0];
@@ -27,7 +27,7 @@ class ToolshedTap extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('toolshed-tap', ToolshedTap);
+registerProcessor('driller-tap', DrillerTap);
 `;
 
 export class AudioIn {
@@ -112,7 +112,7 @@ export class AudioIn {
     // two low-passes: what's above the decimated band would fold back into it
     const lp1 = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 4000, Q: 0.7 });
     const lp2 = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 4000, Q: 0.7 });
-    const tap = new AudioWorkletNode(ctx, 'toolshed-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    const tap = new AudioWorkletNode(ctx, 'driller-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
     // pulled by the destination (a worklet nobody listens to may not run), silently
     const mute = new GainNode(ctx, { gain: 0 });
     src.connect(lp1).connect(lp2).connect(tap).connect(mute).connect(ctx.destination);

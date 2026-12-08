@@ -1,6 +1,8 @@
 // Exercise definitions and voice-leading helpers.
+import type { Chart } from './chart';
 import type { Chord } from './chords';
 import { mod } from './notes';
+import { isWalkDrill, getWalkDrill, walkExercise, type WalkTarget } from './walking';
 
 export interface Exercise {
   id: string;
@@ -12,6 +14,13 @@ export interface Exercise {
   targetPcs(chord: Chord): number[];
   /** At a chord change, must the note be the nearest target to the previous note? */
   voiceLead: boolean;
+  /**
+   * Targets that depend on where the slot falls (Walking: the beat's place in its chord, the chord after it): when
+   * set, they replace `targetPcs` for grading and hints. `beat` is chart-local.
+   */
+  targetsAt?(chart: Chart, beat: number): WalkTarget;
+  /** The chart-local beats its notes fall on, in order, when not every `step` beats from each bar line (a triplet, a pickup). */
+  slotBeats?(chart: Chart): number[];
 }
 
 export const EXERCISES: Record<string, Exercise> = {
@@ -42,7 +51,7 @@ export const EXERCISES: Record<string, Exercise> = {
 };
 
 export function getExercise(id: string): Exercise {
-  const ex = EXERCISES[id];
+  const ex = EXERCISES[id] ?? (isWalkDrill(id) ? walkExercise(getWalkDrill(id)) : undefined);
   if (!ex) throw new Error('Unknown exercise ' + id);
   return ex;
 }

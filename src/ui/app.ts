@@ -3,12 +3,15 @@ import { rangeBar } from './rangeBar';
 import { parseChartText, passBeat, sliceChart, type Chart, type Segment } from '../core/chart';
 import { ALT_COLOURS, APPROACHES, reharm, SPLIT_ATS, tensionCue, tensionMatters, tensionReport, type TensionNote } from '../core/reharm';
 import { EXERCISES, getExercise } from '../core/exercises';
+import { getWalkDrill, isSkipDrill, isWalkDrill, mixHasSkip, mixId, skipId, moveWord, WALK_DRILLS, WALK_GROUPS, WALK_MOVES, WALK_WORDS, walkPhrases, walkSlots, walkWordSpans, type Token, type WalkGroup } from '../core/walking';
+import { wordInk } from './wordInk';
+import { createAutoWalk, WALK_LO, walkSolo } from '../core/autoLine';
 import { getRunDrill, isRunDrill, RUN_DRILLS } from '../core/runs';
 import { DEVICES, type Device } from '../core/licks';
 import { getSoloStyle, SOLO_STYLES } from '../core/soloStyles';
 import { createSolo, getSoloDrill, isSoloDrill, SOLO_DRILLS, soloFromChoruses, type Solo, type SoloNote } from '../core/solo';
 import { notateSolo, scorePerLine, wordSpans, type NotationBar } from '../core/notation';
-import { drawScore, loadVexFlow, scoreWidth } from './notation';
+import { drawScore, loadVexFlow, scoreWidth, type ScoreLayout } from './notation';
 import { RealBars, REAL_MAX_CHORUSES, soloSig, type PieceMarks, type RealOpts } from './soloReal';
 import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } from './stitchMessages';
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
@@ -49,7 +52,7 @@ import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules'
 import { handHandles, handZones, type Handle } from './handsZones';
 import { KeyboardView, type InstrumentView } from './keyboardView';
 import { FretboardView } from './fretboardView';
-import { BOX_MAX, BOX_MIN, boxNear, neckBoxes, scaleBoxes, type Box } from '../core/fretboard';
+import { BOX_MAX, BOX_MIN, boxNear, neckBoxes, scaleBoxes, tabLine, type Box } from '../core/fretboard';
 import { keyScale } from '../core/keyScales';
 import { ChordMonitor } from './monitor';
 import { SetupWizard } from './wizard';
@@ -90,6 +93,16 @@ const describeDrill = (id: string) => (isVoicingDrill(id) ? getVoicingDrill(id).
   : isSoloDrill(id) ? getSoloDrill(id).description : getExercise(id).description);
 /** Lines' drills: the target drills, then the invented solo. */
 const LINE_DRILLS = Object.values(EXERCISES);
+const attr = (x: string) => x.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+/** A walking drill's pattern as pills: approach notes in the accent, "any" notes dim, a triplet bracketed. */
+function walkTokens(tokens: readonly Token[]): string {
+  const pill = (t: string) => `<span class="wt${/^[½W V↕→♯·]|♯4/.test(t) && !/^\d$/.test(t) ? ' ap' : /^[•~?–]$/.test(t) ? ' any' : ''}">${t}</span>`;
+  return tokens.map((t) => (Array.isArray(t) ? `<span class="trip">${t.map(pill).join('')}${t.length === 3 ? '<i>3</i>' : ''}</span>` : pill(t))).join('');
+}
+/** The Stitches switch's hover (Walking's Phrases switch says its own). */
+const STITCH_TIP = 'Stitches: under the bars, where each piece of the solo comes from, a colour per source solo. A notch is a splice inside a phrase, a gap a new phrase after a rest. Hover a bar for its source and why it joins.';
+/** Each tab's button, and its tool. */
+const TAB_IDS = [['tabLines', 'lines'], ['tabComping', 'comping'], ['tabTogether', 'together'], ['tabWalking', 'walking'], ['tabMonitor', 'monitor']] as const;
 /** Where an invented solo lies: from Lines' split (or B♭3) up a little over two octaves. */
 const soloRange = (split: number) => { const lo = Math.max(split || 0, 58); return { lo, hi: Math.min(lo + 26, 100) }; };
 
@@ -126,9 +139,13 @@ export class App {
   /** Stepping over a solo: the notes of the stop stepped on (lit on the score). */
   private scoreStep: number[] = [];
   private scoreHits = new Set<number>();
+  /** Walking: notes graded other than right, by slot: played wrong, not moving as asked, missed. */
+  private scoreMarks = new Map<number, 'bad' | 'warn' | 'miss'>();
   private scoreSolo: Solo | null = null;
   /** A piece being heard as its player played it: which, and how to stop it. */
   private hearing: { k: number; stop(): void } | null = null;
+  /** Walking: the line the ribbon's phrases were drawn for (a phrase heard stops when it changes). */
+  private phraseSig = '';
   private chart: Chart | null = null;
   /** The chart before the practice chords went in (what the 13 → alt card reports on). */
   private written: Chart | null = null;
@@ -187,7 +204,7 @@ export class App {
     } catch (e) {
       // Something in the setup failed before the tab was opened: open it anyway, or the sidebar shows every
       // tab's cards at once and no tab is selected.
-      console.error('Toolshed setup:', e);
+      console.error('Driller setup:', e);
       this.setMode(this.settings.mode);
     }
     this.renderStats();
@@ -202,7 +219,7 @@ export class App {
       const play = t.closest<HTMLElement>('[data-play]');
       if (play) this.playNotes(this.tipRows[Number(play.dataset.play)] ?? []);
     });
-    this.chartView.onStitch = (k) => this.hearPiece(k);
+    this.chartView.onStitch = (k) => (this.settings.mode === 'walking' ? this.hearPhrase(k) : this.hearPiece(k));
     this.chartView.onStitchLock = (t) => this.lockCells([t]);
     this.chartView.onStitchPick = (t) => this.pickCells([t]);
     this.chartView.onPass = () => this.showShapes(); // a repeat's other time through: its shapes lead elsewhere
@@ -219,6 +236,12 @@ export class App {
     $('scoreWords').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.scoreWords = !this.settings.scoreWords;
+      saveSettings(this.settings);
+      this.updateScore();
+    });
+    $('scoreTab').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.settings.scoreTab = !this.settings.scoreTab;
       saveSettings(this.settings);
       this.updateScore();
     });
@@ -368,7 +391,7 @@ export class App {
     this.chart = chart;
     const s = this.settings;
     this.session = new PracticeSession(this.audio, {
-      chart, exerciseId: this.vid(s.exercise), bpm: s.tempo, choruses: chorusCount(s),
+      chart, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, choruses: chorusCount(s),
       toleranceMs: s.tol, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
       stopGo: s.mode === 'comping' && s.stopGo,
       autoPlay: autoOn(s), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
@@ -395,6 +418,7 @@ export class App {
     this.session.start();
     this.sessionStartedAt = performance.now();
     this.scoreHits.clear();
+    this.scoreMarks.clear();
     this.scoreKey = '';
     this.lastBeat = null;
     this.chorus = 0;
@@ -460,7 +484,8 @@ export class App {
     }
     if (g.mode === 'line' && g.grader.stats.slots > 0) {
       const sum = g.grader.summary();
-      this.openSummary([...statBlocks(sum), ...(g.lh ? lhStatBlocks(g.lh.stats) : [])], summaryParagraphs(sum));
+      const walk = this.settings.mode === 'walking';
+      this.openSummary([...statBlocks(sum, walk), ...(g.lh ? lhStatBlocks(g.lh.stats) : [])], summaryParagraphs(sum, walk));
       if (g.lh && g.lh.stats.changes > 0) this.renderReport(g.lh.summary(), g.lh.drill, s);
     }
     if (g.mode === 'solo' && g.lh && g.lh.stats.changes > 0) {
@@ -508,7 +533,7 @@ export class App {
     const s = this.session;
     if (!s || !this.chart) return;
     for (const r of s.tick()) this.handleResult(r);
-    if (this.scoreSolo && s.grading.mode === 'solo') {
+    if (this.scoreSolo && (s.grading.mode === 'solo' || this.settings.mode === 'walking')) {
       const at = this.scoreSolo.indexAt(s.heardBeat() + 0.02);
       if (at !== this.scoreNow) { this.scoreNow = at; this.lightScore(); }
     }
@@ -582,14 +607,16 @@ export class App {
     const lh = s.mode === 'comping' ? midi <= this.compRange().hi : runsOn(s) || s.mode === 'together' ? midi < s.runSplit : s.mode === 'lines' && s.split > 0 && midi < s.split;
     this.keyboard.set(midi, lh ? 'lh' : 'down', true);
     if (this.calib) { this.calib.tap(perfTs); return; }
-    if (s.mode === 'monitor') { if (this.keyboard === this.fretboard) this.fretboard.pluck(midi, vel); this.monitor.noteOn(midi); return; }
+    if ((s.mode === 'monitor' || s.mode === 'walking') && this.keyboard === this.fretboard) this.fretboard.pluck(midi, vel);
+    if (s.mode === 'monitor') { this.monitor.noteOn(midi); return; }
     if (!this.session || !this.graded(midi) || this.session.cfg.autoPlay) return;
     for (const r of this.session.noteOn(midi, perfTs)) this.handleResult(r);
   }
 
   noteOff(midi: number): void {
     if (this.session && this.graded(midi)) this.session.noteOff(midi);
-    if (this.settings.mode === 'monitor') { this.monitor.noteOff(midi); this.fretboard.damp(midi); }
+    if (this.settings.mode === 'monitor' || this.settings.mode === 'walking') this.fretboard.damp(midi);
+    if (this.settings.mode === 'monitor') this.monitor.noteOff(midi);
     if (this.sendMine()) this.midiOut.noteOff(midi);
     this.audio.monitorOff(midi);
     this.keyboard.set(midi, 'down', false);
@@ -687,6 +714,12 @@ export class App {
     const msg = messageFor(r, g.grader.step, this.chart);
     if (msg.main !== undefined) this.setFeedback(msg);
     this.log(msg);
+    if (this.settings.mode === 'walking' && (r.kind === 'note' || r.kind === 'missed')) {
+      // the staff: the note played right green, wrong red, not moving as asked orange, missed grey
+      const how = r.kind === 'missed' ? 'miss' : r.verdict === 'good' ? null : r.verdict === 'wrong' ? 'bad' : 'warn';
+      if (how) this.scoreMarks.set(r.slot.s, how); else this.scoreHits.add(r.slot.s);
+      this.lightScore();
+    }
     if (r.kind === 'note') {
       this.setTiming(r.dev);
       this.chartView.mark(r.slot.chartBeat, msg.tone);
@@ -805,7 +838,7 @@ export class App {
     if (!this.session) this.setPhase('idle');
     const g = this.session?.grading;
     let blocks: StatBlock[];
-    if (g?.mode === 'line') blocks = [...statBlocks(g.grader.summary()), ...(g.lh ? lhStatBlocks(g.lh.stats) : [])];
+    if (g?.mode === 'line') blocks = [...statBlocks(g.grader.summary(), this.settings.mode === 'walking'), ...(g.lh ? lhStatBlocks(g.lh.stats) : [])];
     else if (g?.mode === 'voicing') blocks = voicingStatBlocks(g.grader.stats);
     else if (g?.mode === 'together') blocks = togetherStatBlocks(g.run.stats, g.voicing.stats);
     else if (g?.mode === 'run') blocks = runStatBlocks(g.grader.stats);
@@ -825,7 +858,7 @@ export class App {
     else if (isVoicingDrill(this.settings.exercise)) {
       blocks = voicingStatBlocks({ played: 0, missed: 0, correct: 0, vlChecked: 0, vlOk: 0, extraMoved: 0, common: 0, topMoves: [] });
     } else {
-      blocks = statBlocks({ played: 0, missed: 0, correct: 0, vlChecked: 0, vlOk: 0, timing: [], meanMs: 0, sdMs: 0, offbeat: 0, extras: 0 });
+      blocks = statBlocks({ played: 0, missed: 0, correct: 0, vlChecked: 0, vlOk: 0, timing: [], meanMs: 0, sdMs: 0, offbeat: 0, extras: 0 }, this.settings.mode === 'walking');
     }
     $('liveStats').innerHTML = this.statHtml(blocks);
   }
@@ -1020,7 +1053,7 @@ export class App {
     $('stepPos').textContent = `${i + 1} / ${stops.length}`;
     const notes = this.stepHints(chart, stops, i);
     if (sound) this.soundStep(notes);
-    if (soloOn(this.settings) && isSoloDrill(this.settings.exercise)) this.updateScore(); // the score scrubs to the stop
+    if ((soloOn(this.settings) && isSoloDrill(this.settings.exercise)) || this.settings.mode === 'walking') this.updateScore(); // the score scrubs to the stop
   }
 
   /** Stepping (band stopped) over a solo: the stop's span, chart beats [from, to) (null: not stepping). */
@@ -1078,6 +1111,15 @@ export class App {
       // Generate solo: the score scrubs to the stop and lights its notes (showStep); nothing sounds, no targets
       return [];
     }
+    if (s.mode === 'walking') {
+      // Walking: each stop's root, where a bass walks (G1–F♯2)
+      const n = WALK_LO + mod(chord.root.pc - WALK_LO, 12);
+      if (show) {
+        this.keyboard.showHints({ targets: [chord.root.pc], notes: [n], label });
+        $('targets').innerHTML = `${pretty(chord.sym)}: walk from the root, <b>${spelled([n])}</b>`;
+      }
+      return [n];
+    }
     // Lines (and the invented solo, which lands on guide tones): the drill's line, nearest target to nearest target
     const pcsOf = (x: ChordStop) => (EXERCISES[s.exercise] ? EXERCISES[s.exercise].targetPcs(x.seg.chord) : x.seg.chord.guidePcs);
     const n = stepLine(stops, pcsOf, Math.max(64, s.split))[i];
@@ -1120,7 +1162,7 @@ export class App {
     this.keyboard.clearHints();
     $('targets').innerHTML = '';
     this.chartView.clearHighlight();
-    if (!this.session && soloOn(this.settings)) this.updateScore(); // the score back to the top
+    if (!this.session && (soloOn(this.settings) || this.settings.mode === 'walking')) this.updateScore(); // the score back to the top
   }
 
   // ---------------------------------------------------------------- now panel + hints
@@ -1209,6 +1251,12 @@ export class App {
     if (g.mode !== 'line') return;
     const h = g.grader.hintFor(this.session.hintTime());
     this.keyboard.showHints({ targets: h.targets, notes: h.nearest, label: (m) => keyLabel(describe(m, h.chord).label), hand: g.lh ? 'R:' : '' });
+    if (h.want) { // Walking: what this beat asks for, and the notes that count
+      const notes = h.targets.map((pc) => `<b>${noteLbl(describe(pc, h.next ?? h.chord).name)}</b>`).join(' · ');
+      const step = h.nearest.length ? ` · from your last note: <b>${h.nearest.map((m) => noteLbl(spellIn(m, h.chord))).join(' / ')}</b>` : '';
+      $('targets').innerHTML = `${pretty(h.chord.sym)}: ${pretty(h.want)}: ${notes}${step}`;
+      return;
+    }
     const lhText = g.lh ? this.lhHint(g.lh) : '';
     const names = h.chord.members
       .filter((mb) => h.targets.includes(mod(h.chord.root.pc + mb.semis, 12)))
@@ -1781,6 +1829,7 @@ export class App {
     for (const l of LEVELS) $(helpOf[l.id]).textContent = l.blurb.replace(/^[^:]*:\s*/, '');
     this.fillDrills();
     this.initLevels();
+    this.initWalkDrills();
     const notes = (ms: number[]) => ms.map((m): [string, string] => [String(m), noteLbl(midiName(m))]);
     fill('runSplit', notes(RUN_SPLITS));
     fill('runTop', notes(RUN_TOPS));
@@ -1930,7 +1979,7 @@ export class App {
     });
     this.showFeel();
     this.showRhythm();
-    for (const tab of ['tabLines', 'tabComping', 'tabTogether', 'tabMonitor']) {
+    for (const [tab] of TAB_IDS) {
       $(tab).addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.setMode($(tab).dataset.mode as Mode); });
     }
     for (const tab of ['handLeft', 'handWide']) {
@@ -2076,7 +2125,7 @@ export class App {
     name.innerHTML = icon(instIcon(inst.id)) + `<span>${inst.short}</span>`;
     $('instBtn').dataset.tip = `${inst.name}. Switch instrument: each has its own tools and settings.`;
     for (const b of $('instOpts').querySelectorAll<HTMLElement>('[data-inst]')) b.setAttribute('aria-pressed', String(b.dataset.inst === inst.id));
-    for (const [id, m] of [['tabLines', 'lines'], ['tabComping', 'comping'], ['tabTogether', 'together'], ['tabMonitor', 'monitor']] as const) {
+    for (const [id, m] of TAB_IDS) {
       $(id).hidden = !inst.tools.includes(m);
     }
     $('instCardName').textContent = inst.family === 'piano' ? 'Piano' : inst.name;
@@ -2697,8 +2746,9 @@ export class App {
     document.body.classList.toggle('lines', mode === 'lines');
     document.body.classList.toggle('comping', comping);
     document.body.classList.toggle('together', together);
+    document.body.classList.toggle('walking', mode === 'walking');
     document.body.classList.toggle('monitor', mode === 'monitor');
-    for (const [id, m] of [['tabLines', 'lines'], ['tabComping', 'comping'], ['tabTogether', 'together'], ['tabMonitor', 'monitor']] as const) $(id).setAttribute('aria-selected', String(m === mode));
+    for (const [id, m] of TAB_IDS) $(id).setAttribute('aria-selected', String(m === mode));
     for (const [id, h] of [['handLeft', 'left'], ['handWide', 'wide']] as const) $(id).setAttribute('aria-selected', String(h === s.compHands));
     for (const [id, k] of [['lineTargets', 'targets'], ['lineRuns', 'runs'], ['lineSolo', 'solo']] as const) $(id).setAttribute('aria-selected', String(k === lineKindOf(s)));
     $('lineTargets').title = together ? 'Targets: guide tones and chord tones on the beat in the right hand, over the left hand\'s voicings' : 'Targets: guide tones and chord tones, on the beat';
@@ -2710,7 +2760,8 @@ export class App {
     $('soloBox').style.display = 'none'; // showSolo opens it for the solo drill
     $('rhHead').style.display = together ? '' : 'none';
     $('runHandsRow').style.display = runs || together ? '' : 'none';
-    $('splitRow').style.display = comping || runs || together ? 'none' : '';
+    $('splitRow').style.display = comping || runs || together || mode === 'walking' ? 'none' : '';
+    $('walkingRow').style.display = mode === 'walking' ? 'none' : ''; // you are the walking bass
     $('tolRow').style.display = comping ? 'none' : ''; // comping rhythm is free
     $('suggestRow').style.display = comping || together ? '' : 'none';
     $('stopGoRow').style.display = comping ? '' : 'none';
@@ -2728,7 +2779,7 @@ export class App {
       () => this.showTension(),
       () => this.showAuto(),
       () => this.showSuggestHelp(),
-      () => this.keyboard.markSplit(comping ? 0 : runs ? s.runSplit : s.split),
+      () => this.keyboard.markSplit(comping || mode === 'walking' ? 0 : runs ? s.runSplit : s.split),
       () => this.showHandsPreview(),
       () => this.showDrill(),
       () => this.refreshChart(),
@@ -2809,6 +2860,9 @@ export class App {
       const lv = levelOf(s.exercise);
       set('exercise', voicingList(s.compHands, lv), s.exercise);
       $<HTMLSelectElement>('compLevel').value = lv;
+    } else if (s.mode === 'walking') {
+      set('exercise', WALK_GROUPS.map((g) => `<optgroup label="${g.name}">${WALK_DRILLS.filter((d) => d.group === g.id).map((d) => opt(d)).join('')}</optgroup>`).join(''), s.exercise);
+      this.showWalkDrills();
     } else {
       set('exercise', (runsOn(s) ? RUN_DRILLS : soloOn(s) ? SOLO_DRILLS : LINE_DRILLS).map((d) => opt(d)).join(''), s.exercise);
     }
@@ -2816,6 +2870,74 @@ export class App {
     set('togetherLh', voicingList('left', lhLv), s.togetherLh);
     $<HTMLSelectElement>('lhLevel').value = lhLv;
     this.showSegs();
+  }
+
+  /** Walking: the kind of drill browsed (null: the drill's own), and the drill last picked of each kind. */
+  private walkGroup: WalkGroup | null = null;
+  private lastWalk = new Map<WalkGroup, string>();
+
+  /** Walking's drills: the kinds as buttons, the browsed kind's drills as rows, each with its pattern drawn. */
+  private showWalkDrills(): void {
+    const s = this.settings;
+    const cur = isWalkDrill(s.exercise) ? getWalkDrill(s.exercise) : null;
+    if (cur) this.lastWalk.set(cur.group, cur.id);
+    const g = this.walkGroup ?? cur?.group ?? 'time';
+    $('walkGroups').innerHTML = WALK_GROUPS.map((x) => `<button type="button" data-wg="${x.id}" aria-pressed="${x.id === g}" data-tip="${attr(x.tip)}">${icon(x.icon as IconName)}<span>${x.name}</span></button>`).join('');
+    // Mixed patterns: the techniques in it, each in its colour on the staff, and the dice
+    const mix = s.exercise === 'walk-mix';
+    $('walkMixBox').hidden = !mix;
+    // a skip drill: which beat's "and" it skips on
+    // a skip drill, or a mix with a skip in it: which beat's "and" it skips on
+    $('walkSkipBox').hidden = !(isSkipDrill(s.exercise) || (mix && mixHasSkip(s.walkMix)));
+    const skipAt = mix ? s.walkMixSkip : s.walkSkip;
+    for (const b of $('walkSkipAt').querySelectorAll<HTMLElement>('[data-v]')) b.setAttribute('aria-pressed', String(b.dataset.v === String(skipAt)));
+    if (mix) {
+      const on = s.walkMix ?? WALK_MOVES.map((m) => m.id);
+      $('walkMoves').innerHTML = WALK_MOVES.map((m) => `<button type="button" data-wm="${m.id}" aria-pressed="${on.includes(m.id)}" style="--ink:${wordInk(moveWord(m.id))}" data-tip="${attr(m.name)}"><i></i><span class="wd-pat">${walkTokens(m.tokens)}</span></button>`).join('');
+      $('walkAll').hidden = !s.walkMix;
+    }
+    $('walkList').innerHTML = WALK_DRILLS.filter((d) => d.group === g).map((d) =>
+      `<button type="button" class="walk-drill" data-wd="${d.id}" aria-pressed="${d.id === s.exercise}" data-tip="${attr(d.name + ': ' + d.description)}"><span class="wd-name">${d.name}</span><span class="wd-pat" aria-hidden="true">${walkTokens(d.tokens)}</span></button>`).join('');
+  }
+
+  private initWalkDrills(): void {
+    const pick = (id: string) => {
+      if (this.session) return;
+      const sel = $<HTMLSelectElement>('exercise');
+      sel.value = id;
+      sel.dispatchEvent(new Event('input'));
+    };
+    $('walkGroups').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-wg]');
+      if (!b || this.session) return;
+      const g = b.dataset.wg as WalkGroup;
+      this.walkGroup = g;
+      pick(this.lastWalk.get(g) ?? WALK_DRILLS.find((d) => d.group === g)!.id); // the one last used there, else its first
+    });
+    $('walkList').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-wd]');
+      if (b) pick(b.dataset.wd!);
+    });
+    // your mix: a technique in or out (one stays in), all of them, another roll
+    const mixed = () => { saveSettings(this.settings); this.showWalkDrills(); this.showStitches(); this.updateHints(); };
+    $('walkMoves').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-wm]');
+      if (!b || this.session) return;
+      const s = this.settings, all = WALK_MOVES.map((m) => m.id);
+      const on = new Set(s.walkMix ?? all);
+      if (on.has(b.dataset.wm!)) { if (on.size > 1) on.delete(b.dataset.wm!); } else on.add(b.dataset.wm!);
+      s.walkMix = on.size === all.length ? null : all.filter((m) => on.has(m));
+      mixed();
+    });
+    $('walkAll').addEventListener('click', () => { if (this.session) return; this.settings.walkMix = null; mixed(); });
+    $('walkSkipAt').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-v]');
+      if (!b || this.session) return;
+      const at = b.dataset.v === 'each' ? 'each' : (+b.dataset.v! as 1 | 2 | 3);
+      if (this.settings.exercise === 'walk-mix') this.settings.walkMixSkip = at; else this.settings.walkSkip = at;
+      mixed();
+    });
+    $('walkDice').addEventListener('click', () => { if (this.session) return; this.settings.walkSeed = this.settings.walkSeed % 9999 + 1; mixed(); });
   }
 
   /** One sub-tab's voicing drills at one level, in list order. */
@@ -2856,7 +2978,7 @@ export class App {
   private showAuto(): void {
     const s = this.settings;
     $<HTMLInputElement>('autoPlay').checked = autoOn(s);
-    const voicings = s.mode !== 'lines';
+    const voicings = s.mode !== 'lines' && s.mode !== 'walking';
     for (const id of ['autoRhythmRow', 'artRhythm', 'rhythmEdit']) $(id).style.display = voicings ? '' : 'none';
     $('autoVelRows').hidden = s.mode !== 'together';
     // normalized, the Right slider's knob becomes the range's two brackets: its softest and loudest velocity
@@ -2866,7 +2988,9 @@ export class App {
       ? 'Right hand, normalized: its own velocities fitted between the brackets (velocity 1-127), softest to loudest, keeping their shape. Drag a bracket to move one end, or the band between them to move both. Brackets together: every note at one level.'
       : 'Right hand\'s strength: how hard Auto-play strikes the line, against the left hand. 100% is as written; its accents vary around it. Can be changed while it plays.';
     $('autoRhythmSub').style.display = voicings && !(s.mode === 'comping' && s.compHands === 'wide') ? '' : 'none'; // Two hands strikes both
-    const what = s.mode === 'lines' && isSoloDrill(s.exercise)
+    const what = s.mode === 'walking'
+      ? 'a walking line on the bass that keeps the drill\'s rules: the root on each chord, the pattern\'s tones, approach notes leading into the next chord'
+      : s.mode === 'lines' && isSoloDrill(s.exercise)
       ? 'the invented solo, swung, every note named for what it does (a target, an enclosure into one, a bebop scale…)'
       : s.mode === 'lines' && runsOn(s)
       ? 'the run through each chord\'s scale, from where the hint says to start'
@@ -2879,14 +3003,16 @@ export class App {
       : s.mode === 'together'
       ? 'the run through each chord\'s scale (from where the hint says to start) and the left hand\'s suggested voicings, in the rhythm below'
       : 'on every chord, the voicing it suggests (as set under Playing › Suggest), in the rhythm below';
-    $('autoPlayHelp').textContent = `Listen instead of playing: the app plays ${what}, with the keys lit and every note explained. `
+    $('autoPlayHelp').textContent = s.mode === 'walking'
+      ? `Listen instead of playing: the app plays ${what}, lit on the neck and every note explained. What you play isn't graded and there's no summary. Its volume is the Bass slider.`
+      : `Listen instead of playing: the app plays ${what}, with the keys lit and every note explained. `
       + 'Your own keys aren\'t graded and there\'s no summary. Its volume is the Comping piano slider'
       + (s.mode === 'comping' ? '. Stop & go is off while it\'s on.' : '.');
   }
 
   private showSuggestHelp(): void {
     const s = this.settings;
-    $('suggestHelp').style.display = s.mode !== 'lines' ? '' : 'none';
+    $('suggestHelp').style.display = s.mode !== 'lines' && s.mode !== 'walking' ? '' : 'none';
     $('suggestHelp').textContent = s.suggest === 'plan'
       ? 'Looks a few chords ahead and weighs how each voicing sounds: a smooth top note, the style\'s register, colours that suit where the chord goes (♭9 ♭13 into a minor chord). May move a little more now; grading credits it.'
       : 'Shows exactly the voicing your move is measured against: follow it and every move is the smoothest.';
@@ -3217,6 +3343,9 @@ export class App {
   private showStitches(): void {
     this.updateScore();
     const s = this.settings;
+    if (s.mode === 'walking') { this.showWalkPhrases(); return; }
+    $('stitchBtn').textContent = 'Stitches';
+    $('stitchBtn').dataset.tip = STITCH_TIP;
     const on = soloOn(s) && isSoloDrill(s.exercise) && s.soloSource === 'real';
     $('stitchBtn').hidden = !on;
     $('stitchBtn').setAttribute('aria-pressed', String(s.chartStitches));
@@ -3247,6 +3376,43 @@ export class App {
     }
     this.scrambleSince = 0;
     this.drawStitches(chart, st);
+  }
+
+  /**
+   * Walking: the line's phrases as a ribbon under the bars (the Phrases switch, `settings.chartStitches`), as the
+   * generated solo's stitches are: each chord within a bar a cell in its technique's colour, its words as chips under
+   * it, the phrase being played lit; hovered, its notes on a staff (`pieceScore`).
+   */
+  private showWalkPhrases(): void {
+    const s = this.settings, chart = this.session?.cfg.chart ?? this.chart;
+    // another line (drill, mix, skip, chart): a phrase being heard was of the one before
+    const sig = JSON.stringify([this.walkId(), s.tempo, chart?.totalBeats, chart?.segments.map((g) => g.sym)]);
+    if (sig !== this.phraseSig) { this.phraseSig = sig; this.stopHearing(); }
+    const btn = $('stitchBtn');
+    btn.hidden = false;
+    btn.textContent = 'Phrases';
+    btn.dataset.tip = 'Phrases: under the bars, each phrase of the bass line in the colour of its technique, with its words. Hover one to see its notes; click it to hear it alone, with the metronome.';
+    btn.setAttribute('aria-pressed', String(s.chartStitches));
+    if (this.stitchTimer) { clearTimeout(this.stitchTimer); this.stitchTimer = 0; }
+    this.stitchPieces = [];
+    this.srcShown = -2;
+    if (!chart) { this.stitchPiece = null; this.chartView.setStitches(null); return; }
+    const ps = walkPhrases(chart, getWalkDrill(this.walkId()));
+    this.stitchPiece = (beat) => ps.findIndex((p) => beat >= p.start - 1e-9 && beat < p.start + p.beats - 1e-9);
+    if (!s.chartStitches) { this.chartView.setStitches(null); return; }
+    const now = this.session && this.lastBeat !== null ? this.stitchPiece(mod(this.lastBeat, chart.totalBeats)) : -1;
+    const byBar = new Map<number, number[]>();
+    ps.forEach((p, k) => byBar.set(p.bar, [...(byBar.get(p.bar) ?? []), k]));
+    this.chartView.setStitches((bar) => (byBar.get(bar) ?? []).map((k) => {
+      const p = ps[k], main = p.words[0];
+      return {
+        colour: 0, ink: main ? wordInk(main.word) : '#8a93a3', kind: 'start', rest: false, piece: k, beats: p.beats,
+        label: p.words.map((w) => w.label).join(' · '),
+        head: `${pretty(p.chord.sym)}: ${p.words.length ? p.words.map((w) => w.label).join(', then ') : 'chord tones'}`,
+        body: (p.words.map((w) => pretty(WALK_WORDS[w.word] ?? w.label)).join('\n') || 'Chord tones, the root first.') + (this.session ? '' : '\nClick: hear it alone, with the metronome.'),
+        now: now === k, words: p.words.map((w) => w.word),
+      };
+    }));
   }
 
   /**
@@ -3299,13 +3465,16 @@ export class App {
   private updateScore(): void {
     this.showDice();
     const s = this.settings;
-    const on = soloOn(s) && isSoloDrill(s.exercise);
+    // Walking: the Feedback card is the bass line on a staff, each note lit as it's graded
+    const walk = s.mode === 'walking';
+    const on = (soloOn(s) && isSoloDrill(s.exercise)) || walk;
     // Lines: the Feedback card becomes the Solo card. Hands together: the solo has a card of its own, over the Chord
     // and Feedback cards, which keep the left hand's words
     const own = on && s.mode === 'together';
-    document.body.classList.toggle('follow', on && !own);
+    document.body.classList.toggle('follow', on && !own && !walk);
+    document.body.classList.toggle('walk-score', walk);
+    document.querySelector('.feedback .card-name')!.textContent = walk ? 'Bass line' : on && !own ? 'Solo' : 'Feedback';
     document.body.classList.toggle('solo-own', own);
-    document.querySelector('.feedback .card-name')!.textContent = on && !own ? 'Solo' : 'Feedback';
     // the solo's staff, its Vocabulary switch and the source line move together
     if (own && $('fbScore').parentElement !== $('soloCard')) $('soloCard').append($('scoreWords'), $('fbScore'), $('fbSrc'));
     if (!own && $('fbScore').parentElement === $('soloCard')) {
@@ -3315,11 +3484,13 @@ export class App {
     $('soloCard').hidden = !own;
     $('scoreWords').hidden = !on;
     $('scoreWords').setAttribute('aria-pressed', String(s.scoreWords));
+    $('scoreTab').hidden = !walk;
+    $('scoreTab').setAttribute('aria-pressed', String(s.scoreTab));
     const el = $('fbScore');
     el.hidden = !on;
     const chart = this.session?.cfg.chart ?? this.chart;
     if (!on || !chart) { this.scoreKey = ''; this.scoreSolo = null; this.scoreTall = null; el.style.minHeight = ''; el.classList.remove('building'); return; }
-    const shown = this.soloToShow(chart);
+    const shown = walk ? this.walkToShow(chart) : this.soloToShow(chart);
     if (!shown) {
       // a new solo stitching: the one before stays up, dimmed, so nothing jumps
       if (s.soloSource === 'real' && el.querySelector('svg') && this.scoreTall?.sig === soloSig(chart, this.realChoruses())) el.classList.add('building');
@@ -3328,6 +3499,7 @@ export class App {
       return;
     }
     el.classList.remove('building');
+    const tab = walk && s.scoreTab ? this.walkTab(chart) : undefined;
     const n = chart.bars.length, T = chart.totalBeats;
     const perLine = scorePerLine(el.clientWidth); // as many bars to a line as the width holds well, two lines
     let g = 0;
@@ -3340,7 +3512,7 @@ export class App {
     const from = Math.min(Math.floor(g / perLine) * perLine, Math.max(0, all - 1));
     const bars = Math.max(1, Math.min(2 * perLine, all - from));
     const key = this.writtenKey();
-    const id = JSON.stringify([shown.id, from, bars, perLine, el.clientWidth, key, s.scoreWords]);
+    const id = JSON.stringify([shown.id, from, bars, perLine, el.clientWidth, key, s.scoreWords, tab && s.instrument]);
     this.scoreSolo = shown.solo;
     if (id === this.scoreKey) { this.lightScore(); return; } // the same window: the stop stepped on may have moved
     this.scoreKey = id;
@@ -3355,16 +3527,18 @@ export class App {
     // the words in each part (the solo's window, and what comes round after it), read apart
     const spansOf = (part: NotationBar[]) => {
       const idxs = part.flatMap((b) => b.pieces.filter((p) => p.idx >= 0).map((p) => p.idx));
-      return idxs.length ? wordSpans(shown.solo, Math.min(...idxs), Math.max(...idxs)) : [];
+      if (!idxs.length) return [];
+      // Walking: each bar's technique (its shape, its approach into the next chord), read off the drill's roles
+      return walk ? walkWordSpans(chart, getWalkDrill(this.walkId()), Math.min(...idxs), Math.max(...idxs)) : wordSpans(shown.solo, Math.min(...idxs), Math.max(...idxs));
     };
     const words = s.scoreWords ? [...spansOf(main), ...spansOf(notation.slice(main.length))] : undefined;
-    const wordName = (w: string) => DEVICES.find((d) => d.id === w)?.name ?? w;
+    const wordName = (w: string) => (walk ? WALK_WORDS[w] : undefined) ?? DEVICES.find((d) => d.id === w)?.name ?? w;
     void loadVexFlow().then((vf) => {
       if (this.scoreKey !== id) return; // something newer is on its way
       try {
-        drawScore(vf, el, notation, { perLine, key, words, wordName });
+        drawScore(vf, el, notation, { perLine, key, words, wordName, clef: walk ? 'bass' : 'treble', tab });
         // another solo over the same layout never shrinks the card (the staves' height varies with the notes)
-        const layout = JSON.stringify([perLine, notation.length, el.clientWidth, chart.bars.length, s.scoreWords]);
+        const layout = JSON.stringify([perLine, notation.length, el.clientWidth, chart.bars.length, s.scoreWords, tab && s.instrument]);
         if (this.scoreTall?.layout !== layout) { el.style.minHeight = ''; this.scoreTall = { layout, px: 0, sig: '' }; }
         this.scoreTall.sig = soloSig(chart, this.realChoruses());
         this.scoreTall.px = Math.max(this.scoreTall.px, el.offsetHeight);
@@ -3380,9 +3554,11 @@ export class App {
    * same notes Start plays). False for anything else, or a rest.
    */
   private pieceScore(el: HTMLElement, box: HTMLElement, placed: () => void): boolean {
-    if (!el.matches('.stitches .st[data-piece]') || el.classList.contains('rest')) return false;
+    if (!el.matches('.stitches .st[data-piece], .stwords .sw[data-piece]') || el.classList.contains('rest')) return false;
     const chart = this.session?.cfg.chart ?? this.chart;
     if (!chart) return false;
+    if (this.settings.mode === 'walking') return this.phraseScore(chart, Number(el.dataset.piece), box, placed);
+    if (!el.matches('.stitches .st')) return false;
     const st = this.real.built(chart, this.realOpts(chart));
     const p = st?.pieces[Number(el.dataset.piece)];
     const shown = this.soloToShow(chart);
@@ -3401,6 +3577,34 @@ export class App {
     void loadVexFlow().then((vf) => {
       if (!box.isConnected) return;
       try { drawScore(vf, box, notation, { perLine, key, words, wordName, width }); this.markMoved(box, shown.solo, chart); } catch (e) { console.error('score', e); box.remove(); }
+      placed();
+    }).catch(() => box.remove());
+    return true;
+  }
+
+  /** Walking: a phrase of the line hovered on the ribbon: its bar on a bass staff, its techniques banded, its notes lit. */
+  private phraseScore(chart: Chart, k: number, box: HTMLElement, placed: () => void): boolean {
+    const d = getWalkDrill(this.walkId()), p = walkPhrases(chart, d)[k];
+    if (!p) return false;
+    const shown = this.walkToShow(chart), key = this.writtenKey();
+    const c = this.session ? this.chorus % shown.choruses : 0, per = walkSlots(chart, d).length;
+    const notation = notateSolo({ solo: shown.solo, chart, fromBar: c * chart.bars.length + p.bar, bars: 1, total: shown.total, key });
+    const first = c * per + p.first, last = c * per + p.last;
+    const words = this.settings.scoreWords ? walkWordSpans(chart, d, first, last + 1).filter((w) => w.first <= last) : undefined;
+    box.classList.add('score');
+    const width = Math.min(window.innerWidth - 40, Math.max(240, scoreWidth(notation, 1, key)));
+    box.style.width = `${width}px`;
+    void loadVexFlow().then((vf) => {
+      if (!box.isConnected) return;
+      try {
+        const tab = this.settings.scoreTab ? this.walkTab(chart) : undefined;
+        drawScore(vf, box, notation, { perLine: 1, key, words, wordName: (w) => WALK_WORDS[w] ?? w, width, clef: 'bass', tab });
+        // the phrase's own notes lit, the rest of the bar (another chord's) dimmed
+        for (const g of box.querySelectorAll<SVGElement>('.vf-stavenote, .vf-tabnote')) {
+          const m = /\bn(\d+)\b/.exec(g.getAttribute('class') ?? '');
+          if (m && (+m[1] < first || +m[1] > last)) g.classList.add('other');
+        }
+      } catch (e) { console.error('score', e); box.remove(); }
       placed();
     }).catch(() => box.remove());
     return true;
@@ -3466,11 +3670,46 @@ export class App {
     return { solo, total: solo.firstOf(1), choruses: 1, id };
   }
 
-  /** Light the note being played and those played right on the staff. */
+  /** Walking: the drill's line written out (as Auto-play plays it), an octave up as bass is written; kept till it changes. */
+  private walkShown: { solo: Solo; total: number; choruses: number; id: string } | null = null;
+  /** Walking: the drill as played (Mixed patterns: with your mix and the dice in its id). */
+  private walkId(): string {
+    const s = this.settings;
+    return s.exercise === 'walk-mix' ? mixId(s.walkMix, s.walkSeed, s.walkMixSkip) : isSkipDrill(s.exercise) ? skipId(s.exercise, s.walkSkip) : s.exercise;
+  }
+  private walkToShow(chart: Chart): { solo: Solo; total: number; choruses: number; id: string } {
+    const s = this.settings;
+    const c = this.session?.cfg.choruses ?? chorusCount(s), k = Number.isFinite(c) ? c : 8;
+    const shift = getInstrument(s.instrument).writtenUp;
+    const id = JSON.stringify(['walk', this.walkId(), k, shift, chart.bars.map((b) => [b.beats, b.segments.map((x) => [x.sym, x.startBeat])])]);
+    if (this.walkShown?.id !== id) {
+      if (!this.session) { this.scoreHits.clear(); this.scoreMarks.clear(); } // marks of another line
+      const solo = walkSolo(chart, this.walkId(), k, shift);
+      this.walkShown = { solo, total: solo.firstOf(k), choruses: k, id };
+    }
+    return this.walkShown;
+  }
+
+  /** Walking as tab: where each note of the line shown is played on the neck (`tabLine`, over the whole line at once). */
+  private walkTab(chart: Chart): NonNullable<ScoreLayout['tab']> {
+    const shown = this.walkToShow(chart), inst = getInstrument(this.settings.instrument);
+    if (this.walkTabbed?.id !== shown.id || this.walkTabbed.inst !== inst.id) {
+      const midis = Array.from({ length: shown.total }, (_, k) => shown.solo.note(k).midi - inst.writtenUp);
+      const spots = tabLine(inst, midis);
+      this.walkTabbed = { id: shown.id, inst: inst.id, tab: { strings: inst.strings, at: (k) => spots[k] } };
+    }
+    return this.walkTabbed.tab;
+  }
+  private walkTabbed: { id: string; inst: string; tab: NonNullable<ScoreLayout['tab']> } | null = null;
+
+  /** Light the note being played and those played right on the staff (Walking: and those played wrong, or missed). */
   private lightScore(): void {
     const el = $('fbScore');
     for (const x of el.querySelectorAll('.now')) x.classList.remove('now');
-    if (this.session) for (const k of this.scoreHits) for (const x of el.querySelectorAll(`.n${k}`)) x.classList.add('hit');
+    // Walking keeps how each note went after the end, to look back over (till the next Start, or another line)
+    const marks = !!this.session || this.settings.mode === 'walking';
+    if (marks) for (const [k, how] of this.scoreMarks) for (const x of el.querySelectorAll(`.n${k}`)) x.classList.add(how);
+    if (marks) for (const k of this.scoreHits) for (const x of el.querySelectorAll(`.n${k}`)) x.classList.add('hit');
     if (this.session && this.scoreNow >= 0) for (const x of el.querySelectorAll(`.n${this.scoreNow}`)) x.classList.add('now');
     if (!this.session) for (const k of this.scoreStep) for (const x of el.querySelectorAll(`.n${k}`)) x.classList.add('now'); // the stop stepped on
   }
@@ -3506,6 +3745,32 @@ export class App {
     this.hearing = { k, stop: () => { clearTimeout(timer); out.kill(); this.chartView.setMetronome(null); } };
     this.showHearing();
     // a metronome over the piece, at that tempo, its swings on the beats as they're heard
+    const lag = (t0 - ctx.currentTime + ((ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0)) * 1000;
+    this.chartView.setMetronome({ piece: k, bpm, t0: performance.now() + lag });
+  }
+
+  /**
+   * Walking: a phrase of the line clicked on the ribbon: its notes alone on the bass, as Auto-play plays them, at the
+   * tempo set, a click on each of its beats (the bar's first accented) and the little metronome over it; again stops it.
+   */
+  private hearPhrase(k: number): void {
+    const was = this.hearing?.k;
+    this.stopHearing();
+    if (was === k || this.session) return;
+    const chart = this.chart;
+    if (!chart) return;
+    const id = this.walkId(), p = walkPhrases(chart, getWalkDrill(id))[k];
+    if (!p) return;
+    const notes = createAutoWalk({ chart, drillId: id, choruses: 1 }).between(p.start, p.start + p.beats);
+    if (!notes.length) return;
+    const ctx = this.audio.ensure(), out = this.audio.createSessionOutput();
+    const bpm = this.settings.tempo, spb = 60 / bpm, t0 = ctx.currentTime + 0.08;
+    for (const n of notes) this.audio.bass(t0 + (n.beat - p.start) * spb, n.midi, n.dur * spb, out.bass);
+    const barStart = chart.bars[p.bar].startBeat;
+    for (let b = 0; b < Math.ceil(p.beats - 1e-9); b++) this.audio.click(t0 + b * spb, p.start + b === barStart, out.click);
+    const timer = window.setTimeout(() => this.stopHearing(), (p.beats * spb + 0.5) * 1000);
+    this.hearing = { k, stop: () => { clearTimeout(timer); out.kill(); this.chartView.setMetronome(null); } };
+    this.showHearing();
     const lag = (t0 - ctx.currentTime + ((ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0)) * 1000;
     this.chartView.setMetronome({ piece: k, bpm, t0: performance.now() + lag });
   }
@@ -3760,7 +4025,8 @@ export class App {
     }
     if (id === 'exercise') {
       const s = this.settings;
-      if (s.mode === 'together' && s.togetherKind === 'runs') s.runDrill = s.exercise;
+      if (s.mode === 'walking') s.walkDrill = s.exercise;
+      else if (s.mode === 'together' && s.togetherKind === 'runs') s.runDrill = s.exercise;
       else if (s.mode === 'together' && s.togetherKind === 'targets') s.togetherLine = s.exercise;
       else if (s.mode === 'together') { /* one drill: the solo */ }
       else if (s.mode !== 'comping' && s.lineKind === 'runs') s.lineRun = s.exercise;

@@ -45,6 +45,8 @@ export interface SoloNote {
   end?: boolean;
   /** A grace note crushed into this one just before it (MIDI): played or not, it isn't graded as a note. */
   grace?: number;
+  /** Spelled from the chord at this (global) beat, not its own: an approach note, from the chord it leads into (Walking). */
+  spell?: number;
   /** Anticipated: the beat of the chord it belongs to (it's played half a beat early, on the "and"). */
   at?: number;
   /** Octave displacement: moved an octave up (1) or down (-1) from where the line had it. */

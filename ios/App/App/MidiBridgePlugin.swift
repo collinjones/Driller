@@ -63,15 +63,15 @@ public class MidiBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         NotificationCenter.default.addObserver(forName: NSNotification.Name(MIDINetworkNotificationSessionDidChange), object: nil, queue: .main) { [weak self] _ in
             self?.rescan()
         }
-        MIDIClientCreateWithBlock("Toolshed" as CFString, &client) { [weak self] notification in
+        MIDIClientCreateWithBlock("Driller" as CFString, &client) { [weak self] notification in
             if notification.pointee.messageID == .msgSetupChanged {
                 DispatchQueue.main.async { self?.rescan() }
             }
         }
-        MIDIInputPortCreateWithProtocol(client, "Toolshed in" as CFString, ._1_0, &inPort) { [weak self] list, refCon in
+        MIDIInputPortCreateWithProtocol(client, "Driller in" as CFString, ._1_0, &inPort) { [weak self] list, refCon in
             self?.received(list, refCon: refCon)
         }
-        MIDIOutputPortCreate(client, "Toolshed out" as CFString, &outPort)
+        MIDIOutputPortCreate(client, "Driller out" as CFString, &outPort)
     }
 
     private static func id(of endpoint: MIDIEndpointRef) -> String {

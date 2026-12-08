@@ -33,6 +33,7 @@ export interface BackingOptions {
   swing?: number; // position of the swung eighth within a beat (0.5 straight, 2/3 triplet swing)
   feel?: Feel; // default 'swing'
   comp?: boolean; // include the comping piano (default true); off when the player is the one comping
+  bass?: boolean; // include the bass (default true); off when the player is the bassist (Walking)
 }
 
 export const SWING = 2 / 3;
@@ -55,14 +56,14 @@ export function voicing(chord: Chord): number[] {
 }
 
 /** Bass and comping for one chord segment that starts at global beat `g`. Walking bass is a swing thing: other feels ignore it. */
-export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: boolean, comp = true, feel: Feel = 'swing'): BackingEvent[] {
+export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: boolean, comp = true, feel: Feel = 'swing', withBass = true): BackingEvent[] {
   const ev: BackingEvent[] = [];
   const c = seg.chord;
   const n = seg.beats;
   const root = fitRange(c.root.pc, 33);
   const fifth = root + (c.fifths[0] ?? 7);
   const nextRoot = fitRange(chart.segAt(g + n).chord.root.pc, 33);
-  const bass = (off: number, midi: number, dur: number) => ev.push({ beat: g + off, dur, instrument: 'bass', midi, vel: 1 });
+  const bass = (off: number, midi: number, dur: number) => withBass && ev.push({ beat: g + off, dur, instrument: 'bass', midi, vel: 1 });
 
   if (feel === 'brazilian') {
     // two-feel with a pickup into each half: root (1, 2&), fifth (3, 4&)
@@ -147,9 +148,9 @@ export function backingEvents(chart: Chart, from: number, to: number, o: Backing
     const feel = o.feel ?? 'swing';
     out.push(...(feel === 'brazilian' ? brazilianDrumEvents(b, beatInBar, bar.index) : drumEvents(b, beatInBar, o.swing)));
     const seg = chart.segAt(b);
-    if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking, o.comp ?? true, feel));
+    if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking, o.comp ?? true, feel, o.bass ?? true));
     const half = chart.segAt(b + 0.5); // a chord that starts on the "and" of this beat
-    if (half.startBeat === mod(b + 0.5, chart.totalBeats) && b + 0.5 < o.endBeat) out.push(...segmentEvents(half, b + 0.5, chart, o.walking, o.comp ?? true, feel));
+    if (half.startBeat === mod(b + 0.5, chart.totalBeats) && b + 0.5 < o.endBeat) out.push(...segmentEvents(half, b + 0.5, chart, o.walking, o.comp ?? true, feel, o.bass ?? true));
   }
   return out;
 }

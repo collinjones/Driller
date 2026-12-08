@@ -30,6 +30,11 @@ export interface ScoreLayout {
   wordName?: (word: string) => string;
   /** The width to draw at (none: the element's own). */
   width?: number;
+  /** The clef (default treble; a bass line: bass). */
+  clef?: 'treble' | 'bass';
+  /** Tab instead of the staff: a line per string (open strings lowest first, sounding MIDI), each note's string and
+   *  fret by its solo index (none: not on the neck, left out). Same rhythm, stems down under it; no key signature. */
+  tab?: { strings: readonly number[]; at: (idx: number) => { string: number; fret: number } | null | undefined };
 }
 
 /** Room each bar's notes need, roughly (the first bar and a change of meter keep room for the time signature). */
@@ -50,26 +55,31 @@ export function scoreWidth(bars: readonly NotationBar[], perLine: number, key?: 
 
 /** Draw `bars` into `el` (emptied first), `perLine` to a line. Returns the height used. */
 export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[], o: ScoreLayout): number {
-  const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, Tuplet, StaveTie, Accidental, GraceNote, GraceNoteGroup, Dot } = vf;
+  const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, Tuplet, StaveTie, Accidental, GraceNote, GraceNoteGroup, Dot, TabStave, TabNote, GhostNote } = vf;
+  const tab = o.tab;
   el.innerHTML = '';
   const width = Math.max(240, o.width ?? el.clientWidth);
   const lines = Math.ceil(bars.length / o.perLine);
   // each line: a lane for the chord symbols, then the staff with its own room above for high notes, beams and triplets
-  const CHORD_LANE = 30, LINE_H = (o.words ? 136 : 120) + CHORD_LANE, TOP = 8;
+  // tab: stems hang under the strings, so a line keeps room below them
+  const CHORD_LANE = 30, LINE_H = (o.words ? 136 : 120) + CHORD_LANE + (tab ? 26 : 0), TOP = 8;
   const height = TOP + lines * LINE_H;
   const renderer = new Renderer(el as HTMLDivElement, Renderer.Backends.SVG);
   renderer.resize(width, height);
   if (o.width === undefined) el.style.removeProperty('width'); // VexFlow sizes the container too: without a set width it's the card's, so it can shrink
   const ctx = renderer.getContext();
-  const vfKey = o.key || undefined;
+  const vfKey = tab ? undefined : o.key || undefined;
+  if (tab) ctx.setBackgroundFillStyle('#f7f4ec'); // a fret number clears the string line under it in the paper's colour
+  const clef = o.clef ?? 'treble';
 
-  type Drawn = { note: InstanceType<typeof StaveNote>; tie: boolean; line: number };
+  type AnyNote = InstanceType<typeof StaveNote> | InstanceType<typeof TabNote> | InstanceType<typeof GhostNote>;
+  type Drawn = { note: AnyNote; tie: boolean; line: number };
   let prev: Drawn | null = null;
   let lastMeter = '';
   const ties: InstanceType<typeof StaveTie>[] = [];
   const chordMarks: { x: number; y: number; sym: string; line: number }[] = [];
   /** Each solo note's drawn pieces, and each line's staff ends. */
-  const drawnOf = new Map<number, { note: InstanceType<typeof StaveNote>; line: number }[]>();
+  const drawnOf = new Map<number, { note: AnyNote; line: number }[]>();
   const lineEnds = new Map<number, [number, number, number]>(); // [first note x, last x, the staff's bottom line y]
   // each bar as wide as its notes need, the line filled; the first bar of a line wider by its clef and key, a bar
   // that changes the meter by its time signature
@@ -90,25 +100,39 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
     const line = Math.floor(b / o.perLine), col = b % o.perLine;
     const meter = `${bar.beats}/4`;
     const lead = col === 0;
-    const stave = new Stave(xs[b], TOP + line * LINE_H + CHORD_LANE, ws[b]);
-    if (lead) { stave.addClef('treble'); if (vfKey) stave.addKeySignature(vfKey); }
-    if (meter !== lastMeter) { stave.addTimeSignature(meter); lastMeter = meter; }
+    const stave = tab ? new TabStave(xs[b], TOP + line * LINE_H + CHORD_LANE, ws[b], { numLines: tab.strings.length })
+      : new Stave(xs[b], TOP + line * LINE_H + CHORD_LANE, ws[b]);
+    if (lead && tab) (stave as InstanceType<typeof TabStave>).addTabGlyph();
+    else if (lead) { stave.addClef(clef); if (vfKey) stave.addKeySignature(vfKey); }
+    // (tab: no time signature; the stems give the rhythm, and a staff's numerals don't fit four strings)
+    if (meter !== lastMeter) { if (!tab) stave.addTimeSignature(meter); lastMeter = meter; }
     stave.setContext(ctx).draw();
     // a bar opening with a grace note (and its accidentals) needs room before its first note
     const p0 = bar.pieces[0];
-    if (p0?.grace) stave.setNoteStartX(stave.getNoteStartX() + 10 + (p0.grace.show ? 8 : 0) + (p0.pitch?.show ? 4 : 0));
+    if (p0?.grace && !tab) stave.setNoteStartX(stave.getNoteStartX() + 10 + (p0.grace.show ? 8 : 0) + (p0.pitch?.show ? 4 : 0));
 
-    const notes = bar.pieces.map((p) => {
+    const notes = bar.pieces.map((p, k): AnyNote => {
+      if (tab) {
+        // a fret number on its string; a tied-on piece in brackets; a rest (or a note off the neck) takes its time unseen
+        const at = p.rest ? null : tab.at(p.idx);
+        if (!at) return new GhostNote({ duration: p.dur, dots: p.dots });
+        const held = k > 0 ? bar.pieces[k - 1] : undefined;
+        const fret = held && !held.rest && held.tie && held.idx === p.idx ? `(${at.fret})` : String(at.fret);
+        const n = new TabNote({ positions: [{ str: tab.strings.length - at.string, fret }], duration: p.dur, dots: p.dots, stemDirection: -1 }, true);
+        if (p.dots) Dot.buildAndAttach([n], { all: true });
+        if (p.idx >= 0) n.addClass(`n${p.idx}`);
+        return n;
+      }
       const n = new StaveNote({
-        keys: [p.rest ? 'b/4' : keyOf(p.pitch!)],
-        duration: p.dur + (p.rest ? 'r' : ''),
+        keys: [p.rest ? (clef === 'bass' ? 'd/3' : 'b/4') : keyOf(p.pitch!)],
+        duration: p.dur + (p.rest ? 'r' : ''), clef,
         dots: p.dots,
         ...(p.rest && p.dur === 'w' && { alignCenter: true }),
       });
       if (p.dots) Dot.buildAndAttach([n], { all: true });
       if (p.pitch?.show) n.addModifier(new Accidental(p.pitch.show), 0);
       if (p.grace) {
-        const g = new GraceNote({ keys: [keyOf(p.grace)], duration: '8', slash: true });
+        const g = new GraceNote({ keys: [keyOf(p.grace)], duration: '8', slash: true, clef });
         if (p.grace.show) g.addModifier(new Accidental(p.grace.show), 0);
         n.addModifier(new GraceNoteGroup([g], false).beamNotes(), 0);
       }
@@ -131,7 +155,7 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
       const flush = () => { if (run.length >= 2) beams.push(new Beam(run.map((k) => notes[k]))); run = []; };
       for (const k of ks) {
         const p = bar.pieces[k];
-        if (!p.rest && (p.dur === '8' || p.dur === '16')) run.push(k); else flush();
+        if (!p.rest && (p.dur === '8' || p.dur === '16') && !(notes[k] instanceof GhostNote)) run.push(k); else flush();
       }
       flush();
     };
@@ -149,13 +173,13 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
     for (const t of tuplets) t.setContext(ctx).draw();
     bar.pieces.forEach((p, k) => { if (p.idx >= 0) { const l = drawnOf.get(p.idx) ?? []; l.push({ note: notes[k], line }); drawnOf.set(p.idx, l); } });
     // chord symbols: a row of their own above the staff, at the note (or rest) the chord starts on
-    bar.pieces.forEach((p, k) => { if (p.chord) chordMarks.push({ x: notes[k].getNoteHeadBeginX(), y: stave.getYForLine(0) - CHORD_RISE, sym: pretty(p.chord), line }); });
+    bar.pieces.forEach((p, k) => { if (p.chord) chordMarks.push({ x: headX(notes[k])[0], y: stave.getYForLine(0) - CHORD_RISE, sym: pretty(p.chord), line }); });
     const ends = lineEnds.get(line);
-    lineEnds.set(line, [ends ? ends[0] : stave.getNoteStartX(), stave.getX() + stave.getWidth() - 4, stave.getYForLine(4)]);
+    lineEnds.set(line, [ends ? ends[0] : stave.getNoteStartX(), stave.getX() + stave.getWidth() - 4, tab ? stave.getYForLine(tab.strings.length - 1) + 30 : stave.getYForLine(4)]);
     // ties: into the next note, across a bar line or a line break
     bar.pieces.forEach((p, k) => {
-      if (p.rest) { prev = null; return; }
-      const cur: Drawn = { note: notes[k], tie: p.tie, line };
+      if (p.rest || tab) { prev = null; return; } // tab: a tied-on piece's fret in brackets, no arc
+      const cur: Drawn = { note: notes[k] as InstanceType<typeof StaveNote>, tie: p.tie, line };
       const pv = prev as Drawn | null;
       if (pv && pv.tie) {
         if (pv.line === line) ties.push(new StaveTie({ firstNote: pv.note, lastNote: cur.note, firstIndexes: [0], lastIndexes: [0] }));
@@ -186,7 +210,7 @@ function drawChords(el: HTMLElement, marks: readonly { x: number; y: number; sym
   const NS = 'http://www.w3.org/2000/svg';
   // each line's row sits above the highest note, stem, beam or triplet bracket on it (never above the line's own space)
   const top = new Map<number, number>();
-  for (const g of svg.querySelectorAll<SVGGraphicsElement>('.vf-stavenote, .vf-beam, .vf-tuplet, .vf-stavetie')) {
+  for (const g of svg.querySelectorAll<SVGGraphicsElement>('.vf-stavenote, .vf-tabnote, .vf-beam, .vf-tuplet, .vf-stavetie')) {
     let b: DOMRect;
     try { b = g.getBBox(); } catch { continue; }
     if (!b.width && !b.height) continue; // not laid out (hidden): the fixed row
@@ -210,7 +234,11 @@ function drawChords(el: HTMLElement, marks: readonly { x: number; y: number; sym
 }
 
 /** Somewhere a word's notes were drawn: VexFlow's note, and the line it's on. */
-type DrawnNote = { note: { getNoteHeadBeginX(): number; getNoteHeadEndX(): number; getYs(): number[] }; line: number };
+type DrawnNote = { note: HeadNote & { getYs(): number[] }; line: number };
+type HeadNote = { getNoteHeadBeginX?(): number; getNoteHeadEndX?(): number; getAbsoluteX(): number };
+/** Where a note's head (or a tab note's fret number, centred on its x) starts and ends. */
+const headX = (n: HeadNote): [number, number] => n.getNoteHeadBeginX && n.getNoteHeadEndX
+  ? [n.getNoteHeadBeginX(), n.getNoteHeadEndX()] : [n.getAbsoluteX() - 5, n.getAbsoluteX() + 5];
 
 /**
  * The words on the score: each a band of its colour behind its notes (from the first head to the last, as high and
@@ -236,7 +264,7 @@ function drawWords(el: HTMLElement, words: readonly WordSpan[], drawnOf: Map<num
   const rows = new Map<number, number[]>(); // per line: each tag row's right edge
   for (const w of words) {
     const ink = wordInk(w.word), name = wordName?.(w.word) ?? w.label;
-    const approach = w.word === 'enclosure' || w.word === 'chromatic';
+    const approach = w.target ?? (w.word === 'enclosure' || w.word === 'chromatic');
     const byLine = new Map<number, DrawnNote[]>();
     for (let i = w.first; i <= w.last; i++) for (const d of drawnOf.get(i) ?? []) { const l = byLine.get(d.line) ?? []; l.push(d); byLine.set(d.line, l); }
     const lines = [...byLine.keys()].sort((x, y) => x - y);
@@ -244,8 +272,8 @@ function drawWords(el: HTMLElement, words: readonly WordSpan[], drawnOf: Map<num
       const ds = byLine.get(line)!;
       const ends = lineEnds.get(line)!;
       const openL = j > 0, openR = j < lines.length - 1;
-      const x0 = openL ? ends[0] - 6 : ds[0].note.getNoteHeadBeginX() - 5;
-      const x1 = openR ? ends[1] + 2 : ds[ds.length - 1].note.getNoteHeadEndX() + 5;
+      const x0 = openL ? ends[0] - 6 : headX(ds[0].note)[0] - 5;
+      const x1 = openR ? ends[1] + 2 : headX(ds[ds.length - 1].note)[1] + 5;
       const ys = ds.flatMap((d) => d.note.getYs());
       const y0 = Math.min(...ys) - 8, y1 = Math.max(...ys) + 8;
       back.appendChild(titled(make('rect', {
@@ -254,7 +282,7 @@ function drawWords(el: HTMLElement, words: readonly WordSpan[], drawnOf: Map<num
         ...((openL || openR) && { 'stroke-dasharray': '3 2' }),
       }), name));
       // an approach leads into its target: the target note red (every piece of it, tied over a bar line too)
-      if (approach && !openR) for (const n of svg.querySelectorAll(`.vf-stavenote.n${w.last}`)) n.classList.add('word-target');
+      if (approach && !openR) for (const n of svg.querySelectorAll(`:is(.vf-stavenote, .vf-tabnote).n${w.last}`)) n.classList.add('word-target');
       if (j > 0) return;
       // the tag: under the staff, centred under the band where it can be, rows stacking where tags would touch
       const g = titled(make('g', { class: `word w-${w.word}` }), name);

@@ -315,7 +315,7 @@ export function prepareStitch(data: StitchData): StitchBank {
 
 // ------------------------------------------------------------------ the target
 
-/** A Toolshed chord's family, as the WJD bars are indexed. */
+/** A Driller chord's family, as the WJD bars are indexed. */
 export function familyOf(c: Chord): Family {
   switch (c.type) {
     case 'maj7': case '6': return 'M';

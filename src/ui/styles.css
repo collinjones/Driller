@@ -49,7 +49,7 @@
   .val { font-variant-numeric: tabular-nums; color: var(--text); min-width: 46px; text-align: right; display: inline-block; }
 
   main { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  .now { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
+  main > .now { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .chordbox { display: flex; flex-direction: column; justify-content: center; min-height: 170px; position: relative; }
   .beats { display: flex; gap: 8px; margin-bottom: 8px; }
@@ -293,6 +293,7 @@
   .drill-row .info { display: inline-flex; color: var(--dim); cursor: help; flex: none; }
   .drill-row .info:hover { color: var(--text); }
   .drill-row .icon-actions { display: inline-flex; flex: none; }
+  .drill-row .icon-actions[hidden] { display: none; }
   select.full { width: 100%; max-width: none; }
   .prog-name { display: flex; gap: 6px; margin-top: 6px; }
   /* 13 → alt: every dominant in the chart and what happens to it */
@@ -530,6 +531,31 @@ input[type=checkbox]:focus-visible { outline: 1px solid var(--accent); outline-o
 
 /* ---------------------------------------------------------------- Hands together */
 body.together { --accent: #45c4d8; }
+body.walking { --accent: #8fcf6a; }
+/* Walking's drills: a kind (Time, Patterns, Approach, Technique, Walk), then its drills, each with its pattern drawn */
+body:not(.walking) .walk-groups, body:not(.walking) .walk-list, body.walking #secDrill .drill-row { display: none; }
+.walk-groups { gap: 2px; }
+.walk-groups button { flex: 1 1 auto; flex-direction: column; gap: 2px; padding: 5px 1px 4px; font-size: 10px; letter-spacing: -.01em; min-width: 0; }
+.walk-groups button svg { width: 16px; height: 16px; }
+body:not(.walking) .walk-mix { display: none; }
+.walk-mix[hidden] { display: none; }
+.walk-moves { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.walk-moves button { width: auto; flex: none; font: inherit; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px 3px 5px; border-radius: 7px; border: 1px solid var(--line); background: none; color: var(--dim); cursor: pointer; opacity: .55; }
+.walk-moves button[aria-pressed=true] { opacity: 1; color: var(--text); border-color: color-mix(in srgb, var(--ink) 70%, var(--line)); background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.walk-moves button > i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); flex: none; }
+.walk-moves .wd-pat .wt { min-width: 14px; height: 16px; font-size: 10.5px; }
+.walk-list { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 2px; }
+.walk-drill { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 7px; padding: 5px 7px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.walk-drill:hover { background: var(--panel2); }
+.walk-drill[aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.walk-drill .wd-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-pat { display: inline-flex; gap: 2px; flex: none; align-items: center; }
+.wd-pat .wt { min-width: 17px; height: 18px; padding: 0 3px; box-sizing: border-box; display: inline-grid; place-items: center; border-radius: 4px; background: var(--panel2); border: 1px solid var(--line); font: 600 11.5px/1 system-ui, -apple-system, sans-serif; color: var(--text); }
+.wd-pat .wt.ap { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.wd-pat .wt.any { color: var(--dim); }
+.wd-pat .trip { display: inline-flex; gap: 1px; position: relative; padding: 0 1px; border-top: 1px solid var(--dim); border-radius: 3px 3px 0 0; padding-top: 1px; }
+.wd-pat .trip .wt { min-width: 13px; padding: 0 1px; font-size: 10px; }
+.wd-pat .trip > i { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); font: italic 600 9px/1 sans-serif; color: var(--dim); background: var(--panel); padding: 0 1px; }
 body.together .bar.cur { background: #16282d; }
 #wizMode { grid-template-columns: repeat(3, 1fr); }
 .hand-h { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
@@ -734,9 +760,13 @@ body.together .bar.cur { background: #16282d; }
 /* Invented solo is followed, not graded: the Feedback card is the solo on a staff (paper, ink), no stats or log */
 body.follow .feedback .fb-main, body.follow .feedback .fb-sub, body.follow .feedback .fb-fig, body.follow .feedback .timing { display: none; }
 body.follow .graded { display: none; }
-body.follow .now { grid-template-columns: minmax(200px, .5fr) 2fr; }
+body.follow main > .now { grid-template-columns: minmax(200px, .5fr) 2fr; }
 body.follow .chordbox .chord-name, body.follow .chordbox #chordName { overflow-wrap: anywhere; }
 .feedback .score-words { position: absolute; top: 8px; right: 12px; }
+/* Walking: Tab beside it, the staff or tablature */
+.feedback .score-tab { position: absolute; top: 8px; right: 12px; }
+.feedback .score-tab[hidden] { display: none; }
+body.walk-score .feedback .score-words { right: 62px; }
 /* Hands together · Generate solo: the solo on a card of its own, over the Chord and Feedback cards (the left hand's) */
 .solo-card[hidden] { display: none; }
 .solo-card .score-words { position: absolute; top: 8px; right: 12px; }
@@ -744,7 +774,7 @@ body.monitor .solo-card { display: none; }
 .feedback { position: relative; }
 .score .word { cursor: default; }
 /* the score never holds its card open: the page's column and the card shrink with the window, and it's drawn again to fit */
-.layout > *, .now > *, .bottom > * { min-width: 0; }
+.layout > *, main > .now > *, .bottom > * { min-width: 0; }
 .score { min-width: 0; width: 100%; box-sizing: border-box; }
 .score { background: #f7f4ec; color: #1b1d22; border-radius: 8px; margin-top: 4px; min-height: 120px; overflow: hidden; font-size: 12px; }
 .score[hidden] { display: none; }
@@ -756,11 +786,18 @@ body.monitor .solo-card { display: none; }
 .score svg { display: block; }
 .score .chord-sym { font: 700 15px/1 'Helvetica Neue', Arial, sans-serif; fill: #14161a; letter-spacing: -0.01em; paint-order: stroke; stroke: #f7f4ec; stroke-width: 4px; stroke-linejoin: round; }
 /* a note Adjust moved to fit the scale (its hover says what was played); played right or being played wins */
-.score .vf-stavenote.word-target * { fill: #d42020; stroke: #d42020; }
-.score .vf-stavenote.moved * { fill: #c2410c; stroke: #c2410c; }
+.score .vf-stavenote.word-target *, .score .vf-tabnote.word-target :not(rect) { fill: #d42020; stroke: #d42020; }
+.score .vf-stavenote.moved *, .score .vf-tabnote.moved :not(rect) { fill: #c2410c; stroke: #c2410c; }
 .score .vf-stavenote.moved { cursor: help; }
-.score .vf-stavenote.hit * { fill: #1f9d55; stroke: #1f9d55; }
-.score .vf-stavenote.now * { fill: #2f6fdb; stroke: #2f6fdb; }
+.score .vf-stavenote.miss *, .score .vf-tabnote.miss :not(rect) { fill: #a3a6ad; stroke: #a3a6ad; }
+.score .vf-stavenote.warn *, .score .vf-tabnote.warn :not(rect) { fill: #d97706; stroke: #d97706; }
+.score .vf-stavenote.bad *, .score .vf-tabnote.bad :not(rect) { fill: #d42020; stroke: #d42020; }
+.score .vf-stavenote.hit *, .score .vf-tabnote.hit :not(rect) { fill: #1f9d55; stroke: #1f9d55; }
+/* Walking: the Feedback card is the bass line on a staff; the last verdict a line over it, its details in the log */
+body.walk-score .feedback .fb-sub, body.walk-score .feedback .fb-fig, body.walk-score .feedback .timing { display: none; }
+body.walk-score .feedback .fb-main { font-size: 14px; line-height: 1.3; min-height: 1.3em; margin: 2px 0 0; }
+body.walk-score main > .now { grid-template-columns: minmax(200px, .5fr) 2fr; }
+.score .vf-stavenote.now *, .score .vf-tabnote.now :not(rect) { fill: #2f6fdb; stroke: #2f6fdb; }
 /* the Feedback card: the stitched piece being played */
 .fb-src { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--dim); }
 .fb-src[hidden] { display: none; }
@@ -793,7 +830,7 @@ dialog { max-width: calc(100vw - 24px); }
   main { padding: 14px; }
 }
 @media (max-width: 900px) and (min-width: 821px) {
-  .now, .bottom { grid-template-columns: 1fr; }
+  main > .now, .bottom { grid-template-columns: 1fr; }
 }
 @media (max-width: 820px) {
   /* one column: the sections (folded, two abreast) above the practice area */
@@ -815,7 +852,7 @@ dialog { max-width: calc(100vw - 24px); }
   .chordbox, .feedback { min-height: 150px; }
 }
 @media (max-width: 560px) {
-  .now, .bottom { grid-template-columns: 1fr; }
+  main > .now, .bottom { grid-template-columns: 1fr; }
   .chart { grid-template-columns: repeat(2, 1fr); }
   header .pill { max-width: 96px; }
   header button.primary { min-width: 0; }
@@ -1189,7 +1226,7 @@ header .midi-pill { display: inline-flex; align-items: center; gap: 7px; flex: 0
 body.monitor { --accent: #f0a35e; }
 .monitor-pane, #secMonitor { display: none; }
 body.monitor .monitor-pane, body.monitor #secMonitor { display: block; }
-body.monitor aside > details.sec:not(#secMonitor), body.monitor .now, body.monitor .pane-name, body.monitor .chart, body.monitor .bottom,
+body.monitor aside > details.sec:not(#secMonitor), body.monitor main > .now, body.monitor .pane-name, body.monitor .chart, body.monitor .bottom,
 body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .tab-art.mon-art svg { width: 16px; height: 16px; }
 .monitor-pane#monitorPane { min-height: 220px; transition: opacity .2s; }
@@ -1859,3 +1896,9 @@ body.inst-piano .tuner-panel { display: none; }
 .vrange[hidden] { display: none; }
 #autoVelRows .auto-vel > span:not(.val) { color: var(--dim); }
 #autoVelRows .auto-vel .val { white-space: nowrap; }
+/* Walking · the skip drills: which beat's "and" the skip falls on */
+.skip-seg { margin: 0; flex: none; }
+.skip-seg button { flex: none; padding: 2px 7px; font-size: 12px; }
+.skip-seg button svg { width: 14px; height: 14px; }
+/* Walking: a phrase hovered on the ribbon, the notes of the bar's other chord dimmed */
+.tip .score .vf-stavenote.other *, .tip .score .vf-tabnote.other * { opacity: .35; }

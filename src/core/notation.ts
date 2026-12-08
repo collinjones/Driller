@@ -133,11 +133,11 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
   // the notes in the window (and the one before it, which may ring into it), quantized
   let s = Math.max(0, solo.indexAt(b0 - EPS));
   while (s > 0 && solo.note(s).beat > b0 - 8) s--;
-  const raw: { idx: number; beat: number; len: number; midi: number; grace?: number; feel?: number }[] = [];
+  const raw: { idx: number; beat: number; len: number; midi: number; grace?: number; feel?: number; spell?: number }[] = [];
   for (; s < o.total; s++) {
     const n = solo.note(s);
     if (n.beat >= b1 - EPS) break;
-    raw.push({ idx: s, beat: n.beat, len: n.len, midi: n.midi, grace: n.grace, feel: n.feel });
+    raw.push({ idx: s, beat: n.beat, len: n.len, midi: n.midi, grace: n.grace, feel: n.feel, spell: n.spell });
   }
   // the rhythm as it's heard (core/rhythm): even runs from the real onsets, the player's lateness taken out; the rest
   // where the solo puts it, swing written as eighths
@@ -151,11 +151,11 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
   const grids = beatGrids(raw.map((n) => n.beat));
   const gridOf = (b: number) => grids.get(b) ?? 4;
   const quant = (x: number) => { const b = Math.floor(x + EPS), den = gridOf(b); return b + Math.round((x - b) * den) / den; };
-  const events: { idx: number; on: number; off: number; midi: number; grace?: number }[] = [];
+  const events: { idx: number; on: number; off: number; midi: number; grace?: number; spell?: number }[] = [];
   for (const n of raw) {
     const on = quant(n.beat);
     if (events.length && near(events[events.length - 1].on, on)) continue; // two notes on one spot: the first
-    events.push({ idx: n.idx, on, off: 0, midi: n.midi, grace: n.grace });
+    events.push({ idx: n.idx, on, off: 0, midi: n.midi, grace: n.grace, spell: n.spell });
   }
   /** How many written pieces a note (or rest) from `a` to `b` takes: many if it crosses a bar line. */
   const barOf = (x: number) => { const c = Math.floor(x / T + EPS), bar = chart.barAt(x - c * T).bar; return { start: c * T + bar.startBeat, beats: bar.beats }; };
@@ -214,7 +214,7 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
       const ps = writeSpan(sp.on - start, sp.off - start, B, (k) => gridOf(Math.floor(start + k + EPS)), !!sp.ev);
       let pitch: Pitch | undefined, grace: Pitch | undefined;
       if (sp.ev) {
-        const c = chordAt(sp.ev.on).chord;
+        const c = sp.ev.spell !== undefined ? chart.segAt(sp.ev.spell).chord : chordAt(sp.ev.on).chord;
         const p = parsePitch(spellIn(sp.ev.midi, c));
         let show: Acc | null = null;
         if (!sp.cont) {
@@ -320,7 +320,11 @@ export function writeSpan(l: number, r: number, beats: number, grid: (beat: numb
 }
 
 /** A word of jazz language heard in the solo, as the score labels it: from note `first` to `last` (solo indices). */
-export interface WordSpan { word: string; label: string; first: number; last: number }
+export interface WordSpan {
+  word: string; label: string; first: number; last: number;
+  /** It leads into its last note (that note red); unset: an enclosure's or a chromatic's does. */
+  target?: boolean;
+}
 
 /** Each figure's word on the score (none: plain line, a target, a pickup; triplets and grace notes show themselves). */
 const FIG_WORD: Partial<Record<Figure, [word: string, label: string]>> = {

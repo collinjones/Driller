@@ -6,8 +6,8 @@ import type { CapacitorConfig } from '@capacitor/cli';
 const devUrl = process.env.CAP_DEV_URL;
 
 const config: CapacitorConfig = {
-  appId: 'com.collinjones.toolshed',
-  appName: 'Toolshed',
+  appId: 'com.collinjones.toolshed', // kept from when the app was Toolshed: a new id would install a new app, its data left behind
+  appName: 'Driller',
   webDir: 'dist',
   ios: {
     contentInset: 'never',

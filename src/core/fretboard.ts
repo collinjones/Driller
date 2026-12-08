@@ -78,3 +78,48 @@ export function fretMarker(fret: number): 0 | 1 | 2 {
   const f = fret > 12 ? fret - 12 : fret;
   return fret % 12 === 0 && fret > 0 ? 2 : [3, 5, 7, 9].includes(f) ? 1 : 0;
 }
+
+/**
+ * Where each note of a line is played, for tab: the fingering that moves the hand least. A fretted note's cost is how
+ * far the hand shifts from the last fretted note (free within a 4-fret reach, dearer past it), a little for skipping
+ * strings, a little for going up the neck (dearer past the 12th); an open string leaves the hand where it was.
+ * Chosen over the whole line at once (Viterbi), so a position is kept when it pays later. A note off the neck: null,
+ * and the line starts afresh after it.
+ */
+export function tabLine(inst: Pick<Instrument, 'strings' | 'frets'>, midis: readonly number[]): (Spot | null)[] {
+  const out: (Spot | null)[] = new Array(midis.length).fill(null);
+  const height = (sp: Spot) => sp.fret * 0.04 + Math.max(0, sp.fret - 12) * 0.3;
+  // the hand's position after a spot: its fret, or (an open string) where it was
+  type State = { sp: Spot; hand: number; cost: number; back: number };
+  let prev: State[] = [], layers: State[][] = [], start = 0;
+  const flush = (end: number) => {
+    if (!prev.length) return;
+    let k = prev.reduce((b, s, i) => (s.cost < prev[b].cost ? i : b), 0);
+    for (let i = end - 1; i >= start; i--) {
+      const layer = layers[i - start];
+      out[i] = layer[k].sp;
+      k = layer[k].back;
+    }
+  };
+  midis.forEach((midi, i) => {
+    const spots = spotsOf(inst, midi);
+    if (!spots.length) { flush(i); prev = []; layers = []; start = i + 1; return; }
+    const cur = spots.map((sp): State => {
+      if (!prev.length) return { sp, hand: sp.fret || -1, cost: height(sp), back: -1 };
+      let best: State | null = null;
+      prev.forEach((p, j) => {
+        let move = 0;
+        if (sp.fret > 0 && p.hand >= 0) { const d = Math.abs(sp.fret - p.hand); move = d <= 3 ? d * 0.15 : 0.45 + (d - 3) * 0.8; }
+        else if (sp.fret > 0) move = 0.3;
+        const skip = Math.max(0, Math.abs(sp.string - p.sp.string) - 1) * 0.25;
+        const cost = p.cost + move + skip + height(sp);
+        if (!best || cost < best.cost) best = { sp, hand: sp.fret > 0 ? sp.fret : p.hand, cost, back: j };
+      });
+      return best!;
+    });
+    layers.push(cur);
+    prev = cur;
+  });
+  flush(midis.length);
+  return out;
+}

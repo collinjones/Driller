@@ -5,6 +5,7 @@ import { describe, type Chord, type ChordMember, type PitchDescription } from '.
 import { getExercise, nearestTargets } from './exercises';
 import { mod } from './notes';
 import type { TempoMap } from './tempoMap';
+import { checkMove, type Move, type Role } from './walking';
 
 export interface Slot {
   s: number; // global slot index
@@ -25,12 +26,14 @@ export interface VoiceLeading {
   nearest: number[];
   distance: number;
   moved: number;
+  /** Walking: the move asked for (a step within a chord, an approach resolving); unset, the nearest guide tone. */
+  why?: Move;
 }
 
 export type Verdict = 'good' | 'wrong' | 'vl';
 
 export type GradeEvent =
-  | { kind: 'note'; midi: number; dev: number; slot: Slot; verdict: Verdict; okPitch: boolean; vl: VoiceLeading | null; desc: PitchDescription; expected: ChordMember[] }
+  | { kind: 'note'; midi: number; dev: number; slot: Slot; verdict: Verdict; okPitch: boolean; vl: VoiceLeading | null; desc: PitchDescription; expected: ChordMember[]; walk?: { role: Role; want: string; next?: Chord } }
   | { kind: 'missed'; slot: Slot }
   | { kind: 'offbeat'; midi: number; dev: number; slot: Slot }
   | { kind: 'extra'; midi: number; dev: number; slot: Slot };
@@ -61,7 +64,11 @@ export interface GraderOptions {
   startBeat?: number;
 }
 
-export interface Hint { chord: Chord; targets: number[]; nearest: number[] }
+export interface Hint {
+  chord: Chord; targets: number[]; nearest: number[];
+  /** Walking: what the beat asks for, and (an approach) the chord it leads into. */
+  want?: string; next?: Chord;
+}
 
 export interface Grader {
   noteOn(midi: number, time: number): GradeEvent | null;
@@ -82,8 +89,9 @@ export function createGrader(opts: GraderOptions): Grader {
   const endBeat = chart.totalBeats * choruses;
 
   // Chart-local beats that carry a target: every `step` beats from each bar line.
-  const slotBeats: number[] = [];
-  for (const bar of chart.bars) for (let k = 0; k < bar.beats; k += ex.step) slotBeats.push(bar.startBeat + k);
+  let slotBeats: number[] = [];
+  if (ex.slotBeats) slotBeats = ex.slotBeats(chart);
+  else for (const bar of chart.bars) for (let k = 0; k < bar.beats; k += ex.step) slotBeats.push(bar.startBeat + k);
   const perChorus = slotBeats.length;
   const totalSlots = perChorus * choruses;
 
@@ -154,14 +162,18 @@ export function createGrader(opts: GraderOptions): Grader {
     sl.note = midi;
     sl.dev = dev;
     const chord = sl.chord;
-    const targets = ex.targetPcs(chord);
+    const walk = ex.targetsAt?.(chart, sl.chartBeat);
+    const targets = walk ? walk.pcs : ex.targetPcs(chord);
     const okPitch = targets.includes(mod(midi, 12));
 
     const prevSl = slots.get(s - 1);
     const prev = prevSl && prevSl.note !== null ? prevSl.note : null;
     const change = !!prevSl && prevSl.seg.sym !== sl.seg.sym;
     let vl: VoiceLeading | null = null;
-    if (ex.voiceLead && okPitch && prev !== null && change) {
+    if (walk?.move && okPitch && prev !== null) {
+      const m = checkMove(walk.move, prev, midi, targets, slots.get(s - 2)?.note);
+      if (m.nearest.length) vl = m; // nothing to move to (no scale tone a step away, no approach before): not checked
+    } else if (!walk && ex.voiceLead && okPitch && prev !== null && change) {
       const near = nearestTargets(prev, targets);
       const moved = Math.abs(midi - prev);
       vl = { ok: moved === near.distance, prev, nearest: near.notes, distance: near.distance, moved };
@@ -180,6 +192,7 @@ export function createGrader(opts: GraderOptions): Grader {
     const res: GradeEvent = {
       kind: 'note', midi, dev, slot: sl, verdict, okPitch, vl, desc: describe(midi, chord),
       expected: chord.members.filter((mb) => targets.includes(mod(chord.root.pc + mb.semis, 12))),
+      ...(walk && { walk: { role: walk.role, want: walk.want, next: walk.next } }),
     };
     sl.result = res;
     return res;
@@ -207,11 +220,17 @@ export function createGrader(opts: GraderOptions): Grader {
     let s = Math.max(first, nearestSlot(t));
     if (getSlot(s).note !== null) s++;
     const sl = getSlot(s);
-    const targets = ex.targetPcs(sl.chord);
+    const walk = ex.targetsAt?.(chart, sl.chartBeat);
+    const targets = walk ? walk.pcs : ex.targetPcs(sl.chord);
     let prev: number | null = null;
     for (let k = s - 1; k >= s - 2; k--) {
       const p = slots.get(k);
       if (p && p.note !== null) { prev = p.note; break; }
+    }
+    if (walk) {
+      // a step: the scale tones a step away; resolving: the nearest root; else the targets as they are
+      const near = prev === null || !walk.move ? [] : walk.move !== 'resolve' ? checkMove(walk.move, prev, prev, targets, slots.get(s - 2)?.note).nearest : nearestTargets(prev, targets).notes;
+      return { chord: sl.chord, targets, nearest: near, want: walk.want, next: walk.next };
     }
     const nearest = ex.voiceLead && prev !== null ? nearestTargets(prev, targets).notes : [];
     return { chord: sl.chord, targets, nearest };

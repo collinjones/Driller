@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_STITCH_STYLE } from '../core/stitch';
 import { sourceRows, whoLabel } from './soloReal';
-import { activeDrill, DEFAULTS, runsOn, soloOn, loadSettings, parseSoloGen, soloGenDue, soloGenOf, soloGenView, soloKept, soloLocked, parseStitchStyle, parseRuleModes, ruleModesFor, setRuleMode, setStrictness, strictnessFor, switchInstrument, type Mode, type Settings } from './settings';
+import { activeDrill, DEFAULTS, runsOn, soloOn, loadSettings, migrateStorage, parseSoloGen, soloGenDue, soloGenOf, soloGenView, soloKept, soloLocked, parseStitchStyle, parseRuleModes, ruleModesFor, setRuleMode, setStrictness, strictnessFor, switchInstrument, type Mode, type Settings } from './settings';
 
 describe('rule modes', () => {
   it('keeps what was set, drops the default and nonsense', () => {
@@ -31,27 +31,27 @@ describe('instrument', () => {
   it('remembers the tab open on each instrument', () => {
     const s = { instrument: 'piano' as const, instTabs: {}, mode: 'comping' as Mode } as Pick<Settings, 'instrument' | 'instTabs' | 'mode'>;
     switchInstrument(s, 'bass4');
-    expect(s).toEqual({ instrument: 'bass4', instTabs: { piano: 'comping' }, mode: 'monitor' });
+    expect(s).toEqual({ instrument: 'bass4', instTabs: { piano: 'comping' }, mode: 'walking' });
     switchInstrument(s, 'piano');
     expect(s.mode).toBe('comping');
-    expect(s.instTabs.bass4).toBe('monitor');
+    expect(s.instTabs.bass4).toBe('walking');
   });
   it('a stored tab the instrument lacks opens its home', () => {
     const store = new Map<string, string>(); // Node has no localStorage
     (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
-    localStorage.setItem('toolshed-settings', JSON.stringify({ instrument: 'bass5', mode: 'together', instTabs: { bass4: 'comping', piano: 'together', nope: 'lines' } }));
+    localStorage.setItem('driller-settings', JSON.stringify({ instrument: 'bass5', mode: 'together', instTabs: { bass4: 'comping', piano: 'together', nope: 'lines' } }));
     const s = loadSettings();
     expect(s.instrument).toBe('bass5');
-    expect(s.mode).toBe('monitor');
-    expect(s.instTabs).toEqual({ bass4: 'monitor', piano: 'together' });
-    localStorage.setItem('toolshed-settings', JSON.stringify({ instrument: 'tuba' }));
+    expect(s.mode).toBe('walking');
+    expect(s.instTabs).toEqual({ bass4: 'walking', piano: 'together' });
+    localStorage.setItem('driller-settings', JSON.stringify({ instrument: 'tuba' }));
     expect(loadSettings().instrument).toBe('piano');
   });
 });
 
 describe('Lines · Invented solo', () => {
   const load = (raw: object) => {
-    const store = new Map<string, string>([['toolshed-settings', JSON.stringify(raw)]]);
+    const store = new Map<string, string>([['driller-settings', JSON.stringify(raw)]]);
     (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
     try { return loadSettings(); } finally { delete (globalThis as { localStorage?: unknown }).localStorage; }
   };
@@ -117,7 +117,7 @@ describe('locked pieces and what a roll kept', () => {
   it('load back as stored, only for the chart they were for', () => {
     const store = new Map<string, string>(); // Node has no localStorage
     (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
-    localStorage.setItem('toolshed-settings', JSON.stringify({
+    localStorage.setItem('driller-settings', JSON.stringify({
       soloLocks: { sig: 'A', cells: [3, 1, 1, -2, 'x'] },
       soloGen: { ...soloGenOf(structuredClone(DEFAULTS)), fixed: { sig: 'A', cells: [[0, 12, 5], [1, 'x', 0], [2, 13, -7]], stale: [40, -1] } },
     }));
@@ -185,5 +185,14 @@ describe('the solo is made from the dice\'s copy of its settings', () => {
     expect(g.soloMix.enclosure).toBe(1);
     expect(g.soloMix.pivot).toBe(s.soloMix.pivot);
     expect(g.tempo).toBe(140);
+  });
+});
+
+describe('the Toolshed keys move to Driller', () => {
+  it('copies each stored key once, keeps a newer one, drops the old', () => {
+    const m = new Map<string, string>([['toolshed-settings', 'S'], ['toolshed-voicings', 'V'], ['driller-voicings', 'new'], ['other', 'x']]);
+    const store = { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: (k: string) => { m.delete(k); } };
+    migrateStorage(store);
+    expect(Object.fromEntries(m)).toEqual({ 'driller-settings': 'S', 'driller-voicings': 'new', other: 'x' });
   });
 });

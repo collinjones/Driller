@@ -8,8 +8,9 @@ import { getExercise, nearestTargets } from './exercises';
 import { mod } from './notes';
 import { getRunDrill, nextRun, runStartNote, startNote, startRun, type Dir, type RunState, type Turn } from './runs';
 import type { ScaleChoice } from './scales';
-import { GRACE_LEAD, type Solo } from './solo';
+import { GRACE_LEAD, soloFromChoruses, type Solo, type SoloNote } from './solo';
 import { playedBeat, swungBeat } from './soloGrader';
+import { checkMove, getWalkDrill, walkSlots, walkTargetAt } from './walking';
 
 /** One note: slot `i` (global), struck at `beat` (global, swung) and held `dur` beats. */
 export interface AutoNote {
@@ -34,20 +35,21 @@ export function slotGrid(chart: Chart, step: number): number[] {
   return out;
 }
 
-/** The next note of a line, given the one before (null at the start) and the chord it falls in. */
-type NextNote = (prev: number | null, seg: Segment, prevSeg: Segment | null) => number;
+/** The next note of a line, given the one before (null at the start), the chord it falls in and its (global) beat. */
+type NextNote = (prev: number | null, seg: Segment, prevSeg: Segment | null, beat: number, prev2: number | null) => number;
 
 /** A line computed note by note as it's asked for (each note leads from the one before). */
-function lazyLine(chart: Chart, step: number, choruses: number, swing: number, next: NextNote): AutoLine {
-  const grid = slotGrid(chart, step);
+function lazyLine(chart: Chart, step: number, choruses: number, swing: number, next: NextNote, slots?: number[]): AutoLine {
+  const grid = slots ?? slotGrid(chart, step);
   const per = grid.length;
   const total = per * choruses;
   const notes: number[] = [];
   const gridBeat = (i: number) => Math.floor(i / per) * chart.totalBeats + grid[mod(i, per)];
-  const playBeat = (i: number) => { const b = gridBeat(i); return b % 1 ? Math.floor(b) + swing : b; };
+  // an eighth on the "and" swings; anything else (a triplet, a swung pickup already written as one) as written
+  const playBeat = (i: number) => { const b = gridBeat(i); return Math.abs(mod(b, 1) - 0.5) < 1e-9 ? Math.floor(b) + swing : b; };
   const noteAt = (i: number) => {
     for (let k = notes.length; k <= i; k++) {
-      notes.push(next(k > 0 ? notes[k - 1] : null, chart.segAt(gridBeat(k)), k > 0 ? chart.segAt(gridBeat(k - 1)) : null));
+      notes.push(next(k > 0 ? notes[k - 1] : null, chart.segAt(gridBeat(k)), k > 0 ? chart.segAt(gridBeat(k - 1)) : null, gridBeat(k), k > 1 ? notes[k - 2] : null));
     }
     return notes[i];
   };
@@ -127,6 +129,74 @@ export function createAutoLines(o: AutoLinesOptions): AutoLine {
       : nextRun(st, { pcs, sym: seg.sym, group: [0], turn: 'edges', lo, hi });
     return st.note;
   });
+}
+
+/** The walking register the auto-played bass keeps to (G1–D3), and where it starts (C2). */
+export const WALK_LO = 31, WALK_HI = 50, WALK_START = 36;
+
+/**
+ * A walking drill played for the player: a note per slot that keeps the drill's rules, as the grader checks them.
+ * Among the notes that count it takes the nearest, carrying on the way it was going and turning near the edges of
+ * the register; a repeated note only where nothing else counts (roots on every beat).
+ */
+export function createAutoWalk(o: { chart: Chart; drillId: string; choruses: number }): AutoLine {
+  const d = getWalkDrill(o.drillId);
+  let dir = 1;
+  return lazyLine(o.chart, d.step, o.choruses, 0.5, (prev, _seg, _prevSeg, beat, prev2) => {
+    const t = walkTargetAt(d, o.chart, mod(beat, o.chart.totalBeats));
+    const cands: number[] = [];
+    for (const pc of t.pcs) for (let m = 28 + mod(pc - 28, 12); m <= 55; m += 12) cands.push(m);
+    if (prev === null) return nearestTo(cands, WALK_START);
+    let pool = cands;
+    if (t.move) {
+      const ok = cands.filter((m) => checkMove(t.move!, prev, m, t.pcs, prev2).ok && (m !== prev || t.move === 'same'));
+      if (ok.length) pool = ok;
+    }
+    // a note an octave drop follows sits high enough to fall from; the root of a descending pattern, high enough to walk down from
+    // a chord tone between a note and its octave: on the side the octave fits
+    if (t.role === 'between') {
+      const up = prev + 12 <= WALK_HI + 3 ? 1 : -1;
+      const inside = cands.filter((m) => (m - prev) * up > 0 && Math.abs(m - prev) < 12);
+      if (inside.length) pool = inside;
+    }
+    const floor = t.then === 'drop' ? WALK_LO + 12 : t.then === '7' ? WALK_LO + 10 : WALK_LO;
+    // an approach note goes where its resolution fits on the instrument (not a half step above its lowest note's root)
+    const into = t.next?.root.pc;
+    const resolves = (m: number) => {
+      if (into === undefined) return true;
+      for (let x = 28 + mod(into - 28, 12); x <= 55; x += 12) if (checkMove('resolve', m, x, [into]).ok) return true;
+      return false;
+    };
+    const cost = (m: number) => Math.abs(m - prev) + (m === prev ? 5 : 0) + (m !== prev && Math.sign(m - prev) !== dir ? 1.5 : 0)
+      + Math.max(0, floor - m) * 2 + Math.max(0, m - WALK_HI) * 2 + (resolves(m) ? 0 : 50);
+    const n = pool.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    if (t.move === 'drop') return n; // a drop and back: the way the line was going stays
+    if (n !== prev) dir = Math.sign(n - prev);
+    if (n >= WALK_HI - 2) dir = -1;
+    if (n <= WALK_LO + 2) dir = 1;
+    return n;
+  }, walkSlots(o.chart, d));
+}
+
+/**
+ * A walking drill's line written out, as a Solo for the score: the notes `createAutoWalk` plays, each lasting to the
+ * next (quarter notes; half notes in a two-feel), `shift` semitones up (a bass is written an octave above how it
+ * sounds). Note `s` is slot `s`, as the grader counts them.
+ */
+export function walkSolo(chart: Chart, drillId: string, choruses: number, shift = 0): Solo {
+  const line = createAutoWalk({ chart, drillId, choruses });
+  const d = getWalkDrill(drillId);
+  const T = chart.totalBeats;
+  const made: SoloNote[][] = [];
+  for (let k = 0; k < choruses; k++) {
+    const notes = line.between(k * T, (k + 1) * T);
+    made.push(notes.map((n, j) => ({
+      beat: n.beat - k * T, len: (notes[j + 1]?.beat ?? (k + 1) * T) - n.beat, midi: n.midi + shift, fig: 'target', group: n.i,
+      // an approach note spelled from the chord it leads into (A♭ into G7, not G♯)
+      ...(walkTargetAt(d, chart, n.beat - k * T).next && { spell: (notes[j + 1]?.beat ?? (k + 1) * T) - k * T }),
+    })));
+  }
+  return soloFromChoruses(made, T);
 }
 
 export interface AutoRunOptions {

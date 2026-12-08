@@ -1,7 +1,7 @@
 // A practice session: count-in, backing track, and live grading on one clock.
 import { normalizeVel, velSpan } from '../core/dynamics';
 import { createAutoComper } from '../core/autoComp';
-import { createAutoLines, createAutoRun, createAutoSolo } from '../core/autoLine';
+import { createAutoLines, createAutoRun, createAutoSolo, createAutoWalk } from '../core/autoLine';
 import { backingEvents, SWING, type Feel } from '../core/backing';
 import type { Rhythm } from '../core/compRhythms';
 import type { Chart } from '../core/chart';
@@ -17,6 +17,7 @@ import { ConstantTempoMap, PausableTempoMap, StopGoTempoMap, type TempoMap } fro
 import { mod } from '../core/notes';
 import { createVoicingGrader, type Change, type Suggest, type VoicingEvent, type VoicingGrader } from '../core/voicingGrader';
 import { getVoicingDrill, isVoicingDrill, type Range } from '../core/voicings';
+import { isWalkDrill } from '../core/walking';
 import type { AudioEngine, SessionOutput } from './audio';
 import { playBackingEvents } from './backingPlayer';
 import type { PianoOut } from './midiOut';
@@ -116,6 +117,8 @@ interface AutoLane {
   off(midi: number): void;
   /** Scheduled, not yet fed to the grader (or let go). */
   queue: (Strike & { down: boolean; shift: number })[];
+  /** Sounded on the band's bass (Walking), not the piano. */
+  bass?: boolean;
 }
 
 export class PracticeSession {
@@ -222,20 +225,22 @@ export class PracticeSession {
         at: (b) => { const v = auto.at(b); return v && strike(v); },
       });
     };
-    const line = (auto: ReturnType<typeof createAutoLines>, feed: (m: number, t: number) => SessionEvent[]) => {
+    const line = (auto: ReturnType<typeof createAutoLines>, feed: (m: number, t: number) => SessionEvent[], bass = false) => {
       const strike = (n: { i: number; beat: number; dur: number; vel: number; midi: number }): Strike => ({ key: String(n.i), beat: n.beat, dur: n.dur, vel: n.vel, notes: [n.midi] });
       lanes.push({
-        hand: 'rh', feed, off: () => {}, queue: [], span: velSpan(auto.between(-1e9, 1e9).map((n) => n.vel)),
+        hand: 'rh', feed, off: () => {}, queue: [], bass, span: bass ? undefined : velSpan(auto.between(-1e9, 1e9).map((n) => n.vel)),
         between: (a, b) => auto.between(a, b).map(strike),
         at: (b) => { const n = auto.at(b); return n && strike(n); },
       });
     };
     if (g.mode === 'voicing') comper(cfg.exerciseId, (m, t) => g.grader.noteOn(m, t), (m) => g.grader.noteOff(m));
     if (g.mode === 'line') {
-      line(createAutoLines({ chart: cfg.chart, exerciseId: cfg.exerciseId, choruses: cfg.choruses, floor: cfg.lineFloor }), (m, t) => {
+      const walk = isWalkDrill(cfg.exerciseId);
+      line(walk ? createAutoWalk({ chart: cfg.chart, drillId: cfg.exerciseId, choruses: cfg.choruses })
+        : createAutoLines({ chart: cfg.chart, exerciseId: cfg.exerciseId, choruses: cfg.choruses, floor: cfg.lineFloor }), (m, t) => {
         const r = g.grader.noteOn(m, t);
         return r ? [r] : [];
-      });
+      }, walk);
     }
     if (g.mode === 'solo') {
       line(createAutoSolo(g.solo, cfg.chart, cfg.choruses, g.swing), (m, t) => {
@@ -303,8 +308,10 @@ export class PracticeSession {
     const { chart, walking, feel } = this.cfg;
     const g = this.grading;
     // in the other modes (and under Hands together's line or solo) you are the comping
-    const comp = (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
-    const opts = { walking, feel, comp, countInBeats: this.countInBeats, endBeat: this.endBeat };
+    // Walking: you are the bass, and the piano comps for you
+    const bassist = isWalkDrill(this.cfg.exerciseId);
+    const comp = bassist || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
+    const opts = { walking, feel, comp, bass: !bassist, countInBeats: this.countInBeats, endBeat: this.endBeat };
     this.transport.start({
       tempoMap: this.tempoMap,
       fromBeat,
@@ -340,8 +347,10 @@ export class PracticeSession {
       const t = this.tempoMap.beatToTime(beat);
       const dur = this.tempoMap.beatToTime(v.beat + v.dur) - t;
       const piano = this.cfg.pianoOut;
-      // both hands on the piano (its volume: the Comping piano slider), or on the player's keyboard (MIDI out)
+      // both hands on the piano (its volume: the Comping piano slider), or on the player's keyboard (MIDI out);
+      // a walking line on the band's bass, as written (no octave up: it's the bass)
       for (const n of v.notes) {
+        if (lane.bass) { this.audio.bass(t, n, dur, this.out.bass); continue; }
         const m = n + shift;
         if (piano) piano.play(t, m, dur, vel); else this.audio.ep(t, m, dur, vel, this.out.comp);
       }

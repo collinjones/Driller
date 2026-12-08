@@ -36,6 +36,8 @@ export interface StitchCell {
   /** The cell locked (the dice keeps it), picked to reroll (the dice rerolls only the picked). */
   locked?: boolean;
   picked?: boolean;
+  /** Its own colour (a walking line's phrase: its technique's), in place of the source's. */
+  ink?: string;
   /** The cell's index in the solo (what its lock and dice act on), and whether they're shown. */
   cell?: number;
   buttons?: boolean;
@@ -451,6 +453,7 @@ export class ChartView {
           const st = document.createElement('b');
           st.style.flex = String(c.beats);
           st.className = `st sc${c.colour % 8} k-${c.kind}${c.rest ? ' rest' : ''}${c.now ? ' now' : ''}${c.adjusted ? ' adj' : ''}${c.locked ? ' locked' : ''}${c.picked ? ' picked' : ''}${c.scramble ? ' scramble' : ''}`;
+          if (c.ink) st.style.setProperty('--stc', c.ink);
           if (c.scramble) {
             // a new piece being stitched here: its colours and letters shuffle in place till it's made
             st.style.setProperty('--sd', `${(Math.random() * -0.9).toFixed(2)}s`);

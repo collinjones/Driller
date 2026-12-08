@@ -4,6 +4,7 @@ import { describe, spellIn, type Chord } from '../core/chords';
 import type { GradeEvent, Slot, Summary } from '../core/grader';
 import { midiName } from '../core/notes';
 import { upperTriad } from '../core/voicingShapes';
+import { approachWords } from '../core/walking';
 import type { BendVerdict, VoicingEvent, VoicingSummary } from '../core/voicingGrader';
 import { handSpanName, LOW_INTERVAL_LIMITS, shapesInReach, voicingForm, type Bend, type Range, type RuleException, type Shape, type VoicingDrill } from '../core/voicings';
 import { abBadge, noteLbl, pretty, signedMs } from './format';
@@ -24,6 +25,7 @@ const where = (chart: Chart, slot: Slot) => {
 };
 
 export function messageFor(r: GradeEvent, step: number, chart: Chart): Message {
+  if (r.kind === 'note' && r.walk) return walkMessage(r, chart);
   if (r.kind === 'note') {
     const c = r.slot.chord;
     const sym = pretty(c.sym);
@@ -63,15 +65,49 @@ export function messageFor(r: GradeEvent, step: number, chart: Chart): Message {
   return { tone: 'warn', log: `${noteLbl(midiName(r.midi))}: extra note on ${where(chart, r.slot)}, only one note per target beat counts` };
 }
 
+/** Walking: a note against what its beat asks for (the root, a chord tone, a step, an approach into the next chord). */
+function walkMessage(r: Extract<GradeEvent, { kind: 'note' }>, chart: Chart): Message {
+  const w = r.walk!;
+  const c = r.slot.chord;
+  const sym = pretty(c.sym);
+  const name = noteLbl(w.next && r.okPitch ? describe(r.midi, w.next).name : r.desc.name); // an approach is spelled from where it leads
+  const loc = where(chart, r.slot);
+  const what = w.next && r.okPitch ? pretty(approachWords(r.midi, w.next)) : `the ${fn(r.desc.label)} of ${sym}`;
+  const log = `<b>${sym}</b> ${loc}: ${name}, ${what} ${signedMs(r.dev)}`;
+  if (r.verdict === 'good') return { tone: 'good', main: `✓ ${name}, ${what}`, sub: '', log };
+  if (r.verdict === 'wrong') return { tone: 'bad', main: `✗ ${name} is the ${fn(r.desc.label)} of ${sym}`, sub: `This beat wants ${pretty(w.want)}.`, log: `${log} · wanted ${pretty(w.want)}` };
+  const vl = r.vl!;
+  const from = noteLbl(spellIn(vl.prev, c));
+  const to = vl.nearest.map((m) => `<b>${noteLbl(spellIn(m, c))}</b>`).join(' or ');
+  if (vl.why === 'step') {
+    return {
+      tone: 'warn', main: `~ ${name} is in the scale, but not a step away`,
+      sub: `From <b>${from}</b> step to ${to}: a half or whole step. You moved ${plural(vl.moved, 'semitone')}.`, log: `${log} · not a step`,
+    };
+  }
+  if (vl.why !== 'resolve') {
+    // a half step on, across, an octave, a drop, the same note, the note two before an octave away: as the beat wants
+    return {
+      tone: 'warn', main: `~ ${name}: this beat wants ${pretty(w.want)}`,
+      sub: `From <b>${from}</b> that's ${to}. You moved ${plural(vl.moved, 'semitone')}.`, log: `${log} · wanted ${pretty(w.want)}`,
+    };
+  }
+  return {
+    tone: 'warn', main: `~ ${name}: resolve the approach where it points`,
+    sub: `From <b>${from}</b> the root is ${vl.distance <= 2 ? plural(vl.distance, 'semitone') + ' away' : 'a 4th up or a 5th down'}: ${to}. You moved ${plural(vl.moved, 'semitone')}.`,
+    log: `${log} · didn't resolve`,
+  };
+}
+
 export interface StatBlock { value: string; label: string }
 
-export function statBlocks(sum: Pick<Summary, 'played' | 'missed' | 'correct' | 'vlChecked' | 'vlOk' | 'timing' | 'meanMs' | 'sdMs' | 'offbeat' | 'extras'>): StatBlock[] {
+export function statBlocks(sum: Pick<Summary, 'played' | 'missed' | 'correct' | 'vlChecked' | 'vlOk' | 'timing' | 'meanMs' | 'sdMs' | 'offbeat' | 'extras'>, walk = false): StatBlock[] {
   const graded = sum.played + sum.missed;
   const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '—');
   const hasT = sum.timing.length > 0;
   return [
     { value: pct(sum.correct, graded), label: `correct (of ${graded} targets)` },
-    { value: sum.vlChecked ? pct(sum.vlOk, sum.vlChecked) : '—', label: 'nearest-move at changes' },
+    { value: sum.vlChecked ? pct(sum.vlOk, sum.vlChecked) : '—', label: walk ? 'steps and approaches resolved' : 'nearest-move at changes' },
     { value: hasT ? Math.round(sum.meanMs) + ' ms' : '—', label: 'avg timing (+ = late)' },
     { value: hasT ? '±' + Math.round(sum.sdMs) : '—', label: 'timing spread (ms)' },
     { value: String(sum.missed), label: 'missed beats' },
@@ -79,14 +115,17 @@ export function statBlocks(sum: Pick<Summary, 'played' | 'missed' | 'correct' | 
   ];
 }
 
-export function summaryParagraphs(sum: Summary): { paragraphs: string[]; worst: string[] } {
+export function summaryParagraphs(sum: Summary, walk = false): { paragraphs: string[]; worst: string[] } {
   const p: string[] = [];
   if (sum.timing.length >= 4) {
     if (sum.meanMs < -15) p.push(`You're <b>rushing</b>: about ${Math.round(-sum.meanMs)} ms early on average.`);
     else if (sum.meanMs > 15) p.push(`You're <b>dragging</b>: about ${Math.round(sum.meanMs)} ms late on average. If that feels wrong, run Calibrate.`);
     else p.push('Your time is centred on the beat. Nice.');
   }
-  if (sum.vlChecked) p.push(`At chord changes you took the closest guide tone <b>${sum.vlOk}/${sum.vlChecked}</b> times.`);
+  if (sum.vlChecked) {
+    p.push(walk ? `Your steps and approach notes moved where they lead <b>${sum.vlOk}/${sum.vlChecked}</b> times.`
+      : `At chord changes you took the closest guide tone <b>${sum.vlOk}/${sum.vlChecked}</b> times.`);
+  }
   const worst = sum.worst.map((w) => `<b>${pretty(w.sym)}</b>: ${w.errors} of ${w.attempts} wrong or missed`);
   return { paragraphs: p, worst };
 }

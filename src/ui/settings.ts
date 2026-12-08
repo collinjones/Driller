@@ -12,7 +12,8 @@ import { isAltColour, isApproach, isSplitAt, isTensionWhich, type AltColour, typ
 import { parseProgress, type LessonProgress } from '../core/lessons';
 import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
-import { isInstrument, toolFor, type InstrumentId, type Tool } from '../core/instrument';
+import { isInstrument, toolFor, TOOLS, type InstrumentId, type Tool } from '../core/instrument';
+import { isWalkDrill, SKIP_AT, WALK_MOVES, type SkipAt } from '../core/walking';
 import { isRunDrill, type Turn } from '../core/runs';
 import { isSoloDrill, SOLO_DRILLS } from '../core/solo';
 import { DEFAULT_STITCH_STYLE, FIT_MODES, WORDS, type FitMode, type StitchStyle } from '../core/stitch';
@@ -33,6 +34,11 @@ export interface Settings {
   lineDrill: string; // last drill used on each tab: Lines · Targets
   lineRun: string; // Lines · Runs: the right hand's run, alone
   lineKind: LineKind; // which Lines sub-tab is open
+  walkDrill: string; // Walking (bass): the walking drill (core/walking)
+  walkMix: string[] | null; // Walking · Mixed patterns: the moves it draws on (null: all)
+  walkSeed: number; // ...and which arrangement of them (the dice)
+  walkMixSkip: SkipAt; // ...and Mixed patterns' skips (default: by the dice)
+  walkSkip: SkipAt; // Walking · the skip drills: the beat whose "and" the skip falls on, or 'each' bar by the dice
   compDrill: string; // Comping · left hand
   wideDrill: string; // Comping · two hands
   compHands: Reach; // which Comping sub-tab is open
@@ -83,6 +89,7 @@ export interface Settings {
   chartShapes: boolean; // Comping and Together: each chord's suggested voicing drawn under it on the chart
   chartStitches: boolean; // Lines · Invented solo from real bars: where its pieces come from, a ribbon under the bars
   scoreWords: boolean; // Lines · Invented solo: the jazz words bracketed under the notes on the score
+  scoreTab: boolean; // Walking: the bass line as tab (a line per string, fret numbers) instead of on a staff
   /** Each voicing drill's own say on its bendable rules (root, shape, form, alter): dial, keep or free, by drill id (missing: dial). */
   ruleModes: Record<string, RuleModes>;
   /** How firmly each voicing drill's preference rules hold, by the drill's own id (missing: Strict). */
@@ -95,6 +102,7 @@ export interface Settings {
   approach: Approach; // Comping: an approach chord on the last beat before each new chord
   autoPlay: boolean; // Comping: the app plays the suggested voicings and the player listens
   autoLines: boolean; // Lines: the app plays the line
+  autoWalk: boolean; // Walking: the app walks the line on the band's bass
   autoTogether: boolean; // Hands together: the app plays the run and the voicings
   autoOctave: boolean; // Auto-play sounds (and lights) an octave up; it is graded as written
   autoVelLh: number; // Hands together's Auto-play: the left hand's strength, a multiple of its own dynamics (0.2-1.5)
@@ -131,12 +139,28 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  instrument: 'piano', instTabs: {}, mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartStitches: true, scoreWords: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  instrument: 'piano', instTabs: {}, mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoWalk: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
-const KEY = 'toolshed-settings';
+const KEY = 'driller-settings';
 const OLD_KEY = 'ta-settings'; // from when the app was called Theory Assessor
+
+/**
+ * The app was called Toolshed: its stored data (settings, progressions, rhythms, voicings, lessons, routine, log) moves
+ * to the Driller keys once, before anything loads. A key already set under the new name is left as it is.
+ */
+export function migrateStorage(store: Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'> = localStorage): void {
+  try {
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i)).filter((k): k is string => !!k?.startsWith('toolshed-'));
+    for (const key of keys) {
+      const next = 'driller-' + key.slice('toolshed-'.length);
+      const value = store.getItem(key);
+      if (store.getItem(next) === null && value !== null) store.setItem(next, value);
+      store.removeItem(key);
+    }
+  } catch { /* storage unavailable: nothing to move */ }
+}
 
 export function loadSettings(): Settings {
   try {
@@ -155,7 +179,13 @@ export function loadSettings(): Settings {
     if (!isVoicingDrill(s.wideDrill) || getVoicingDrill(s.wideDrill).reach !== 'wide') s.wideDrill = DEFAULTS.wideDrill;
     if (s.compHands !== 'wide') s.compHands = 'left';
     if (!(+s.wideLo >= WIDE_LIMITS.lo && +s.wideHi <= WIDE_LIMITS.hi && s.wideHi - s.wideLo >= MIN_WIDE_SPAN)) { s.wideLo = DEFAULTS.wideLo; s.wideHi = DEFAULTS.wideHi; }
-    if (s.mode !== 'comping' && s.mode !== 'together' && s.mode !== 'monitor') s.mode = 'lines';
+    if (!(TOOLS as readonly string[]).includes(s.mode)) s.mode = 'lines';
+    if (!isWalkDrill(s.walkDrill) || s.walkDrill.includes('~')) s.walkDrill = DEFAULTS.walkDrill;
+    s.walkMix = Array.isArray(s.walkMix) ? s.walkMix.filter((m) => WALK_MOVES.some((x) => x.id === m)) : null;
+    if (s.walkMix && !s.walkMix.length) s.walkMix = null;
+    if (!(Number.isInteger(s.walkSeed) && s.walkSeed > 0)) s.walkSeed = 1;
+    if (!SKIP_AT.includes(s.walkSkip)) s.walkSkip = 2;
+    if (!SKIP_AT.includes(s.walkMixSkip)) s.walkMixSkip = 'each';
     if (!isInstrument(s.instrument)) s.instrument = 'piano';
     s.instTabs = parseInstTabs(s.instTabs);
     s.mode = toolFor(s.instrument, s.mode);
@@ -168,6 +198,7 @@ export function loadSettings(): Settings {
     if (s.lineKind !== 'runs' && s.lineKind !== 'solo') s.lineKind = 'targets';
     if (s.togetherKind !== 'targets' && s.togetherKind !== 'solo') s.togetherKind = 'runs';
     if (typeof s.togetherLine !== 'string' || !Object.hasOwn(EXERCISES, s.togetherLine)) s.togetherLine = DEFAULTS.togetherLine;
+    if (typeof s.lineDrill !== 'string' || !Object.hasOwn(EXERCISES, s.lineDrill)) s.lineDrill = DEFAULTS.lineDrill;
     if (!isVoicingDrill(s.togetherLh) || getVoicingDrill(s.togetherLh).reach !== 'left') s.togetherLh = DEFAULTS.togetherLh;
     if (s.runTurn !== 'edges') s.runTurn = 'change';
     if (s.runStart !== 'down') s.runStart = 'up';
@@ -201,6 +232,7 @@ export function loadSettings(): Settings {
     if (!isSplitAt(s.tensionAt)) s.tensionAt = 'half';
     if (!isTensionWhich(s.tensionWhich)) s.tensionWhich = 'resolving';
     s.autoLines = s.autoLines === true;
+    s.autoWalk = s.autoWalk === true;
     s.autoTogether = s.autoTogether === true;
     s.autoNormRh = s.autoNormRh === true;
     s.tempoSlide = s.tempoSlide === true;
@@ -253,6 +285,7 @@ export function switchInstrument(s: Pick<Settings, 'instrument' | 'instTabs' | '
 
 /** The drill of the open tab (and its open sub-tab). Hands together: the right hand's (the left hand's is `togetherLh`). */
 export function activeDrill(s: Settings): string {
+  if (s.mode === 'walking') return s.walkDrill;
   if (s.mode === 'together') return s.togetherKind === 'runs' ? s.runDrill : s.togetherKind === 'solo' ? SOLO_DRILLS[0].id : s.togetherLine;
   if (s.mode !== 'comping') return s.lineKind === 'runs' ? s.lineRun : s.lineKind === 'solo' ? SOLO_DRILLS[0].id : s.lineDrill;
   return s.compHands === 'wide' ? s.wideDrill : s.compDrill;
@@ -269,10 +302,10 @@ export const soloOn = (s: Settings): boolean => (s.mode === 'together' || s.mode
 
 /** Auto-play is set for each tab apart: is it on in the open one? */
 export function autoOn(s: Settings): boolean {
-  return s.mode === 'lines' ? s.autoLines : s.mode === 'together' ? s.autoTogether : s.autoPlay;
+  return s.mode === 'lines' ? s.autoLines : s.mode === 'walking' ? s.autoWalk : s.mode === 'together' ? s.autoTogether : s.autoPlay;
 }
 export function setAutoOn(s: Settings, on: boolean): void {
-  if (s.mode === 'lines') s.autoLines = on; else if (s.mode === 'together') s.autoTogether = on; else s.autoPlay = on;
+  if (s.mode === 'lines') s.autoLines = on; else if (s.mode === 'walking') s.autoWalk = on; else if (s.mode === 'together') s.autoTogether = on; else s.autoPlay = on;
 }
 
 /** Hands together: where the left hand stops and the right hand's run starts (MIDI), and the run's top. */
@@ -287,7 +320,7 @@ export function saveSettings(s: Settings): void {
 
 export const chorusCount = (s: Settings): number => (s.choruses === 'inf' ? Infinity : +s.choruses);
 
-const PROG_KEY = 'toolshed-progressions';
+const PROG_KEY = 'driller-progressions';
 
 /** The player's saved progressions, kept apart from the settings so a settings reset never loses them. */
 export function loadProgressions(): SavedProgression[] {
@@ -302,7 +335,7 @@ export function saveProgressions(list: readonly SavedProgression[]): void {
   localStorage.setItem(PROG_KEY, JSON.stringify(list));
 }
 
-const RHYTHM_KEY = 'toolshed-rhythms';
+const RHYTHM_KEY = 'driller-rhythms';
 
 /** The player's own Auto-play rhythms, kept apart from the settings like the progressions. */
 export function loadRhythms(): CustomRhythm[] {
@@ -317,7 +350,7 @@ export function saveRhythms(list: readonly CustomRhythm[]): void {
   localStorage.setItem(RHYTHM_KEY, JSON.stringify(list));
 }
 
-const VOICING_KEY = 'toolshed-voicings';
+const VOICING_KEY = 'driller-voicings';
 
 /**
  * The player's own voicing rules, kept apart from the settings like the rhythms. Register them (as drills) before
@@ -336,9 +369,9 @@ export function saveVoicingSpecs(list: readonly VoicingSpec[]): void {
 }
 
 // Lessons and the practice routine: kept apart from the settings, like the progressions, so a reset never loses them.
-const LESSON_KEY = 'toolshed-lessons';
-const ROUTINE_KEY = 'toolshed-routine';
-const LOG_KEY = 'toolshed-practice-log';
+const LESSON_KEY = 'driller-lessons';
+const ROUTINE_KEY = 'driller-routine';
+const LOG_KEY = 'driller-practice-log';
 
 const loadJson = <T>(key: string, parse: (raw: unknown) => T, fallback: unknown): T => {
   try { return parse(JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback); } catch { return parse(fallback); }

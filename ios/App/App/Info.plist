@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Toolshed listens to your bass or guitar to hear the notes you play and to tune it.</string>
+	<string>Driller listens to your bass or guitar to hear the notes you play and to tune it.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Toolshed</string>
+        <string>Driller</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -49,7 +49,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Toolshed connects to MIDI devices on your network, and in development to the app's server on your Mac.</string>
+	<string>Driller connects to MIDI devices on your network, and in development to the app's server on your Mac.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_apple-midi._udp</string>

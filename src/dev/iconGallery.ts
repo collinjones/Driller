@@ -89,8 +89,8 @@ function gridLines(): string {
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const flagged = new Set<string>(JSON.parse(localStorage.getItem('toolshed-icon-flags') ?? '[]'));
-const saveFlags = () => localStorage.setItem('toolshed-icon-flags', JSON.stringify([...flagged]));
+const flagged = new Set<string>(JSON.parse(localStorage.getItem('driller-icon-flags') ?? '[]'));
+const saveFlags = () => localStorage.setItem('driller-icon-flags', JSON.stringify([...flagged]));
 
 function card(name: IconName): string {
   const i = info.get(name), used = usedIn(name), svg = icon(name);

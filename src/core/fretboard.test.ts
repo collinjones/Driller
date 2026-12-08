@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allSpots, BOX_FRETS, boxNear, fretMarker, neckBoxes, scaleBoxes, scaleSpots, spotsOf } from './fretboard';
+import { allSpots, BOX_FRETS, boxNear, fretMarker, neckBoxes, scaleBoxes, scaleSpots, spotsOf, tabLine } from './fretboard';
 import { getInstrument, INSTRUMENTS } from './instrument';
 import { keyScale } from './keyScales';
 
@@ -70,4 +70,30 @@ describe('fretboard', () => {
   it('marks frets as a neck does', () => {
     expect([0, 3, 4, 5, 7, 9, 12, 15, 24].map(fretMarker)).toEqual([0, 1, 0, 1, 1, 1, 2, 1, 2]);
   });
+
+  describe('tabLine', () => {
+    const bass = getInstrument('bass4');
+    it('plays every note where it sounds', () => {
+      const line = [36, 40, 43, 45, 47, 48, 41, 38, 31, 33];
+      const tab = tabLine(bass, line);
+      tab.forEach((sp, i) => expect(sp && bass.strings[sp.string] + sp.fret).toBe(line[i]));
+    });
+    it('keeps the hand in one position through a scale', () => {
+      // C major from C2 (A string, 3rd fret): all within frets 2-5, no shifts up the neck
+      const tab = tabLine(bass, [36, 38, 40, 41, 43, 45, 47, 48]);
+      const frets = tab.map((sp) => sp!.fret).filter((f) => f > 0);
+      expect(Math.max(...frets) - Math.min(...frets)).toBeLessThanOrEqual(3);
+    });
+    it('a note off the neck has no place, and the rest still do', () => {
+      const tab = tabLine(bass, [36, 20, 38]);
+      expect(tab[1]).toBeNull();
+      expect(tab[0]).not.toBeNull();
+      expect(tab[2]).not.toBeNull();
+    });
+    it('prefers the low frets for a note on two strings', () => {
+      // A2 (45): the D string's 7th fret or the G string's 2nd: alone, the 2nd
+      expect(tabLine(bass, [45])[0]).toEqual({ string: 3, fret: 2, midi: 45 });
+    });
+  });
 });
+

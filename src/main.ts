@@ -2,7 +2,7 @@ import './ui/styles.css';
 import { App } from './ui/app';
 import { bootPlatform, installFakeBridge } from './platform';
 import { DEFAULT_STITCH_STYLE } from './core/stitch';
-import { saveSettings, soloGenOf } from './ui/settings';
+import { migrateStorage, saveSettings, soloGenOf } from './ui/settings';
 
 function hideSplash(): void {
   // Fade out on the next frame, once the app's first layout has painted; then drop it from the page.
@@ -14,6 +14,7 @@ function hideSplash(): void {
 }
 
 bootPlatform(); // before the app asks for MIDI
+migrateStorage(); // the Toolshed keys, before anything loads
 
 let app: App;
 try {
@@ -23,7 +24,7 @@ try {
 }
 
 // Test hook for browser smoke tests (scripts/smoke.mjs).
-(window as unknown as { __toolshed: unknown }).__toolshed = {
+(window as unknown as { __driller: unknown }).__driller = {
   app,
   get session() { return app.session; },
   heardNow: () => app.audio.heardNow(),

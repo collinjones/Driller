@@ -1,7 +1,7 @@
-# Toolshed
+# Driller
 
-**Tools for shedding.** A browser-based jazz practice trainer for pianists. You play exercises on a MIDI
-keyboard over chord changes and a synthesized backing track, and Toolshed grades every note as you play:
+**Drills on music theory.** A browser-based jazz practice trainer for pianists. You play exercises on a MIDI
+keyboard over chord changes and a synthesized backing track, and Driller grades every note as you play:
 the right note, the closest move at each chord change, and how early or late you were. In the comping
 drills it grades your voicings instead: the right notes, the right shape, and how smoothly your hands
 move from chord to chord.
@@ -122,7 +122,7 @@ room and tells you. Grading accepts any voicing that keeps your rules, not only 
 
 ## Requirements
 
-- **Chrome or Edge.** Toolshed uses Web MIDI, which Safari doesn't support.
+- **Chrome or Edge.** Driller uses Web MIDI, which Safari doesn't support.
 - **A MIDI keyboard** (USB or Bluetooth MIDI). Without one you can still try it with the computer keys:
   `A W S E D F T G Y H U J K` play a chromatic scale from C, and `Z` / `X` change octave.
 - **Node.js 22 or newer** to run it locally.
