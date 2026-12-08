@@ -6,6 +6,7 @@ import { mod } from './notes';
 import { parseChord } from './chords';
 import { chartScales } from './scales';
 import { createSolo, type SoloNote, type SoloOptions } from './solo';
+import { familyOf, readWords } from './stitch';
 import { getSoloStyle, SOLO_STYLES, type SoloStyle } from './soloStyles';
 import { createSoloGrader, swungBeat, type SoloEvent } from './soloGrader';
 import { ConstantTempoMap } from './tempoMap';
@@ -35,6 +36,12 @@ suite('licks', () => {
     // from the root on the beat, coming down: chord tones stay on the beats (G F E D on beats, F# C B A between)
     const down = [67, ...flowNotes('bebop', 67, 8, -1, 8, { chord: parseChord('G7'), pcs: mixo })];
     expect(down.filter((_, i) => i % 2 === 0)).toEqual([67, 65, 62, 59, 55]);
+  });
+
+  it('pivot arpeggios: up the chord, every second note of four dropped an octave', () => {
+    const Cmaj7 = { chord: parseChord('Cmaj7'), pcs: [0, 2, 4, 5, 7, 9, 11] };
+    expect(flowNotes('pivot', 59, 4, 1, 4, Cmaj7)).toEqual([60, 52, 55, 59]); // C, the E below, G B
+    expect(flowNotes('pivot', 72, 4, -1, 4, Cmaj7)).toEqual([71, 79, 76, 72]); // B, the G above, E C
   });
 
   it('1-2-3-5 groups', () => {
@@ -122,7 +129,7 @@ suite('invented solo', () => {
         expect(n.len === 0.5 || n.end).toBe(true); // no space: every note an eighth but the phrase's last
       }
     }
-    const all = Array.from({ length: 10 }, (_, s) => createSolo(opts({ seed: s + 1 })).chorus(0)).flat();
+    const all = Array.from({ length: 20 }, (_, s) => createSolo(opts({ seed: s + 1 })).chorus(0)).flat();
     for (const d of ALL_DEVICES.filter((x) => x !== 'grace' && x !== 'space' && x !== 'syncopation' && x !== 'displace')) expect(all.some((n) => FIGURE_DEVICE[n.fig] === d), d).toBe(true);
     expect(all.some((n) => n.grace !== undefined)).toBe(true);
     expect(all.some((n) => n.leap !== undefined)).toBe(true); // an octave leap
@@ -213,6 +220,31 @@ suite('invented solo', () => {
     expect(count(kelly, (n) => n.grace !== undefined)).toBeGreaterThan(count(mix, (n) => n.grace !== undefined));
     expect(count(kelly, (n) => !!n.end)).toBeGreaterThan(count(getSoloStyle('powell'), (n) => !!n.end)); // more, shorter phrases
     for (const st of SOLO_STYLES) expect(Object.keys(st.mix).sort()).toEqual([...ALL_DEVICES].sort());
+  });
+
+  it('Barry Harris pivots: his solos zigzag up the chord, and the word reader hears it', () => {
+    const harris = getSoloStyle('harris'), mix = getSoloStyle('mix');
+    const solos = (style: SoloStyle) => Array.from({ length: 15 }, (_, s) => createSolo(opts({ seed: s + 1, style, mix: style.mix })).chorus(0)).flat();
+    const pivots = (ns: SoloNote[]) => ns.filter((n) => n.fig === 'pivot').length;
+    const h = solos(harris);
+    expect(pivots(h)).toBeGreaterThan(10);
+    expect(pivots(h)).toBeGreaterThan(pivots(solos(mix)));
+    // what it plays as a pivot, the real bars' word reader reads as one (it knows chord families, not alterations: D7alt's ♭5 and ♯5 aren't its tones)
+    for (let seed = 1; seed <= 15; seed++) {
+      const ns = createSolo(opts({ seed, style: harris, mix: harris.mix })).chorus(0);
+      const read = readWords(ns.map((n) => ({ grid: n.at ?? n.beat, pitch: n.midi, dur: n.len, bar: 0 })), (n) => {
+        const c = CHART.segAt(Math.max(0, n.grid)).chord;
+        return [c.root.pc, familyOf(c)];
+      });
+      // each pivot figure (a run of its notes) is heard as one: three of its notes at least
+      for (let i = 0; i < ns.length; i++) {
+        if (ns[i].fig !== 'pivot' || ns[i - 1]?.fig === 'pivot' || CHART.segAt(ns[i].beat).sym.includes('alt')) continue;
+        let j = i;
+        while (ns[j + 1]?.fig === 'pivot' && ns[j + 1].group === ns[i].group) j++;
+        const heard = read.slice(i, j + 1).filter((r) => r.words.includes('pivot')).length;
+        expect(heard, `seed ${seed} notes ${i}-${j}`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 
   it('repeats its chorus to learn it, or makes a new one each time', () => {

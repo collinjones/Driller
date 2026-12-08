@@ -49,6 +49,15 @@ export interface SoloNote {
   at?: number;
   /** Octave displacement: moved an octave up (1) or down (-1) from where the line had it. */
   leap?: 1 | -1;
+  /** The pitch it was played as, when it was moved to fit the chord scale (core/stitch, fit 'adapt'). */
+  moved?: number;
+  /** How hard it was played (MIDI velocity), when it comes from a real solo (core/stitch): Auto-play keeps it. */
+  vel?: number;
+  /**
+   * Where it was really played, in beats from its straight spot (`beat`), when it comes from a real solo: the player's
+   * own swing, push and lay-back. Auto-play plays it there (in a swing feel), inside the grader's window.
+   */
+  feel?: number;
 }
 
 /** A grace note sounds this far (beats) before its note. */
@@ -119,7 +128,7 @@ function anchors(chart: Chart): { at: number[]; change: Set<number> } {
 }
 
 /** The fewest notes a flow figure is heard as itself in (fewer: they're scale notes). */
-const MIN_NOTES: Record<Flow, number> = { scale: 1, bebop: 3, arpeggio: 3, digital: 4, dominant: 3, blues: 3, pentatonic: 3, fourths: 3 };
+const MIN_NOTES: Record<Flow, number> = { scale: 1, bebop: 3, arpeggio: 3, pivot: 4, digital: 4, dominant: 3, blues: 3, pentatonic: 3, fourths: 3 };
 
 /** A pitch class's notes in [lo, hi]. */
 const placements = (pc: number, lo: number, hi: number) => {
@@ -180,7 +189,7 @@ function chorusNotes(o: Resolved, random: () => number, from: number | null, gro
       const flows: Flow[] = n ? flowsFor(x.chord, o.devices).filter((f) => n >= MIN_NOTES[f]) : ['scale'];
       for (const flow of flows) {
         for (const dir of [1, -1] as Dir[]) {
-          for (const turn of n >= 4 && flow !== 'digital' && flow !== 'fourths' ? [n, Math.ceil(n / 2)] : [n]) {
+          for (const turn of n >= 4 && flow !== 'digital' && flow !== 'fourths' && flow !== 'pivot' ? [n, Math.ceil(n / 2)] : [n]) {
             const f = n ? flowNotes(flow, prev, n, dir, turn, x) : [];
             const line = [prev, ...f, ...cell.notes, t];
             const leap = Math.abs(dest - (f.length ? f[f.length - 1] : prev));
@@ -270,8 +279,9 @@ function chorusNotes(o: Resolved, random: () => number, from: number | null, gro
   return out;
 }
 
-const isCell = (n: SoloNote) => /^(enc|chr|dbl)-/.test(n.fig);
-/** A note a rhythm device may take out or move: a flow figure's, not a target or part of an approach cell. */
+/** An approach cell's note, or a pivot's: kept whole by the rhythm devices and octave leaps, or it wouldn't be heard as one. */
+const isCell = (n: SoloNote) => /^(enc|chr|dbl)-/.test(n.fig) || n.fig === 'pivot';
+/** A note a rhythm device may take out or move: a flow figure's, not a target, an approach cell or a pivot. */
 const isFlow = (n: SoloNote) => n.fig !== 'target' && !isCell(n);
 
 /**
@@ -477,6 +487,39 @@ export function createSolo(opts: SoloOptions): Solo {
       if (i >= 0) return starts[k] + i;
       // before this chorus's first note: the last note of an earlier chorus
       for (let j = k - 1; j >= 0; j--) if (made[j].length) return starts[j] + made[j].length - 1;
+      return -1;
+    },
+    totalBeats: T,
+  };
+}
+
+/** A `Solo` over ready-made choruses (chart-local notes); past the last chorus it starts again from the first. */
+export function soloFromChoruses(made: readonly SoloNote[][], totalBeats: number): Solo {
+  if (!made.length) throw new Error('A ready-made solo needs at least one chorus');
+  const T = totalBeats;
+  const local = (k: number) => made[k % made.length];
+  const starts: number[] = [0];
+  const firstOf = (k: number) => {
+    while (starts.length <= k) starts.push(starts[starts.length - 1] + local(starts.length - 1).length);
+    return starts[k];
+  };
+  const at = (k: number, n: SoloNote): SoloNote => ({ ...n, beat: n.beat + k * T });
+  return {
+    chorus: (k) => local(k).map((n) => at(k, n)),
+    firstOf,
+    note(s) {
+      if (!made.some((c) => c.length)) throw new Error('This solo has no notes');
+      let k = 0;
+      while (firstOf(k + 1) <= s) k++;
+      return at(k, local(k)[s - firstOf(k)]);
+    },
+    indexAt(beat) {
+      const k = Math.max(0, Math.floor(beat / T));
+      const notes = local(k);
+      let i = -1;
+      for (let j = 0; j < notes.length; j++) if (notes[j].beat + k * T <= beat + 1e-9) i = j;
+      if (i >= 0) return firstOf(k) + i;
+      for (let j = k - 1; j >= 0; j--) if (local(j).length) return firstOf(j) + local(j).length - 1;
       return -1;
     },
     totalBeats: T,

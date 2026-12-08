@@ -93,6 +93,12 @@ export const swingFor = (bpm: number): number => Math.max(0.56, Math.min(0.68, 0
 
 /** Where a straight beat is played: an eighth's "and" swung, triplets and downbeats as they are. */
 export const swungBeat = (b: number, swing: number): number => (Math.abs((b % 1) - 0.5) < 1e-6 ? Math.floor(b) + swing : b);
+/**
+ * Where a solo note is played: a real solo's note (core/stitch) in a swing feel where its player played it (`feel`),
+ * so Auto-play sounds like the record and the player is heard against it; any other note on the swung grid.
+ */
+export const playedBeat = (n: Pick<SoloNote, 'beat' | 'feel'>, swing: number): number =>
+  n.feel !== undefined && swing > 0.5 + 1e-9 ? n.beat + n.feel : swungBeat(n.beat, swing);
 
 export function createSoloGrader(o: SoloGraderOptions): SoloGrader {
   const { chart, solo, tempoMap: map } = o;
@@ -107,7 +113,7 @@ export function createSoloGrader(o: SoloGraderOptions): SoloGrader {
   const pendingMisses: SoloEvent[] = [];
 
   const inRange = (s: number) => s >= first && s < total;
-  const playBeat = (s: number) => swungBeat(solo.note(s).beat, o.swing);
+  const playBeat = (s: number) => playedBeat(solo.note(s), o.swing);
   const slotTime = (s: number) => map.beatToTime(playBeat(s));
   const tolAt = (s: number) => {
     const next = s + 1 < total ? slotTime(s + 1) - slotTime(s) : Infinity;
@@ -126,7 +132,7 @@ export function createSoloGrader(o: SoloGraderOptions): SoloGrader {
       const sn = solo.note(s);
       const seg = chart.segAt(noteChordBeat(sn));
       sl = {
-        s, sn, playBeat: swungBeat(sn.beat, o.swing), chartBeat: Math.floor(mod(sn.beat, chart.totalBeats)),
+        s, sn, playBeat: playedBeat(sn, o.swing), chartBeat: Math.floor(mod(sn.beat, chart.totalBeats)),
         chorus: Math.floor(sn.beat / chart.totalBeats), seg, chord: seg.chord, note: null, dev: 0, result: null, finalized: false, graced: false,
       };
       slots.set(s, sl);
@@ -179,7 +185,7 @@ export function createSoloGrader(o: SoloGraderOptions): SoloGrader {
       stats.offbeat++;
       // the solo rests here: past a held note's end, or more than a beat from the nearest note
       const prev = s > 0 && slotTime(s) > t ? solo.note(s - 1) : sl.sn;
-      const rest = map.beatToTime(swungBeat(prev.beat, o.swing) + prev.len) < t && Math.abs(dev) > map.secondsPerBeatAt(sl.playBeat) * 0.75;
+      const rest = map.beatToTime(playedBeat(prev, o.swing) + prev.len) < t && Math.abs(dev) > map.secondsPerBeatAt(sl.playBeat) * 0.75;
       return { kind: 'soloOffbeat', midi, dev, slot: sl, rest };
     }
     if (sl.note !== null) { stats.extras++; return { kind: 'soloExtra', midi, dev, slot: sl }; }

@@ -1,5 +1,6 @@
 // User settings, persisted in localStorage.
 import { FEELS, type Feel } from '../core/backing';
+import { EXERCISES } from '../core/exercises';
 import { isScaleMode, type ScaleMode } from '../core/chordId';
 import { DEFAULT_RHYTHM, isRhythm } from '../core/compRhythms';
 import { customId, parseRhythms, type CustomRhythm } from '../core/customRhythms';
@@ -11,15 +12,22 @@ import { isAltColour, isApproach, isSplitAt, isTensionWhich, type AltColour, typ
 import { parseProgress, type LessonProgress } from '../core/lessons';
 import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
+import { isInstrument, toolFor, type InstrumentId, type Tool } from '../core/instrument';
 import { isRunDrill, type Turn } from '../core/runs';
+import { isSoloDrill, SOLO_DRILLS } from '../core/solo';
+import { DEFAULT_STITCH_STYLE, FIT_MODES, WORDS, type FitMode, type StitchStyle } from '../core/stitch';
 import { parsePicks, type ScalePicks } from '../core/scales';
 import { BENDS, bendableRules, drillBaseId, getVoicingDrill, isRuleMode, isStrictness, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Bend, type Reach, type RuleMode, type RuleModes, type Strictness } from '../core/voicings';
 
-export type Mode = 'lines' | 'comping' | 'together' | 'monitor';
-/** Lines' sub-tabs: target-note lines (guide tones, chord tones, the invented solo), or right-hand runs through the scales. */
-export type LineKind = 'targets' | 'runs';
+export type Mode = Tool;
+/** Lines' sub-tabs: target-note lines (guide tones, chord tones), right-hand runs through the scales, or an invented solo. */
+export type LineKind = 'targets' | 'runs' | 'solo';
+/** Where the invented solo comes from: made up by rule (core/solo), or stitched from real bars (core/stitch). */
+export type SoloSource = 'invented' | 'real';
 
 export interface Settings {
+  instrument: InstrumentId; // what the player sheds on: decides which tabs exist (core/instrument)
+  instTabs: Partial<Record<InstrumentId, Mode>>; // the tab last open on each instrument
   mode: Mode; // which tab is open
   exercise: string; // the active drill (the open tab's)
   lineDrill: string; // last drill used on each tab: Lines · Targets
@@ -28,7 +36,9 @@ export interface Settings {
   compDrill: string; // Comping · left hand
   wideDrill: string; // Comping · two hands
   compHands: Reach; // which Comping sub-tab is open
-  runDrill: string; // Hands together: the right hand's run
+  runDrill: string; // Hands together · Runs: the right hand's run
+  togetherLine: string; // Hands together · Targets: the right hand's target-note drill
+  togetherKind: LineKind; // which Hands together sub-tab is open (the right hand's: targets, a run, the solo)
   togetherLh: string; // Hands together: the left hand's voicing drill (a left-hand Comping drill)
   runTurn: Turn; // (runs, in Lines and Together) the run turns at the range's edges only, or at every new chord too
   runStart: 'up' | 'down'; // which way the run sets off
@@ -39,6 +49,12 @@ export interface Settings {
   soloSeed: number; // which solo (the dice pick another)
   soloStyle: StyleId; // whose manner it's in: picking one sets soloMix to its mix
   soloEach: 'same' | 'new'; // every chorus the same solo (to learn it), or a new one
+  soloSource: SoloSource; // Lines · Invented solo: made up by rule, or from real bars of jazz solos
+  soloReal: StitchStyle; // ...from real bars: the words favoured or avoided, whose bars, language, busy, phrase, run
+  /** The settings the solo was made with (the dice made it): it's made from these, not the live ones, till the dice again. */
+  soloGen: SoloGen | null;
+  /** The solo's locked cells (a locked piece's), for the chart and choruses `sig` names: the dice keeps them. */
+  soloLocks: { sig: string; cells: number[] } | null;
   /** Hands together: the player's own scale for a chart position, by progression ('251-long', 'saved:…', 'custom'). */
   scalePicks: Record<string, ScalePicks>; // (shared by every run and the invented solo)
   /** Comping and Together's left hand: the player's A/B form for a chart position, by progression (core/formPicks). */
@@ -65,6 +81,8 @@ export interface Settings {
   walking: boolean; // swing only
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
   chartShapes: boolean; // Comping and Together: each chord's suggested voicing drawn under it on the chart
+  chartStitches: boolean; // Lines · Invented solo from real bars: where its pieces come from, a ribbon under the bars
+  scoreWords: boolean; // Lines · Invented solo: the jazz words bracketed under the notes on the score
   /** Each voicing drill's own say on its bendable rules (root, shape, form, alter): dial, keep or free, by drill id (missing: dial). */
   ruleModes: Record<string, RuleModes>;
   /** How firmly each voicing drill's preference rules hold, by the drill's own id (missing: Strict). */
@@ -90,6 +108,9 @@ export interface Settings {
   monMode: ScaleMode; // Monitor: the key's mode
   monHold: boolean; // Monitor: the last chord stays up after the keys are let go
   monRootless: boolean; // Monitor: voicings are heard as rootless (named for the root they imply) first
+  fretShow: 'box' | 'neck'; // bass and guitar: the key's scale in one position box, or over the whole neck
+  fretWidth: number; // how many frets the box spans (BOX_MIN–BOX_MAX)
+  fretBox: number; // where the box is: its first fret (-1 = the tonic's own box); a new key or scale keeps the box nearest it
   openSecs: string[]; // sidebar sections left open
   sideFolded: boolean; // the sidebar compacted to its icons when not playing (playing always compacts it)
   vBass: number;
@@ -99,8 +120,8 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  instrument: 'piano', instTabs: {}, mode: 'lines', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
+  tol: 100, cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartStitches: true, scoreWords: true, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoTogether: false, autoOctave: false, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, fretShow: 'box', fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'toolshed-settings';
@@ -124,9 +145,18 @@ export function loadSettings(): Settings {
     if (s.compHands !== 'wide') s.compHands = 'left';
     if (!(+s.wideLo >= WIDE_LIMITS.lo && +s.wideHi <= WIDE_LIMITS.hi && s.wideHi - s.wideLo >= MIN_WIDE_SPAN)) { s.wideLo = DEFAULTS.wideLo; s.wideHi = DEFAULTS.wideHi; }
     if (s.mode !== 'comping' && s.mode !== 'together' && s.mode !== 'monitor') s.mode = 'lines';
+    if (!isInstrument(s.instrument)) s.instrument = 'piano';
+    s.instTabs = parseInstTabs(s.instTabs);
+    s.mode = toolFor(s.instrument, s.mode);
     if (!isRunDrill(s.runDrill)) s.runDrill = DEFAULTS.runDrill;
     if (!isRunDrill(s.lineRun)) s.lineRun = DEFAULTS.lineRun;
-    if (s.lineKind !== 'runs') s.lineKind = 'targets';
+    if (isSoloDrill(s.lineDrill)) { // the solo was a Targets drill before it had its own tab
+      if (s.lineKind === 'targets') s.lineKind = 'solo';
+      s.lineDrill = DEFAULTS.lineDrill;
+    }
+    if (s.lineKind !== 'runs' && s.lineKind !== 'solo') s.lineKind = 'targets';
+    if (s.togetherKind !== 'targets' && s.togetherKind !== 'solo') s.togetherKind = 'runs';
+    if (typeof s.togetherLine !== 'string' || !Object.hasOwn(EXERCISES, s.togetherLine)) s.togetherLine = DEFAULTS.togetherLine;
     if (!isVoicingDrill(s.togetherLh) || getVoicingDrill(s.togetherLh).reach !== 'left') s.togetherLh = DEFAULTS.togetherLh;
     if (s.runTurn !== 'edges') s.runTurn = 'change';
     if (s.runStart !== 'down') s.runStart = 'up';
@@ -141,12 +171,16 @@ export function loadSettings(): Settings {
     // the mix, each strength 0-1 (from before strengths: the devices that were on, at half strength)
     const old = (raw as { soloDevices?: unknown }).soloDevices;
     const given = raw.soloMix && typeof raw.soloMix === 'object' ? raw.soloMix as Partial<Record<string, unknown>> : null;
-    s.soloMix = given ? mixOf(Object.fromEntries(ALL_DEVICES.map((d) => [d, +(given[d] as number) || 0])))
+    // a device added since it was stored takes its strength from the style picked
+    const styleMix = getSoloStyle(isStyle(s.soloStyle) ? s.soloStyle : 'mix').mix;
+    s.soloMix = given ? mixOf(Object.fromEntries(ALL_DEVICES.map((d) => [d, given[d] === undefined ? styleMix[d] : +(given[d] as number) || 0])))
       : Array.isArray(old) ? evenMix(ALL_DEVICES.filter((d) => old.includes(d))) : getSoloStyle('mix').mix;
     delete (s as { soloDevices?: unknown }).soloDevices;
     s.soloSeed = Number.isInteger(s.soloSeed) && s.soloSeed > 0 ? s.soloSeed : 1;
     if (s.soloEach !== 'new') s.soloEach = 'same';
     if (!isStyle(s.soloStyle)) s.soloStyle = 'mix';
+    s.soloSource = 'real'; // the solo is always built from real bars (the made-up one has no switch any more)
+    s.soloReal = parseStitchStyle(s.soloReal);
     if (!FEELS.some((f) => f.id === s.feel)) s.feel = DEFAULTS.feel;
     if (typeof s.autoRhythm !== 'string' || (!isRhythm(s.autoRhythm) && customId(s.autoRhythm) === null)) s.autoRhythm = DEFAULT_RHYTHM;
     if (s.spaceKey !== 'stop') s.spaceKey = 'pause';
@@ -167,8 +201,13 @@ export function loadSettings(): Settings {
     if (!isScaleMode(s.monMode)) s.monMode = 'major';
     s.monHold = s.monHold !== false;
     s.monRootless = s.monRootless === true;
+    if (s.fretShow !== 'neck') s.fretShow = 'box';
+    s.fretWidth = Number.isInteger(s.fretWidth) && s.fretWidth >= 4 && s.fretWidth <= 12 ? s.fretWidth : 5;
+    s.fretBox = Number.isInteger(s.fretBox) && s.fretBox >= -1 && s.fretBox <= 30 ? s.fretBox : -1;
     if (!Array.isArray(s.openSecs)) s.openSecs = [...DEFAULTS.openSecs];
     s.sideFolded = s.sideFolded === true;
+    s.soloGen = parseSoloGen(raw.soloGen, s);
+    s.soloLocks = parseLocks(raw.soloLocks);
     s.exercise = activeDrill(s);
     return s;
   } catch {
@@ -176,15 +215,36 @@ export function loadSettings(): Settings {
   }
 }
 
-/** The drill of the open tab (and, in Comping and Lines, the open sub-tab). Hands together: the right hand's run. */
+function parseInstTabs(raw: unknown): Settings['instTabs'] {
+  const out: Settings['instTabs'] = {};
+  if (raw && typeof raw === 'object') {
+    for (const [id, m] of Object.entries(raw)) if (isInstrument(id) && typeof m === 'string') out[id] = toolFor(id, m as Mode);
+  }
+  return out;
+}
+
+/** Switch instrument: the tab open now is remembered for the old one, and the new one opens on its own last tab (or its home). */
+export function switchInstrument(s: Pick<Settings, 'instrument' | 'instTabs' | 'mode'>, id: InstrumentId): void {
+  s.instTabs = { ...s.instTabs, [s.instrument]: s.mode };
+  s.instrument = id;
+  s.mode = toolFor(id, s.instTabs[id] ?? (id === 'piano' ? 'lines' : undefined));
+}
+
+/** The drill of the open tab (and its open sub-tab). Hands together: the right hand's (the left hand's is `togetherLh`). */
 export function activeDrill(s: Settings): string {
-  if (s.mode === 'together') return s.runDrill;
-  if (s.mode !== 'comping') return s.lineKind === 'runs' ? s.lineRun : s.lineDrill;
+  if (s.mode === 'together') return s.togetherKind === 'runs' ? s.runDrill : s.togetherKind === 'solo' ? SOLO_DRILLS[0].id : s.togetherLine;
+  if (s.mode !== 'comping') return s.lineKind === 'runs' ? s.lineRun : s.lineKind === 'solo' ? SOLO_DRILLS[0].id : s.lineDrill;
   return s.compHands === 'wide' ? s.wideDrill : s.compDrill;
 }
 
-/** Is the right hand running scales: Hands together, or Lines · Runs (the right hand alone)? */
-export const runsOn = (s: Settings): boolean => s.mode === 'together' || (s.mode === 'lines' && s.lineKind === 'runs');
+/** The open sub-tab of Lines, or of Hands together (the right hand's: targets, a run, the solo). */
+export const lineKindOf = (s: Settings): LineKind => (s.mode === 'together' ? s.togetherKind : s.lineKind);
+
+/** Is the right hand running scales: Lines · Runs (the right hand alone), or Hands together · Runs? */
+export const runsOn = (s: Settings): boolean => (s.mode === 'together' || s.mode === 'lines') && lineKindOf(s) === 'runs';
+
+/** Is the generated solo open: Lines · Generate solo, or Hands together · Generate solo (over the left hand's voicings)? */
+export const soloOn = (s: Settings): boolean => (s.mode === 'together' || s.mode === 'lines') && lineKindOf(s) === 'solo';
 
 /** Auto-play is set for each tab apart: is it on in the open one? */
 export function autoOn(s: Settings): boolean {
@@ -308,4 +368,128 @@ export function parseRuleModes(raw: unknown, rootOk: boolean, inUse: string[]): 
     }
   }
   return out;
+}
+
+/** A stored stitched-solo style, checked: anything missing or out of range falls back to the default. */
+export function parseStitchStyle(raw: unknown): StitchStyle {
+  const r = raw && typeof raw === 'object' ? raw as Partial<Record<keyof StitchStyle, unknown>> : {};
+  const words = (v: unknown) => (Array.isArray(v) ? WORDS.filter((w) => v.includes(w)) : []);
+  const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 200) : []);
+  const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && v >= lo && v <= hi ? v : d);
+  const D = DEFAULT_STITCH_STYLE;
+  const favour = words(r.favour);
+  return {
+    favour, avoid: words(r.avoid).filter((w) => !favour.includes(w)), eras: names(r.eras), players: names(r.players),
+    language: num(r.language, 0, 1, D.language), run: Math.round(num(r.run, 1, 8, D.run)),
+    busy: num(r.busy, 0, 1, D.busy), phrase: Math.round(num(r.phrase, 6, 32, D.phrase)),
+    fit: FIT_MODES.includes(r.fit as FitMode) ? r.fit as FitMode : D.fit,
+  };
+}
+
+/**
+ * What an invented solo is made from, beyond the chart: its vocabulary and style, the dice's seed, the same or a new
+ * one each chorus, the range, the chart's scale picks (those of `preset`), and for real bars the stitch style, tempo
+ * and choruses. The solo is made from a copy taken when the dice is rolled, so changing these doesn't make another.
+ */
+export interface SoloGen {
+  soloMix: Mix; soloSeed: number; soloStyle: StyleId; soloEach: 'same' | 'new'; soloReal: StitchStyle;
+  split: number; tempo: number; choruses: string; preset: string; picks: ScalePicks | null;
+  /**
+   * Real bars: the cells the roll kept as they were (locked, or left out of a reroll of some pieces), for the chart and
+   * choruses `sig` names: [cell, unit, transposition] (core/stitch `StitchOptions.fixed`); and the bars a reroll of
+   * some pieces took away (`stale`: dearer, so they come back new).
+   */
+  fixed: { sig: string; cells: [number, number, number][]; stale?: number[] } | null;
+}
+
+/** The live settings a solo would be made from now (the dice's copy). Pure. */
+export function soloGenOf(s: Settings): SoloGen {
+  return {
+    soloMix: { ...s.soloMix }, soloSeed: s.soloSeed, soloStyle: s.soloStyle, soloEach: s.soloEach, soloReal: s.soloReal,
+    split: s.split, tempo: s.tempo, choruses: s.choruses, preset: s.preset, picks: s.scalePicks[s.preset] ?? null, fixed: null,
+  };
+}
+
+/**
+ * The stitch style the solo is made with: the dice's copy, but Fit and Adjust follow the switch as it is now: they pick
+ * the same bars, Adjust only moves the notes left outside the scale, so that needs no roll. Pure.
+ */
+function genStitch(live: StitchStyle, g: StitchStyle): StitchStyle {
+  return g.fit !== 'off' && live.fit !== 'off' ? { ...g, fit: live.fit } : g;
+}
+
+/** The settings as the solo is made: the dice's copy over the live ones (the scale picks only for the same chart). Pure. */
+export function soloGenView(s: Settings): Settings {
+  const g = s.soloGen;
+  if (!g) return s;
+  const { preset, picks, fixed: _kept, ...rest } = g;
+  const scalePicks = { ...s.scalePicks };
+  if (preset === s.preset) { if (picks) scalePicks[preset] = picks; else delete scalePicks[preset]; }
+  return { ...s, ...rest, soloReal: genStitch(s.soloReal, g.soloReal), scalePicks };
+}
+
+/**
+ * The settings changed what the solo would be (the dice lights): for the source in use, only what it's made from
+ * (real bars: tempo, and choruses when a new one each chorus). The seed changes only with the dice. Pure.
+ */
+export function soloGenDue(s: Settings): boolean {
+  const g = s.soloGen;
+  if (!g) return false;
+  const now = soloGenOf(s);
+  const real = s.soloSource === 'real';
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(now.soloMix, g.soloMix) && !real) return true;
+  if (now.soloStyle !== g.soloStyle && !real) return true;
+  if (now.soloEach !== g.soloEach || now.split !== g.split) return true;
+  if (g.preset === s.preset && !same(now.picks, g.picks)) return true;
+  if (real && (!same(now.soloReal, genStitch(now.soloReal, g.soloReal)) || now.tempo !== g.tempo || (s.soloEach === 'new' && now.choruses !== g.choruses))) return true;
+  return false;
+}
+
+/** A stored copy, each field checked (a field missing or wrong: the live one). */
+export function parseSoloGen(raw: unknown, s: Settings): SoloGen | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<Record<keyof SoloGen, unknown>>, live = soloGenOf(s);
+  const m = r.soloMix && typeof r.soloMix === 'object' ? r.soloMix as Record<string, unknown> : null;
+  return {
+    soloMix: m ? mixOf(Object.fromEntries(ALL_DEVICES.map((d) => [d, m[d] === undefined ? live.soloMix[d] : +(m[d] as number) || 0]))) : live.soloMix,
+    soloSeed: Number.isInteger(r.soloSeed) && (r.soloSeed as number) > 0 ? r.soloSeed as number : live.soloSeed,
+    soloStyle: isStyle(r.soloStyle) ? r.soloStyle : live.soloStyle,
+    soloEach: r.soloEach === 'new' || r.soloEach === 'same' ? r.soloEach : live.soloEach,
+    soloReal: r.soloReal ? parseStitchStyle(r.soloReal) : live.soloReal,
+    split: typeof r.split === 'number' ? r.split : live.split,
+    tempo: typeof r.tempo === 'number' ? r.tempo : live.tempo,
+    choruses: typeof r.choruses === 'string' ? r.choruses : live.choruses,
+    preset: typeof r.preset === 'string' ? r.preset : live.preset,
+    picks: r.picks && typeof r.picks === 'object' ? (parsePicks({ x: r.picks }).x ?? null) : null,
+    fixed: parseFixed(r.fixed),
+  };
+}
+
+const isCell = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0;
+
+function parseFixed(raw: unknown): SoloGen['fixed'] {
+  const r = raw as { sig?: unknown; cells?: unknown } | null;
+  if (!r || typeof r.sig !== 'string' || !Array.isArray(r.cells)) return null;
+  const cells = r.cells.filter((c): c is [number, number, number] => Array.isArray(c) && c.length === 3 && isCell(c[0]) && isCell(c[1]) && Number.isInteger(c[2]));
+  const stale = Array.isArray((r as { stale?: unknown }).stale) ? ((r as { stale: unknown[] }).stale).filter(isCell) : [];
+  return cells.length || stale.length ? { sig: r.sig, cells, ...(stale.length > 0 && { stale }) } : null;
+}
+
+function parseLocks(raw: unknown): Settings['soloLocks'] {
+  const r = raw as { sig?: unknown; cells?: unknown } | null;
+  if (!r || typeof r.sig !== 'string' || !Array.isArray(r.cells)) return null;
+  const cells = [...new Set(r.cells.filter(isCell))].sort((a, b) => a - b);
+  return cells.length ? { sig: r.sig, cells } : null;
+}
+
+/** The solo's locked cells, if they're for this chart and choruses (`sig`). Pure. */
+export function soloLocked(s: Settings, sig: string): number[] {
+  return s.soloLocks?.sig === sig ? s.soloLocks.cells : [];
+}
+
+/** The cells the last roll kept and the bars it took away, if they're for this chart and choruses (`sig`). Pure. */
+export function soloKept(s: Settings, sig: string): { fixed: [number, number, number][]; stale: number[] } {
+  const f = s.soloGen?.fixed;
+  return f?.sig === sig ? { fixed: f.cells, stale: f.stale ?? [] } : { fixed: [], stale: [] };
 }

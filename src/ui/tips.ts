@@ -10,6 +10,14 @@ export function tipParts(tip: string | undefined, from: string | undefined): { h
   return a && b ? { head: a, body: b } : { head: '', body: a || b };
 }
 
+/**
+ * More than words for some cards: given the element hovered and an empty box, fill it (now or later, then call
+ * `placed` to fit the card to the screen again) and return true; false: none for this element.
+ */
+export type TipExtra = (el: HTMLElement, box: HTMLElement, placed: () => void) => boolean;
+let tipExtra: TipExtra | null = null;
+export function setTipExtra(fn: TipExtra | null): void { tipExtra = fn; }
+
 export function initTips(doc: Document = document): void {
   const card = doc.createElement('div');
   card.className = 'tip';
@@ -27,15 +35,25 @@ export function initTips(doc: Document = document): void {
     const host = el.closest<HTMLDialogElement>('dialog[open]') ?? doc.body; // over a modal, in its top layer
     if (card.parentElement !== host) host.append(card);
     card.replaceChildren();
+    card.classList.toggle('lines', el.dataset.tipLines !== undefined); // a body of several lines, kept apart
     if (parts.head) { const b = doc.createElement('b'); b.textContent = parts.head; card.append(b); }
     if (parts.body) { const p = doc.createElement('span'); p.textContent = parts.body; card.append(p); }
+    const place = () => {
+      if (on !== el) return;
+      const r = el.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight;
+      const vw = doc.documentElement.clientWidth, vh = doc.documentElement.clientHeight;
+      const x = Math.max(8, Math.min(r.left, vw - w - 8));
+      const below = r.bottom + 6;
+      card.style.left = `${x}px`;
+      card.style.top = `${below + h > vh - 8 ? Math.max(8, r.top - h - 6) : below}px`;
+    };
+    const box = doc.createElement('div');
+    box.className = 'tip-extra';
+    const extra = !!tipExtra?.(el, box, place);
+    card.classList.toggle('wide', extra);
+    if (extra) card.append(box);
     card.hidden = false;
-    const r = el.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight;
-    const vw = doc.documentElement.clientWidth, vh = doc.documentElement.clientHeight;
-    const x = Math.max(8, Math.min(r.left, vw - w - 8));
-    const below = r.bottom + 6;
-    card.style.left = `${x}px`;
-    card.style.top = `${below + h > vh - 8 ? Math.max(8, r.top - h - 6) : below}px`;
+    place();
   };
 
   doc.addEventListener('pointerover', (e) => {
@@ -44,7 +62,8 @@ export function initTips(doc: Document = document): void {
     else if (!el && on) hide();
   });
   doc.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hide(); }); // left the window
-  doc.addEventListener('pointerdown', hide);
+  // a click elsewhere puts the card away; on an element marked data-tip-stay (a ribbon that plays on a click) it stays
+  doc.addEventListener('pointerdown', (e) => { if (!(on?.hasAttribute('data-tip-stay') && on.contains(e.target as Node))) hide(); });
   doc.addEventListener('scroll', hide, true);
   doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }

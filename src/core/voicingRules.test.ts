@@ -113,7 +113,7 @@ suite('stated rules', () => {
 
   it('give the note counts that change by chord', () => {
     expect(rules('lh-rootless-4').sizes).toEqual([{ size: 4, syms: ['Cmaj7', 'Cm7', 'C7', 'Cm7b5', 'C6', 'Cdim7'] }]);
-    expect(rules('wide-upper').sizes.find((s) => s.size === 5)?.syms).toEqual(['C7']);
+    expect(rules('wide-upper').sizes.find((s) => s.size === 5)?.syms).toEqual(['Cmaj7', 'Cm7', 'C7']);
   });
 
   it('take the hand span as the width when it is smaller, and mark shapes it hides', () => {
@@ -160,7 +160,8 @@ suite('examples', () => {
     const pc = (n: number) => n % 12;
     expect(g7.map((p) => p.group!.notes.map(pc).sort((a, b) => a - b))).toEqual([[1, 4, 9], [3, 7, 10], [1, 4, 8]]);
     expect(g7.map((p) => p.group!.text)).toEqual(['A', 'Eb', 'C#m']);
-    expect(ex.shapes.filter((p) => p.sym !== 'G7').every((p) => !p.group)).toBe(true);
+    // off the dominant too: Dm7 F A | G C E or F C | G B D; Cmaj7 E A | G B D (V) or E B | D F# A (II)
+    expect(ex.shapes.filter((p) => p.sym !== 'G7').map((p) => p.tag)).toEqual(['C triad (♭VII)', 'G triad (IV)', 'G triad (V)', 'D triad (II)']);
     expect(ex.moves.find((p) => p.sym === 'G7')?.group).toBeDefined();
   });
 });

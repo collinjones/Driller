@@ -22,7 +22,7 @@ export interface SoloStyle {
 export const SOLO_STYLES: SoloStyle[] = [
   {
     id: 'mix', name: 'Mixed', tip: 'A bit of everything: all the vocabulary, phrases of every length.',
-    mix: mixOf({ enclosure: 0.5, chromatic: 0.5, bebop: 0.5, arpeggio: 0.5, digital: 0.5, dominant: 0.5, blues: 0.4, pentatonic: 0.4, fourths: 0.3, displace: 0.3, triplets: 0.4, grace: 0.3, space: 0.5, syncopation: 0.4 }),
+    mix: mixOf({ enclosure: 0.5, chromatic: 0.5, bebop: 0.5, arpeggio: 0.5, pivot: 0.3, digital: 0.5, dominant: 0.5, blues: 0.4, pentatonic: 0.4, fourths: 0.3, displace: 0.3, triplets: 0.4, grace: 0.3, space: 0.5, syncopation: 0.4 }),
     phrase: [4, 6, 6, 8, 8, 10, 12], rest: [2, 3, 4, 4, 6], bop: 0.3,
   },
   {
@@ -34,7 +34,7 @@ export const SOLO_STYLES: SoloStyle[] = [
   {
     id: 'powell', name: 'Bud Powell',
     tip: 'In the manner of Bud: long, unbroken eighth-note lines running down bebop scales and up arpeggios, enclosures at the bar lines, the odd triplet, little space.',
-    mix: mixOf({ enclosure: 0.6, chromatic: 0.5, bebop: 0.85, arpeggio: 0.65, dominant: 0.5, triplets: 0.3, space: 0.15, syncopation: 0.15 }),
+    mix: mixOf({ enclosure: 0.6, chromatic: 0.5, bebop: 0.85, arpeggio: 0.65, pivot: 0.35, dominant: 0.5, triplets: 0.3, space: 0.15, syncopation: 0.15 }),
     phrase: [8, 10, 12, 14, 16], rest: [2, 3, 4], bop: 0.4,
   },
   {
@@ -57,8 +57,8 @@ export const SOLO_STYLES: SoloStyle[] = [
   },
   {
     id: 'harris', name: 'Barry Harris',
-    tip: 'As Barry Harris taught it: bebop scales from a chord tone on the beat, half-step passing tones, the diminished chord on dominants, enclosures, triplet turns.',
-    mix: mixOf({ enclosure: 0.6, chromatic: 0.6, bebop: 0.95, arpeggio: 0.5, dominant: 0.65, triplets: 0.45, grace: 0.15, space: 0.35, syncopation: 0.25 }),
+    tip: 'As Barry Harris taught it: bebop scales from a chord tone on the beat, half-step passing tones, pivot arpeggios, the diminished chord on dominants, enclosures, triplet turns.',
+    mix: mixOf({ enclosure: 0.6, chromatic: 0.6, bebop: 0.95, arpeggio: 0.5, pivot: 0.75, dominant: 0.65, triplets: 0.45, grace: 0.15, space: 0.35, syncopation: 0.25 }),
     phrase: [6, 8, 8, 10, 12], rest: [2, 3, 4], bop: 0.4,
   },
 ];

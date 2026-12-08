@@ -20,7 +20,21 @@ export interface Hints {
   ahead?: boolean;
 }
 
-export class KeyboardView {
+/** What the app asks of the instrument on screen: the piano (KeyboardView) or a neck (FretboardView). */
+export interface InstrumentView {
+  readonly isDragging: boolean;
+  set(m: number, state: KeyState, on: boolean): void;
+  flash(m: number, cls: Flash): void;
+  showHints(h: Hints): void;
+  addHints(h: Hints): void;
+  clearHints(): void;
+  markSplit(split: number): void;
+  markRange(range: { lo: number; hi: number } | null): void;
+  showZones(zones: Zone[] | null): void;
+  setHandles(handles: Handle[] | null, cb?: { move: (id: Handle['id'], m: number) => void; end?: () => void } | null): void;
+}
+
+export class KeyboardView implements InstrumentView {
   private keys = new Map<number, HTMLDivElement & { _t?: ReturnType<typeof setTimeout> }>();
   private lastStrong = '';
   private zoneLayer: HTMLDivElement;

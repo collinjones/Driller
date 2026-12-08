@@ -3,12 +3,12 @@ import { parseChartText } from './chart';
 import { chordStops, stepFrom, stepLine } from './stepper';
 
 describe('chord stepper', () => {
-  it('one stop per new chord: a held chord and a % bar are one stop', () => {
-    const c = parseChartText('| Dm7 G7 | Cmaj7 | % | A7 |');
+  it('one stop per change: a chord repeated in the next bar (or a % bar) is a stop of its own, each bar', () => {
+    const c = parseChartText('| Dm7 G7 | Cmaj7 | % | Em7 | Em7 | A7 |');
     const stops = chordStops(c);
-    expect(stops.map((s) => [s.seg.sym, s.start])).toEqual([['Dm7', 0], ['G7', 2], ['Cmaj7', 4], ['A7', 12]]);
-    // the index into chartChanges skips the repeated bar
-    expect(stops.map((s) => s.change)).toEqual([0, 1, 2, 4]);
+    expect(stops.map((s) => [s.seg.sym, s.start])).toEqual([['Dm7', 0], ['G7', 2], ['Cmaj7', 4], ['Cmaj7', 8], ['Em7', 12], ['Em7', 16], ['A7', 20]]);
+    // each the index into chartChanges (and so into the suggested voicings)
+    expect(stops.map((s) => s.change)).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 
   it('steps wrap round the chart, and start from either end', () => {

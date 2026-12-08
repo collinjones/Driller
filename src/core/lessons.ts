@@ -83,7 +83,7 @@ export const LESSONS: Lesson[] = [
     { mode: 'together', drill: 'run-scale', lh: 'lh-guide-pairs', preset: '251-long', key: 'C', tempo: 70, choruses: '2', hints: true }),
   L('l5-together-thirds', 5, '3rds over shells', 'The scale in 3rds in the right hand over three-note shells in the left.', 20, 70,
     { mode: 'together', drill: 'run-thirds', lh: 'lh-shells-3', preset: '251-long', key: 'C', tempo: 80, choruses: '2', hints: true }),
-  L('l5-solo', 5, 'Learn an invented solo', 'The same solo every chorus: play it back note for note until it\'s yours.', 20, 70,
+  L('l5-solo', 5, 'Learn a generated solo', 'The same solo every chorus: play it back note for note until it\'s yours.', 20, 70,
     lines('solo-bebop', '251-long', 'C', 80, { choruses: '4' })),
   L('l5-autumn-comp', 5, 'Autumn Leaves, comping', 'Rootless voicings through the whole tune, with the targets off.', 25, 75,
     comp('lh-rootless-4', 'autumn', 'default', 110, { choruses: '1', hints: false })),

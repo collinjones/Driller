@@ -83,9 +83,13 @@ export function runStatBlocks(run: RunStatsIn): StatBlock[] {
 }
 
 export function togetherStatBlocks(run: RunStatsIn, lh: LhStatsIn): StatBlock[] {
+  return [...runStatBlocks(run), ...lhStatBlocks(lh)];
+}
+
+/** Hands together's left hand: its voicings right, and its smooth moves (beside the right hand's run, line or solo). */
+export function lhStatBlocks(lh: LhStatsIn): StatBlock[] {
   const voiced = lh.played + lh.missed;
   return [
-    ...runStatBlocks(run),
     { value: pct(lh.correct, voiced), label: `LH voicings right (of ${voiced})` },
     { value: lh.vlChecked ? pct(lh.vlOk, lh.vlChecked) : '—', label: 'LH smooth moves' },
   ];

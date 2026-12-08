@@ -9,7 +9,7 @@ import { mod } from './notes';
 import { getRunDrill, nextRun, runStartNote, startNote, startRun, type Dir, type RunState, type Turn } from './runs';
 import type { ScaleChoice } from './scales';
 import { GRACE_LEAD, type Solo } from './solo';
-import { swungBeat } from './soloGrader';
+import { playedBeat, swungBeat } from './soloGrader';
 
 /** One note: slot `i` (global), struck at `beat` (global, swung) and held `dur` beats. */
 export interface AutoNote {
@@ -161,10 +161,14 @@ const hash = (i: number): number => { const x = Math.sin(i * 12.9898 + 78.233) *
  * articulation. The "and"s accented, the top of each line louder, notes on the beat inside a falling run ghosted, each
  * phrase rising and falling in loudness, a short last note popped ("doo-BOP"); eighths legato, an accented "and" before
  * a longer note clipped; on-beat notes a hair behind (laid back). The grader still hears every note within its window.
+ * A real solo's notes (core/stitch) are played as their player played them: their velocity, and in a swing feel their
+ * timing (`SoloNote.feel`, where the grader hears them too: `playedBeat`). A straight feel plays them on the grid.
  */
 export function createAutoSolo(solo: Solo, chart: Chart, choruses: number, swing: number): AutoLine {
   const total = Number.isFinite(choruses) ? solo.firstOf(choruses) : Infinity;
   const swung = (b: number) => swungBeat(b, swing);
+  /** Where note i is played (the swung grid, or a real solo's own timing). */
+  const played = (i: number) => playedBeat(solo.note(i), swing);
   const frac = (b: number) => b - Math.floor(b);
   const isAnd = (b: number) => Math.abs(frac(b) - 0.5) < 1e-6;
   const isTrip = (b: number) => frac(b) > 1e-6 && !isAnd(b);
@@ -190,26 +194,34 @@ export function createAutoSolo(solo: Solo, chart: Chart, choruses: number, swing
     if (n.end) vel += n.len <= 0.5 ? 0.12 : 0.02;
     vel += (hash(i + 7) - 0.5) * 0.06;
     if (ghost) vel = 0.4;
+    if (n.vel !== undefined) vel = n.vel / 127; // a real solo: as the player played it
     vel = Math.max(0.25, Math.min(1, vel));
     const gap = next ? next.beat - (n.beat + n.len) : 1; // a rest after it
     const art = ghost ? 0.7 : n.end && n.len <= 0.5 ? 0.55 : n.len > 0.5 ? 0.93 : trip ? 0.9 : and && (gap > 1e-6 || (next?.len ?? 0) > 0.5) ? 0.75 : 0.92;
-    const laid = (!and && !trip ? 0.015 : 0) + (hash(i + 13) - 0.5) * 0.02; // a hair behind the beat
-    const beat = swung(n.beat) + laid;
-    const end = swung(n.beat + n.len);
-    const main: AutoNote = { i, beat, dur: Math.max(0.06, (end - swung(n.beat)) * art), vel, midi: n.midi };
+    const slot = swung(n.beat);
+    let main: AutoNote;
+    if (n.feel !== undefined) {
+      // as the player played it: their own timing and length
+      const beat = played(i);
+      main = { i, beat, dur: Math.max(0.06, (next && !n.end ? Math.min(n.len, played(i + 1) - beat) : n.len) * 0.95), vel, midi: n.midi };
+    } else {
+      const laid = (!and && !trip ? 0.015 : 0) + (hash(i + 13) - 0.5) * 0.02; // a hair behind the beat
+      main = { i, beat: slot + laid, dur: Math.max(0.06, (swung(n.beat + n.len) - slot) * art), vel, midi: n.midi };
+    }
+    const beat = main.beat;
     if (n.grace === undefined) return [main];
     return [{ i: i - 0.5, beat: beat - GRACE_LEAD, dur: GRACE_LEAD, vel: Math.max(0.25, vel - 0.15), midi: n.grace }, main];
   };
   /** First note whose strikes (grace included) may fall at or after `beat`. */
   const firstFrom = (beat: number) => {
     let i = Math.max(0, solo.indexAt(beat - 1));
-    while (i < total && swung(solo.note(i).beat) + 0.03 < beat) i++;
+    while (i < total && played(i) + 0.03 < beat) i++;
     return i;
   };
   const between = (from: number, to: number): AutoNote[] => {
     const out: AutoNote[] = [];
     // a grace note may fall just before `from`, its note just after: start a note early and keep only what's in range
-    for (let i = firstFrom(from - GRACE_LEAD); i < total && swung(solo.note(i).beat) - GRACE_LEAD - 0.03 < to; i++) {
+    for (let i = firstFrom(from - GRACE_LEAD); i < total && played(i) - GRACE_LEAD - 0.03 < to; i++) {
       for (const s of strikes(i)) if (s.beat >= from && s.beat < to) out.push(s);
     }
     return out;
@@ -217,11 +229,13 @@ export function createAutoSolo(solo: Solo, chart: Chart, choruses: number, swing
   return {
     between,
     at(beat) {
-      const i = firstFrom(beat + 1e-9) - 1;
-      if (i < 0 || i >= total) return null;
-      const st = strikes(i);
-      const s = st[st.length - 1];
-      return beat < s.beat + s.dur ? s : null;
+      // the last note struck at or before the beat (a played-early or -late note may be out of the written order's way)
+      let hit: AutoNote | null = null;
+      for (let i = Math.max(0, firstFrom(beat + 1e-9) - 1); i < total && played(i) - 0.03 <= beat; i++) {
+        const st = strikes(i), s = st[st.length - 1];
+        if (s.beat <= beat + 1e-9 && (!hit || s.beat >= hit.beat)) hit = s;
+      }
+      return hit && beat < hit.beat + hit.dur ? hit : null;
     },
   };
 }

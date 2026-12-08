@@ -7,7 +7,7 @@ import {
   candidateVoicings, checkVoicing, drillRange, hintWindow, getVoicingDrill, lookahead, LH_RANGE, LH_RANGE_PRESETS, movement, plannedVoicing, roughness,
   drillIdWithRoot, shapeSpan, shapesInReach, smoothest, soundCost, startingVoicing, VOICING_DRILLS, voicingSize, WIDE_RANGE,
 } from './voicings';
-import { bossaShapes, chordScale, colourFit, drop2Shapes, stackShapes, QUARTAL_3, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, upperShapes } from './voicingShapes';
+import { bossaShapes, chordScale, colourFit, drop2Shapes, stackShapes, QUARTAL_3, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, upperShapes, upperTriad } from './voicingShapes';
 
 const ch = parseChord;
 const drill = getVoicingDrill;
@@ -102,8 +102,29 @@ suite('style vocabularies', () => {
     expect(upperShapes(ch('C7#11')).every((s) => s.name === 'II triad')).toBe(true);
     const d = drill('wide-upper');
     expect(voicingSize(d, ch('C7'))).toBe(5);
-    expect(voicingSize(d, ch('Fmaj7'))).toBe(4);
-    expect(voicingSize(d, ch('C7sus4'))).toBe(4);
+    expect(voicingSize(d, ch('Fmaj7'))).toBe(5);
+    expect(voicingSize(d, ch('C7sus4'))).toBe(5);
+    expect(voicingSize(d, ch('Cm7b5'))).toBe(4);
+    expect(voicingSize(d, ch('C6'))).toBe(4);
+  });
+  it('upper structures off the dominant: maj7, m7 and 7sus', () => {
+    const d = drill('wide-upper');
+    const shape = (notes: number[], sym: string) => checkVoicing(notes, ch(sym), d, WIDE_RANGE);
+    // Bbmaj7: D G | F A C (the V triad in root position) and D G | A C F (right on top)
+    expect(shape([50, 55, 65, 69, 72], 'Bbmaj7')).toMatchObject({ ok: true, shape: 'V triad' });
+    expect(shape([50, 55, 57, 60, 65], 'Bbmaj7')).toMatchObject({ ok: true, shape: 'V triad' });
+    expect(shape([50, 57, 60, 64, 67], 'Bbmaj7')).toMatchObject({ ok: true, shape: 'II triad' }); // D A | C E G, lydian
+    // Bbmaj7#11: only the lydian II triad holds the #11
+    expect(d.shapes!(ch('Bbmaj7#11')).every((s) => s.name === 'II triad')).toBe(true);
+    // Cm7: Eb G | Bb D F; Cm13: only IV (11 13 R)
+    expect(shape([51, 55, 58, 62, 65], 'Cm7')).toMatchObject({ ok: true, shape: '♭VII triad' });
+    expect(d.shapes!(ch('Cm13')).every((s) => s.name === 'IV triad')).toBe(true);
+    // D7sus: D A | C E G
+    expect(shape([50, 57, 60, 64, 67], 'D7sus')).toMatchObject({ ok: true, shape: '♭VII triad' });
+    expect(upperShapes(ch('D7susb9')).some((s) => /triad/.test(s.name))).toBe(false); // written b9: rootless
+    expect(upperTriad('V triad', ch('Bbmaj7'))).toMatchObject({ sym: 'F', degree: 'V' });
+    expect(upperTriad('♭VII triad', ch('D7sus'))).toMatchObject({ sym: 'C', degree: '♭VII' });
+    expect(upperTriad('IV triad', ch('Dm7'))).toMatchObject({ sym: 'G', degree: 'IV' });
   });
 });
 
@@ -165,6 +186,9 @@ suite('spreads: five and six notes', () => {
   });
   it('six notes: Kenny Barron on minor chords, root and 5th (and 7th) below elsewhere', () => {
     expect(sixShapes(ch('Dm7'))).toContainEqual({ name: 'stacked 5ths', rels: [0, 7, 2, 3, 10, 5], primary: true });
+    // Kenny Barron, and only Barron: R 5 9 | b3 b7 11 on minor, R 5 9 | 3 7 #11 on major (a written 13 aside)
+    expect(sixShapes(ch('Dm7')).map((sh) => sh.rels)).toEqual([[0, 7, 2, 3, 10, 5]]);
+    expect(sixShapes(ch('Cmaj7')).map((sh) => sh.rels)).toEqual([[0, 7, 2, 4, 11, 6]]);
     expect(sixShapes(ch('G7')).map((s) => s.rels.join())).toContain('0,7,10,4,9,2'); // G D F | B E A
     expect(sixShapes(ch('G7alt')).map((s) => s.rels.join())).toContain('0,10,4,8,1,3'); // G F | B Eb Ab Bb
     const d = drill('wide-six');
@@ -303,7 +327,7 @@ suite('taste', () => {
 
 suite('grading across voicing sizes', () => {
   it('grades the move from a 4-note rootless voicing into a 5-note upper structure', () => {
-    const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
+    const chart = parseChartText('| Dm7b5 | G7 | Cm6 | Cm6 |');
     const g = createVoicingGrader({ chart, drillId: 'wide-upper', tempoMap: new ConstantTempoMap(0, 60), range: WIDE_RANGE });
     const strike = (notes: number[], t: number, release: number[] = []): VoicingEvent[] => {
       release.forEach((n) => g.noteOff(n));
@@ -312,10 +336,10 @@ suite('grading across voicing sizes', () => {
       out.push(...g.tick(t + 0.2));
       return out;
     };
-    expect(strike([53, 57, 60, 64], 0)[0]).toMatchObject({ verdict: 'good' }); // Dm7 A shape
+    expect(strike([53, 55, 56, 60], 0)[0]).toMatchObject({ verdict: 'good' }); // Dm7b5 A shape: F G Ab C
     const hint = g.hintFor(1, 'plan');
     expect(hint.best).toHaveLength(5);
-    const ev = strike([53, 59, 64, 69, 72], 4, [53, 57, 60, 64])[0]; // G7: F B + E A C? not a triad
+    const ev = strike([53, 59, 64, 69, 72], 4, [53, 55, 56, 60])[0]; // G7: F B + E A C? not a triad
     expect(ev).toMatchObject({ verdict: 'wrong' });
     const ev2 = strike(hint.best, 4.5, [53, 59, 64, 69, 72])[0];
     expect(ev2).toMatchObject({ first: false, check: { ok: true } });
@@ -461,6 +485,17 @@ suite('the root option', () => {
     for (const d of Object.values(VOICING_DRILLS)) {
       const r = rooted(d.id);
       for (const sym of SYMS) for (const sh of r.shapes?.(ch(sym)) ?? []) expect(shapeSpan(sh), `${r.id} ${sym}`).toBeLessThanOrEqual(d.maxSpan);
+    }
+  });
+});
+
+suite('neo-soul, two hands: the half-diminished ♭13 stays inside', () => {
+  it('never on top (Bm7♭5: B A | E F G D, not B A | D E F G, heard as G9/B), in every key', () => {
+    for (const r of ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']) {
+      const shapes = VOICING_DRILLS['wide-neo-soul'].shapes!(parseChord(r + 'm7b5'));
+      expect(shapes.length, r).toBeGreaterThan(0);
+      expect(shapes.some((sh) => sh.rels[sh.rels.length - 1] === 8), r).toBe(false);
+      expect(shapes.some((sh) => sh.rels.includes(8)), r).toBe(true);
     }
   });
 });

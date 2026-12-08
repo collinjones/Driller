@@ -4,7 +4,7 @@
 import { runsOn, type Settings } from './settings';
 import { handHandles, handZones } from './handsZones';
 import { KeyboardView } from './keyboardView';
-import { artComping, artFeel, artHands, artLines, artRuns, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
+import { artComping, artFeel, artHands, artLines, artRuns, artSolo, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const PAGES = 3;
@@ -154,10 +154,11 @@ export class SetupWizard {
     $('wizArtWide').innerHTML = artHands('wide');
     $('wizArtTargets').innerHTML = artLines();
     $('wizArtRuns').innerHTML = artRuns();
+    $('wizArtSolo').innerHTML = artSolo();
     this.mirrorTabs('wizMode', { lines: 'tabLines', comping: 'tabComping', together: 'tabTogether' });
     this.mirrorTabs('wizHands', { left: 'handLeft', wide: 'handWide' });
-    this.mirrorTabs('wizLineKind', { targets: 'lineTargets', runs: 'lineRuns' });
-    this.syncs.push(() => { $('wizLineBox').hidden = s.mode !== 'lines'; });
+    this.mirrorTabs('wizLineKind', { targets: 'lineTargets', runs: 'lineRuns', solo: 'lineSolo' });
+    this.syncs.push(() => { $('wizLineBox').hidden = s.mode !== 'lines' && s.mode !== 'together'; }); // Together has the same sub-tabs, for the right hand
     this.syncs.push(() => { $('wizHandsBox').hidden = s.mode !== 'comping'; $('wizCompLevel').hidden = s.mode !== 'comping'; });
     this.mirrorChoice('wizCompLevel', 'compLevel');
     this.mirrorSelect('wizExercise', 'exercise');
@@ -213,8 +214,10 @@ export class SetupWizard {
       this.refresh();
     };
     this.syncs.push(() => {
-      if (!runsOn(s)) return;
-      $('wizHandsTxt').textContent = s.mode === 'together'
+      if (!runsOn(s) && s.mode !== 'together') return;
+      $('wizHandsTxt').textContent = s.mode === 'together' && !runsOn(s)
+        ? 'Drag the handle, or press a key: your left hand (LH) voices the chords below the split; your right hand (RH) plays from it up.'
+        : s.mode === 'together'
         ? 'Drag the handles, or press a key: your left hand (LH) voices the chords below the split; your right hand (RH) runs from it up to the top note, turning around at both ends.'
         : 'Drag the handles, or press a key: your right hand runs from the lower one up to the top note, turning around at both ends.';
       kb.showZones(handZones(s));

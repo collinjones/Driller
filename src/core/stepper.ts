@@ -12,11 +12,12 @@ export interface ChordStop {
   seg: Segment;
 }
 
-/** One stop per new chord: a chord held across a bar line (or a % bar) is one stop, at its first bar. */
+/**
+ * One stop per change: every chord, and a chord held into the next bar (or a % bar) again at each bar, so a repeated
+ * chord (Em7 | Em7) is stepped bar by bar, as it's played and written out.
+ */
 export function chordStops(chart: Chart): ChordStop[] {
-  const out: ChordStop[] = [];
-  chartChanges(chart).forEach((ch, change) => { if (!ch.repeat) out.push({ start: ch.start, change, seg: ch.seg }); });
-  return out;
+  return chartChanges(chart).map((ch, change) => ({ start: ch.start, change, seg: ch.seg }));
 }
 
 /** The next stop one way or the other, wrapping round the chart; from nowhere (null), the first or the last. */

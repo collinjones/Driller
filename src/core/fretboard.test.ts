@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { allSpots, BOX_FRETS, boxNear, fretMarker, neckBoxes, scaleBoxes, scaleSpots, spotsOf } from './fretboard';
+import { getInstrument, INSTRUMENTS } from './instrument';
+import { keyScale } from './keyScales';
+
+const bass = getInstrument('bass4'), bass5 = getInstrument('bass5'), guitar = getInstrument('guitar6');
+const major = keyScale('major').semis;
+
+describe('fretboard', () => {
+  it('has a spot for every string and fret', () => {
+    expect(allSpots(bass)).toHaveLength(4 * 21);
+    expect(allSpots(guitar)[0]).toEqual({ string: 0, fret: 0, midi: 40 });
+  });
+  it('finds every place a note is played', () => {
+    // E2 on a 4-string: E string 12, A 7, D 2 (below the G string's open note)
+    expect(spotsOf(bass, 40).map((s) => [s.string, s.fret])).toEqual([[0, 12], [1, 7], [2, 2]]);
+    expect(spotsOf(bass, 27)).toEqual([]); // below the open E
+    expect(spotsOf(bass5, 23)).toEqual([{ string: 0, fret: 0, midi: 23 }]); // the low B
+    for (const inst of INSTRUMENTS.filter((i) => i.strings.length)) for (let m = inst.lo; m <= inst.hi; m++) expect(spotsOf(inst, m).length).toBeGreaterThan(0);
+  });
+  it('a box per scale note, a fret below where it falls on the lowest string', () => {
+    const boxes = scaleBoxes(bass, 0, major); // C major on E A D G
+    expect(boxes).toHaveLength(7);
+    expect(boxes[0]).toEqual({ lo: 7, hi: 11, deg: 0 }); // C at fret 8
+    expect(boxes[2]).toEqual({ lo: 0, hi: 4, deg: 2 }); // E: the open position
+    expect(boxes[3]).toEqual({ lo: 0, hi: 4, deg: 3 }); // F at fret 1
+    for (const b of boxes) expect(b.hi - b.lo + 1).toBe(BOX_FRETS);
+  });
+  it('a 5-string\'s boxes are a 4-string\'s, found on the E string, with the low B under them', () => {
+    expect(bass5.strings[bass5.anchor]).toBe(28);
+    expect(guitar.strings[guitar.anchor]).toBe(40);
+    for (let tonic = 0; tonic < 12; tonic++) expect(scaleBoxes(bass5, tonic, major)).toEqual(scaleBoxes(bass, tonic, major));
+    const spots = scaleSpots(bass5, 0, major, scaleBoxes(bass5, 0, major)[0]);
+    // C major's first box, frets 7–11: on the B string, G (fret 8) and A (fret 10)
+    expect(spots.filter((s) => s.string === 0).map((s) => [s.fret, s.deg + 1])).toEqual([[8, 5], [10, 6]]);
+  });
+  it('in a box, the scale\'s notes and only them', () => {
+    const box = scaleBoxes(bass, 0, major)[0];
+    const spots = scaleSpots(bass, 0, major, box);
+    expect(spots.every((s) => s.fret >= 7 && s.fret <= 11)).toBe(true);
+    expect(spots.every((s) => major.includes(s.midi % 12))).toBe(true);
+    // the box's Cs: E string fret 8 and D string fret 10
+    expect(spots.filter((s) => s.deg === 0).map((s) => [s.string, s.fret])).toEqual([[0, 8], [2, 10]]);
+    // the whole neck: every note of the scale, everywhere
+    expect(scaleSpots(bass, 0, major, null)).toHaveLength(allSpots(bass).filter((s) => major.includes(s.midi % 12)).length);
+  });
+  it('every position up the neck, each on its own frets, lowest first', () => {
+    // C major on a 4-string (20 frets): E and F both start at the nut, once; an octave up while the box fits
+    expect(neckBoxes(bass, 0, major).map((b) => b.lo)).toEqual([0, 2, 4, 6, 7, 9, 11, 12, 14, 16]);
+    expect(neckBoxes(bass5, 0, major).map((b) => b.lo)).toEqual([0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19]); // 24 frets
+    for (const inst of [bass, bass5, guitar]) for (let t = 0; t < 12; t++) {
+      const boxes = neckBoxes(inst, t, major);
+      expect(new Set(boxes.map((b) => b.lo)).size).toBe(boxes.length);
+      expect(boxes.every((b) => b.hi <= inst.frets)).toBe(true);
+    }
+  });
+  it('a wider box: the same starting frets, as far up as it fits', () => {
+    const wide = neckBoxes(bass, 0, major, 8);
+    expect(wide.every((b) => b.hi - b.lo === 7 && b.hi <= bass.frets)).toBe(true);
+    expect(wide.map((b) => b.lo)).toEqual([0, 2, 4, 6, 7, 9, 11, 12]); // 14 and 16 would run off a 20-fret neck
+    const spots = scaleSpots(bass, 0, major, wide[4]); // frets 7–14: more of C major under the hand
+    expect(spots.length).toBeGreaterThan(scaleSpots(bass, 0, major, neckBoxes(bass, 0, major)[4]).length);
+    expect(scaleBoxes(bass, 0, major, 12)[0]).toEqual({ lo: 7, hi: 18, deg: 0 });
+  });
+  it('keeps the hand where it was when the key changes; -1 opens on the tonic\'s box', () => {
+    const boxes = neckBoxes(bass, 7, major); // G major
+    expect(boxNear(boxes, -1, scaleBoxes(bass, 7, major)[0]).lo).toBe(2); // G at fret 3
+    expect(boxNear(boxes, 8, scaleBoxes(bass, 7, major)[0]).lo).toBe(boxes.reduce((a, b) => Math.abs(b.lo - 8) < Math.abs(a.lo - 8) ? b : a).lo);
+  });
+  it('marks frets as a neck does', () => {
+    expect([0, 3, 4, 5, 7, 9, 12, 15, 24].map(fretMarker)).toEqual([0, 1, 0, 1, 1, 1, 2, 1, 2]);
+  });
+});

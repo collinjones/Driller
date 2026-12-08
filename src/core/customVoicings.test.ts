@@ -1,8 +1,8 @@
 import { describe as suite, expect, it } from 'vitest';
 import { parseChord } from './chords';
 import {
-  allowedTones, chordTable, formOf, leftCount, otherForm, turnForm, cleanSpec, defaultSpec, describeSpec, diagnose, mustCount, settle, specConflict, widthBounds, fromTemplate, parseSpecs, putSpec, removeSpec, spacingFault, specDrill, specDrillId, specProblems,
-  STEP_KINDS, TEMPLATES, type VoicingSpec,
+  allowedTones, chordTable, formOf, stackCheck, leftCount, otherForm, turnForm, cleanSpec, defaultSpec, describeSpec, diagnose, mustCount, settle, specConflict, widthBounds, fromTemplate, parseSpecs, putSpec, removeSpec, spacingFault, specDrill, specDrillId, specProblems,
+  STEP_KINDS, TEMPLATES, type VoicingSpec, dropsOf, apartOf, stacksOf, allStacks,
 } from './customVoicings';
 import { drillRules, ruleExamples } from './voicingRules';
 import { allVoicingDrills, checkVoicing, drillIdWithRoot, getVoicingDrill, isVoicingDrill, LH_RANGE, plannedVoicing, setCustomDrills, WIDE_RANGE } from './voicings';
@@ -14,8 +14,10 @@ const ok = (notes: number[], sym: string, s: VoicingSpec, next?: string) =>
   checkVoicing(notes, ch(sym), specDrill(s), s.hands === 2 ? WIDE_RANGE : LH, next ? ch(next) : undefined);
 
 suite('which notes', () => {
-  it('a default spec: four notes, no root, the 3rd and 7th, any spacing that keeps the rules', () => {
-    const s = defaultSpec('t');
+  it('a default spec: four notes, the root optional, the 3rd and 7th, any spacing that keeps the rules', () => {
+    expect(defaultSpec('t').root).toBe('any');
+    expect(defaultSpec('t', 2).root).toBe('bottom');
+    const s: VoicingSpec = { ...defaultSpec('t'), root: 'none' }; // rootless, as below
     expect(ok([53, 57, 60, 64], 'Dm7', s).ok).toBe(true); // F A C E
     expect(ok([48, 52, 53, 57], 'Dm7', s).ok).toBe(false); // C E F A: a B form, and B forms are off
     expect(specDrill(s).whyNot!([48, 52, 53, 57], ch('Dm7'))).toMatch(/A forms only/);
@@ -49,7 +51,7 @@ suite('which notes', () => {
   it('a chord with too few tones takes fewer notes; one where nothing fits plays close position', () => {
     const six = spec({ notes: 6, hands: 2, maxSpan: 30, lhNotes: 0 });
     expect(chordTable(six, ch('C6')).size).toBeLessThan(6);
-    const two = spec({ notes: 4, tones: { 3: 'must', 5: 'never', 7: 'must', 9: 'never', 11: 'never', 13: 'never' } });
+    const two = spec({ notes: 4, root: 'none', tones: { 3: 'must', 5: 'never', 7: 'must', 9: 'never', 11: 'never', 13: 'never' } });
     expect(chordTable(two, ch('Dm7')).size).toBe(2); // only the 3rd and 7th to give
     const none = { ...two, steps: [1] }; // ...and they're never a half step apart
     expect(chordTable(none, ch('Dm7')).fallback).toBe(true);
@@ -274,7 +276,7 @@ suite('storage and the registry', () => {
 });
 
 suite('rules that can\'t all hold', () => {
-  const s = defaultSpec('t'); // 4 notes, rootless, 3rd and 7th Must
+  const s: VoicingSpec = { ...defaultSpec('t'), root: 'none' }; // 4 notes, rootless, 3rd and 7th Must
   it('counts what must and may sound, and how wide the notes can be', () => {
     expect(mustCount(s)).toBe(2);
     expect(allowedTones(s)).toBe(6);
@@ -315,5 +317,221 @@ suite('rules that can\'t all hold', () => {
     const fixes = diagnose(tight, ch('Dm7'));
     expect(fixes.map((f) => f.label)).toContain('Neighbours: all intervals');
     for (const f of fixes) expect(chordTable(cleanSpec({ ...tight, ...f.patch }), ch('Dm7')).fallback).toBe(false);
+  });
+});
+
+suite('tones by kind of chord', () => {
+  const rootless = (over: Partial<VoicingSpec> = {}) => spec({ notes: 4, root: 'none', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'must', 11: 'written', 13: 'may' }, bottom: ['3', '7'], maxSpan: 11, oneEach: true, forms: 'AB', ...over });
+
+  it('If written: a colour only where the symbol writes it, then always', () => {
+    const s = rootless();
+    expect(ok([52, 54, 59, 62], 'Cmaj7', s).ok).toBe(false); // E F# B D: no #11 on a plain Cmaj7
+    expect(ok([52, 54, 59, 62], 'Cmaj7#11', s).ok).toBe(true);
+    expect(ok([52, 55, 59, 62], 'Cmaj7#11', s).ok).toBe(false); // the written #11 left out
+    expect(cleanSpec({ ...rootless(), tones: { ...rootless().tones, 3: 'written' } }).tones[3]).toBe('may'); // only colours
+  });
+
+  it('a kind sets its own tones: the half-diminished 11 for the 9', () => {
+    const plain = rootless();
+    const half = rootless({ kinds: { half: { 5: 'must', 9: 'never', 11: 'must', 13: 'never' } } });
+    expect(ok([50, 52, 53, 57], 'Bm7b5', half).ok).toBe(true); // D E F A: b3 11 b5 b7
+    expect(ok([50, 53, 57, 61], 'Bm7b5', half).ok).toBe(false); // D F A C#: the 9, never here
+    expect(ok([53, 57, 60, 64], 'Dm7', half).ok).toBe(ok([53, 57, 60, 64], 'Dm7', plain).ok); // other kinds as All
+  });
+
+  it('the root, per kind: diminished takes its four tones, any inversion', () => {
+    const s = rootless({ kinds: { dim: { R: 'must', 5: 'must', 9: 'never' } } });
+    expect(ok([48, 51, 54, 57], 'Cdim7', s).ok).toBe(true); // C Eb Gb A: the bottom rule reads any tone as a 3rd or 7th
+    expect(ok([51, 54, 57, 60], 'Cdim7', s).ok).toBe(true);
+    expect(ok([53, 57, 60, 64], 'Dm7', s).ok).toBe(true);
+  });
+
+  it('One of each: no b9 beside the 9', () => {
+    expect(ok([58, 61, 62, 64], 'C7', rootless({ oneEach: false, dominants: 'free' })).ok).toBe(true); // Bb Db D E
+    expect(ok([58, 61, 62, 64], 'C7', rootless({ dominants: 'free' })).ok).toBe(false);
+  });
+
+  it('a kind keeps only what differs, and can\'t ask for more Musts than notes', () => {
+    const s = cleanSpec({ ...rootless(), kinds: { minor: { 3: 'must', 13: 'written' }, major: { 9: 'must' } } });
+    expect(s.kinds).toEqual({ minor: { 13: 'written' } });
+    const crowded = rootless({ kinds: { minor: { 5: 'must', 13: 'must' } } });
+    expect(specConflict(crowded)).toMatch(/on minor 7th chords 5 tones are Must/);
+    const settled = settle(crowded, 'tone'); // the notes rise to hold them
+    expect([settled.spec.notes, settled.blocked]).toEqual([5, null]);
+    expect(describeSpec(rootless({ kinds: { half: { 11: 'must' } } }))).toMatch(/on half-diminished chords: 11th must/);
+  });
+});
+
+suite('stacks, guide tones, sus, as built', () => {
+  const fourths = (over: Partial<VoicingSpec> = {}) => spec({ notes: 3, root: 'any', tones: { 3: 'may', 5: 'may', 7: 'may', 9: 'may', 11: 'may', 13: 'may' }, stacks: [[5, 5], [5, 4]], maxSpan: 11, forms: 'built', noTopHalf: false, dominants: 'free', ...over });
+
+  it('a stack is exact: its intervals, note for note, and Neighbours steps aside', () => {
+    const s = fourths();
+    expect(ok([50, 55, 60], 'Dm7', s).ok).toBe(true); // D G C: P4 P4
+    expect(ok([52, 57, 61], 'A7', fourths({ dominants: 'free', root: 'any' })).ok).toBe(true); // E A C#: P4 M3
+    expect(ok([50, 55, 58], 'Gm7', s).ok).toBe(false); // D G Bb: P4 m3
+    expect(spacingFault(s, ch('Dm7'), [50, 53, 57])).toMatch(/aren't one of your stacks/); // D F A: thirds
+    expect(widthBounds(s)).toEqual({ lo: 9, hi: 10 });
+  });
+
+  it('stacks set the note count; a new count drops the ones that no longer fit', () => {
+    const s = spec({ stacks: [] });
+    const added = settle({ ...s, stacks: [[5, 5, 5, 4]] }, 'stacks');
+    expect([added.spec.notes, added.note]).toEqual([5, 'Notes: 5, as the stacks have']);
+    const fewer = settle({ ...added.spec, notes: 4 }, 'notes');
+    expect([fewer.spec.stacks, fewer.note]).toEqual([[], 'Stacks: off (they had another number of notes)']);
+    expect(specConflict({ ...s, stacks: [[5, 5]] })).toMatch(/has 3 notes, but the voicing has 4/);
+  });
+
+  it('guide tones at least: one on most chords, both on dominants, none on a minor 7th (per kind)', () => {
+    const s = fourths({ guides: 1, kinds: { dominant: { guides: 2 }, minor: { guides: 0 } } });
+    expect(ok([50, 55, 60], 'Cmaj7', s).ok).toBe(false); // D G C: no 3rd or 7th
+    expect(ok([50, 55, 60], 'Dm7', s).ok).toBe(true); // D G C on Dm7: modal, fine
+    expect(chordTable(s, ch('G7')).fallback).toBe(true); // no 4ths stack holds G7's tritone: close position
+    expect(describeSpec(s)).toMatch(/at least one guide tone.*on dominant chords: both guide tones/);
+    expect(specConflict(spec({ guides: 2, tones: { ...defaultSpec('t').tones, 3: 'never' } }))).toMatch(/guide tone/);
+  });
+
+  it('a written colour the stacks can\'t hold gives way, before close position does', () => {
+    const s = fourths({ guides: 1, stacks: [[6, 5]], kinds: { dominant: { guides: 2 } } });
+    const t = chordTable(s, ch('C7b9'));
+    expect(t.fallback).toBe(false); // Bb E A: no b9 stacks in a tritone and a 4th
+    expect(t.shapes.some((sh) => sh.rels.join() === '10,4,9')).toBe(true);
+  });
+
+  it('nothing stacks: five notes and up fall back to the root under a rootless voicing', () => {
+    const t = chordTable(spec({ hands: 2, notes: 5, stacks: [[1, 1, 1, 1]], lhNotes: 0, maxSpan: 28 }), ch('Cmaj7'));
+    expect(t.fallback).toBe(true);
+    expect(t.shapes.every((sh) => sh.rels.length === 5 && sh.rels[0] === 0)).toBe(true);
+  });
+
+  it('May go sus: a plain dominant takes the 4th for the 3rd, never first', () => {
+    const s = spec({ hands: 2, notes: 4, root: 'any', tones: { 3: 'may', 5: 'may', 7: 'may', 9: 'may', 11: 'may', 13: 'may' }, stacks: [[5, 5, 4]], lhNotes: 0, maxSpan: 17, forms: 'built', dominants: 'free', guides: 1, kinds: { dominant: { guides: 2 } } });
+    expect(ok([48, 53, 58, 62], 'C7', s).ok).toBe(false); // C F Bb D: sus
+    expect(ok([48, 53, 58, 62], 'C7', { ...s, sus: true }).ok).toBe(true);
+    expect(ok([48, 53, 58, 62], 'C7b9', { ...s, sus: true }).ok).toBe(false); // only plain dominants
+    expect(chordTable({ ...s, sus: true }, ch('C7')).shapes.filter((sh) => sh.rels.includes(5)).every((sh) => !sh.primary)).toBe(true);
+  });
+
+  it('As built: no voicing turned, no form asked for', () => {
+    const s = spec({ forms: 'built' });
+    expect(ok([48, 52, 53, 57], 'Dm7', s).ok).toBe(true); // C E F A: a B form, as built
+    expect(specDrill(s).maxSpan).toBe(s.maxSpan);
+  });
+});
+
+suite('a stack, checked before it\'s added', () => {
+  const two = (over: Partial<VoicingSpec> = {}) => spec({ hands: 2, notes: 5, root: 'any', tones: { 3: 'may', 5: 'may', 7: 'may', 9: 'may', 11: 'may', 13: 'may' }, stacks: [[5, 5, 5, 4]], lhNotes: 2, handGap: 6, maxSpan: 22, noTopHalf: false, forms: 'built', ...over });
+
+  it('fits: its span, nothing moved', () => {
+    expect(stackCheck(two(), [6, 5, 5, 5])).toEqual({ span: 21, blocked: null, warn: [], note: null });
+  });
+  it('wider than the width: adding it widens the width, and says so first', () => {
+    const c = stackCheck(two(), [5, 5, 5, 9]);
+    expect([c.span, c.blocked, c.note]).toEqual([24, null, 'Width: at most 24, to hold every stack']);
+    expect(settle({ ...two(), stacks: [[5, 5, 5, 4], [5, 5, 5, 9]] }, 'stacks').spec.maxSpan).toBe(24);
+  });
+  it('can\'t: past a hand\'s reach, the hands too far apart, Avoid, the wrong note count, already there', () => {
+    expect(stackCheck(two(), [5, 5, 11, 11]).blocked).toMatch(/right hand \(its 3 notes\) would span 22/);
+    expect(stackCheck(two(), [5, 7, 5, 4]).blocked).toMatch(/hands would be 7 apart .*at most 6/);
+    expect(stackCheck(two({ lhNotes: 0 }), [5, 12, 12, 5]).blocked).toMatch(/no split leaves each hand within a 10th/);
+    expect(stackCheck(two({ noTopHalf: true }), [5, 5, 5, 1]).blocked).toMatch(/half step on top/);
+    expect(stackCheck(two({ noMinor9: true }), [7, 6, 5, 4]).blocked).toMatch(/minor 9th/);
+    expect(stackCheck(two(), [5, 5, 4]).blocked).toMatch(/other stacks have 5 notes; this one has 4/);
+    expect(stackCheck(two(), [5, 5, 5, 4]).blocked).toMatch(/already/);
+    expect(stackCheck(spec({ notes: 3, stacks: [] }), [11, 11]).blocked).toMatch(/one hand reach at most 16/);
+  });
+  it('one hand: wider than your hand span adds, with a warning', () => {
+    const c = stackCheck(spec({ notes: 3, stacks: [], maxSpan: 16 }), [7, 8], 14);
+    expect([c.blocked, c.warn]).toEqual([null, ['wider than your hand span (14): never suggested or accepted']]);
+  });
+});
+
+suite('bottom and top note, per kind of chord', () => {
+  const six = (over: Partial<VoicingSpec> = {}) => spec({ hands: 2, notes: 6, root: 'bottom', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'may', 11: 'may', 13: 'may' }, lhNotes: 2, handGap: 7, maxSpan: 30, forms: 'built', dominants: 'free', ...over });
+  const noB13 = six({ kinds: { half: { top: ['3', '5', '7', '9', '11'] } } });
+
+  it('no ♭13 on top of a half-diminished chord; the 13 on top of C13 still fine', () => {
+    expect(ok([47, 57, 62, 64, 65, 67], 'Bm7b5', six()).ok).toBe(true); // B A | D E F G: G on top
+    expect(ok([47, 57, 62, 64, 65, 67], 'Bm7b5', noB13).ok).toBe(false);
+    expect(specDrill(noB13).whyNot!([47, 57, 62, 64, 65, 67], ch('Bm7b5'))).toMatch(/the top note must be/);
+    expect(ok([47, 57, 64, 65, 67, 74], 'Bm7b5', noB13).ok).toBe(true); // B A | E F G D
+    expect(ok([48, 58, 62, 64, 67, 69], 'C13', noB13).ok).toBe(true); // C Bb | D E G A: the 13 on top
+  });
+
+  it('a kind keeps its own list only where it differs; a tone it never plays leaves its list', () => {
+    expect(cleanSpec({ ...six({ top: ['3'] }), kinds: { major: { top: ['3'] } } }).kinds).toEqual({});
+    expect(cleanSpec({ ...six(), kinds: { major: { top: [] } } }).kinds).toEqual({}); // [] is any, as All
+    const t = settle(six({ kinds: { half: { 13: 'never', top: ['11', '13'] } } }), 'tone');
+    expect([t.spec.kinds.half?.top, t.note]).toEqual([['11'], 'Top note on half-diminished chords: not the 13th (Never there)']);
+    expect(describeSpec(noB13)).toMatch(/on half-diminished chords: top note 3rd or 5th or 7th or 9th or 11th/);
+  });
+});
+
+suite('spacings (drops) and tones never together', () => {
+  it('reads a voicing\'s spacing back', () => {
+    expect(dropsOf([60, 64, 67, 71])).toEqual(['close']);
+    expect(dropsOf([55, 60, 64, 71])).toEqual(['drop2']); // G C E B
+    expect(dropsOf([52, 60, 67, 71])).toEqual(['drop3']); // E C G B
+    expect(dropsOf([48, 55, 64, 71])).toEqual(['drop24']); // C G E B
+    expect(dropsOf([48, 60, 64, 79])).toEqual([]);
+  });
+  it('a drop 2 spec plays and accepts only drop 2', () => {
+    const s = spec({ hands: 2, notes: 4, root: 'any', drops: ['drop2'], maxSpan: 20, forms: 'built' });
+    const up = (rels: number[], gaps: number[] = []) => rels.reduce<number[]>((p, r, i) => (i ? [...p, p[i - 1] + 1 + ((r - rels[i - 1] - 1 + 24) % 12) + 12 * (gaps[i - 1] ?? 0)] : [r]), []);
+    const shapes = chordTable(s, ch('Cmaj7')).shapes;
+    expect(shapes.length).toBeGreaterThan(0);
+    for (const sh of shapes) expect(dropsOf(up(sh.rels, sh.gaps))).toContain('drop2');
+    expect(spacingFault(s, ch('Cmaj7'), [55, 60, 64, 71])).toBeNull();
+    expect(spacingFault(s, ch('Cmaj7'), [60, 64, 67, 71])).toMatch(/drop 2/);
+  });
+  it('a drop needs its notes and more than an octave: settle makes room, or says why not', () => {
+    const s = spec({ notes: 3, hands: 2, maxSpan: 12 });
+    const t = settle({ ...s, drops: ['drop3'] }, 'drops');
+    expect(t.spec.notes).toBe(4);
+    expect(t.spec.maxSpan).toBeGreaterThanOrEqual(13);
+    expect(t.blocked).toBeNull();
+    expect(t.spec.forms).toBe('built');
+    expect(specConflict({ ...spec({ notes: 3, hands: 2 }), drops: ['drop24'] })).toMatch(/4 notes/);
+    // fewer notes later: the drops that can't be had go
+    expect(settle({ ...t.spec, notes: 3 }, 'notes').spec.drops).toEqual([]);
+  });
+  it('a pair never together: no voicing holds both, per kind where set', () => {
+    const s = spec({ hands: 2, notes: 4, root: 'any', maxSpan: 20, apart: ['R-9'] });
+    const has = (sym: string, a: number, b: number) => chordTable(s, ch(sym)).shapes.some((sh) => sh.rels.some((r) => r % 12 === a) && sh.rels.some((r) => r % 12 === b));
+    expect(has('Cmaj9', 0, 2)).toBe(false);
+    const k = cleanSpec({ ...s, kinds: { minor: { apart: [] } } });
+    expect(apartOf(k, 'minor')).toEqual([]);
+    expect(apartOf(k, 'major')).toEqual(['R-9']);
+    expect(describeSpec(s)).toMatch(/never root with 9/);
+  });
+});
+
+suite('stacks per kind of chord', () => {
+  // Kenny Barron: 5ths a half step apart on minor chords, a whole step on major, none on dominants
+  const barron = spec({
+    hands: 2, notes: 6, root: 'bottom', tones: { 3: 'must', 5: 'must', 7: 'must', 9: 'must', 11: 'must', 13: 'never' }, maxSpan: 32, lhNotes: 3, handGap: 9,
+    stacks: [[7, 7, 1, 7, 7]], forms: 'built', noTopHalf: false, noMinor9: false, dominants: 'free',
+    kinds: { major: { stacks: [[7, 7, 2, 7, 7]] }, dominant: { 5: 'may', 11: 'may', 13: 'may', stacks: [] } },
+  });
+  const shapes = (sym: string) => chordTable(barron, ch(sym)).shapes.map((sh) => sh.rels.join(' '));
+  it('each kind stacks its own way', () => {
+    expect(shapes('Dm7')).toEqual(['0 7 2 3 10 5']); // D A E | F C G
+    expect(shapes('Cmaj7')).toEqual(['0 7 2 4 11 6']); // C G D | E B F#
+    expect(shapes('G7').length).toBeGreaterThan(1); // Neighbours decides
+    expect(chordTable(barron, ch('G7')).fallback).toBe(false);
+    expect(stacksOf(barron, 'minor')).toEqual([[7, 7, 1, 7, 7]]);
+    expect(stacksOf(barron, 'dominant')).toEqual([]);
+    expect(allStacks(barron)).toHaveLength(2);
+  });
+  it('a kind\'s stacks are graded as its own', () => {
+    expect(spacingFault(barron, ch('Cmaj7'), [48, 55, 62, 64, 71, 78])).toBeNull();
+    expect(spacingFault(barron, ch('Cmaj7'), [48, 55, 62, 63, 70, 77])).toMatch(/stacks/);
+  });
+  it('the note count holds every kind\'s stacks; a new count drops them all', () => {
+    expect(specConflict(cleanSpec({ ...barron, kinds: { major: { stacks: [[7, 7, 2, 7]] } } }))).toMatch(/has 5 notes/);
+    const fewer = settle({ ...barron, notes: 5 }, 'notes').spec;
+    expect(allStacks(fewer)).toEqual([]);
+    expect(describeSpec(barron)).toMatch(/on major chords: stacked P5 P5 M2 P5 P5/);
   });
 });

@@ -277,18 +277,22 @@ export function bossaShapes(c: Chord): Shape[] {
 
 // ---------------------------------------------------------------- upper structures
 
-/** A major (or minor) triad on a degree of a dominant, and what it adds. */
-interface UpperTriad { name: string; rels: number[]; altered: boolean; deg: number; minor: boolean }
-const II: UpperTriad = { name: 'II', rels: [2, 6, 9], altered: false, deg: 2, minor: false }; // 9 #11 13
-const bVI: UpperTriad = { name: '♭VI', rels: [8, 0, 3], altered: true, deg: 6, minor: false }; // b13 R #9
-const sIVm: UpperTriad = { name: '♯iv', rels: [6, 9, 1], altered: true, deg: 4, minor: true }; // #11 13 b9
+/** A major (or minor) triad on a degree of the chord, and what it adds. */
+interface UpperTriad { name: string; rels: number[]; deg: number; minor: boolean }
+const II: UpperTriad = { name: 'II', rels: [2, 6, 9], deg: 2, minor: false }; // 9 #11 13 (dominant or maj7)
+const bVI: UpperTriad = { name: '♭VI', rels: [8, 0, 3], deg: 6, minor: false }; // b13 R #9
+const sIVm: UpperTriad = { name: '♯iv', rels: [6, 9, 1], deg: 4, minor: true }; // #11 13 b9
+const V: UpperTriad = { name: 'V', rels: [7, 11, 2], deg: 5, minor: false }; // 5 7 9 on maj7
+const IV: UpperTriad = { name: 'IV', rels: [5, 9, 0], deg: 4, minor: false }; // 11 13 R on m7 (dorian)
+const bVII: UpperTriad = { name: '♭VII', rels: [10, 2, 5], deg: 7, minor: false }; // b7 9 11 on m7 and 7sus
+const TRIADS = [II, bVI, sIVm, V, IV, bVII];
 
 /**
  * The triad an upper-structure shape puts on top, named on this chord: "II triad" on G7 is an A triad
- * (sym 'A', pcs A C♯ E). Null for any other shape.
+ * (sym 'A', pcs A C♯ E), "V triad" on B♭maj7 an F triad. Null for any other shape.
  */
 export function upperTriad(shape: string, c: Chord): { sym: string; degree: string; pcs: number[] } | null {
-  const t = [II, bVI, sIVm].find((u) => shape === `${u.name} triad`);
+  const t = TRIADS.find((u) => shape === `${u.name} triad`);
   if (!t) return null;
   return { sym: spell(c.root, t.deg, t.rels[0]) + (t.minor ? 'm' : ''), degree: t.name, pcs: t.rels.map((r) => mod(c.root.pc + r, 12)) };
 }
@@ -302,20 +306,57 @@ function upperTriads(c: Chord): UpperTriad[] {
   return [II]; // 9, #11, 13
 }
 
+/** A triad and the left-hand pairs it sits on (each pair either way up), with whether it's the textbook choice. */
+interface UpperPlan { t: UpperTriad; lh: number[]; primary: boolean }
+
 /**
- * Upper structures: on a dominant the left hand plays the tritone (3 and 7), close, and the right hand a triad
- * right on top of it (the inversion that starts on the first triad tone above the tritone): II for 9 #11 13, ♭VI for b13 #9, ♯iv minor for 13 b9 #11. Other chords use rootless A/B.
+ * Upper structures off the dominant, each triad over a left-hand pair it doesn't double: maj7: V over 3·6 (B♭maj7:
+ * D G | F A C, the 13th chord), or II over 3·7 for the lydian sound; m7: ♭VII over ♭3·5 (Cm7: E♭ G | B♭ D F, m11),
+ * or IV over ♭3·♭7 for dorian's 13; 7sus: ♭VII over root and 5th (D7sus: D A | C E G). Null where none apply.
+ */
+function otherPlans(c: Chord): UpperPlan[] | null {
+  const plain5 = c.fifths.length === 1 && c.fifths[0] === 7;
+  if (!plain5) return null;
+  if (c.type === 'maj7') return [{ t: V, lh: [4, 9], primary: true }, { t: II, lh: [4, 11], primary: false }];
+  if (c.type === 'm7') {
+    const dorian = { t: IV, lh: [3, 10], primary: !!c.flags.n13 };
+    return c.flags.n13 ? [dorian] : [{ t: bVII, lh: [3, 7], primary: true }, dorian]; // a written 13 is played: IV holds it
+  }
+  if (c.type === '7' && c.third === 5 && !Object.values(c.flags).some(Boolean)) return [{ t: bVII, lh: [0, 7], primary: true }];
+  return null;
+}
+
+/** The triad's notes in order from `i`, its bottom note the i-th triad tone above `top`. */
+function triadFrom(t: UpperTriad, top: number, i: number): number[] {
+  const above = (r: number) => mod(r - top, 12) || 12;
+  const order = [...t.rels].sort((a, b) => above(a) - above(b));
+  return [...order.slice(i), ...order.slice(0, i)];
+}
+
+/**
+ * Upper structures: the left hand plays a pair of chord tones, close, and the right hand a triad above it. On a
+ * dominant the pair is the tritone (3 and 7) and the triad sits right on top of it (the inversion that starts on the
+ * first triad tone above): II for 9 #11 13, ♭VI for b13 #9, ♯iv minor for 13 b9 #11. On maj7, m7 and 7sus (see
+ * `otherPlans`) the triad may take any inversion within the octave above the left hand (B♭maj7: D G | F A C or
+ * D G | A C F). Other chords use rootless A/B.
  */
 export function upperShapes(c: Chord): Shape[] {
-  if (!c.dominant || c.third !== 4 || c.type !== '7') return rootlessShapes(c);
   const out: Shape[] = [];
-  for (const t of upperTriads(c)) {
-    for (const lh of [[c.third, c.seventh], [c.seventh, c.third]]) {
-      // the triad sits right on the tritone: the inversion whose bottom note is the first triad tone above it
-      const above = (r: number) => mod(r - lh[1], 12);
-      const i = t.rels.indexOf([...t.rels].sort((a, b) => above(a) - above(b))[0]);
-      const tri = [...t.rels.slice(i), ...t.rels.slice(0, i)];
-      out.push({ name: `${t.name} triad`, rels: [...lh, ...tri], primary: true, gaps: [0, 0, 0, 0] });
+  if (c.dominant && c.third === 4 && c.type === '7') {
+    for (const t of upperTriads(c)) {
+      for (const lh of [[c.third, c.seventh], [c.seventh, c.third]]) {
+        out.push({ name: `${t.name} triad`, rels: [...lh, ...triadFrom(t, lh[1], 0)], primary: true, gaps: [0, 0, 0, 0] });
+      }
+    }
+    return dedupe(out);
+  }
+  const plans = otherPlans(c);
+  if (!plans) return rootlessShapes(c);
+  for (const { t, lh, primary } of plans) {
+    for (const pair of [lh, [lh[1], lh[0]]]) {
+      for (let i = 0; i < 3; i++) {
+        out.push({ name: `${t.name} triad`, rels: [...pair, ...triadFrom(t, pair[1], i)], primary, gaps: [0, 0, 0, 0] });
+      }
     }
   }
   return dedupe(out);
@@ -499,10 +540,9 @@ export function shellFourthsShapes(c: Chord): Shape[] {
 }
 
 /**
- * Six notes, root on the bottom. Minor chords: Kenny Barron's two stacks of 5ths a half step apart, R 5 9 | ♭3 7 11
- * (Dm11: D A E | F C G), or the root and 5th under a close right hand. Major: the root and 5th under 3 7 9 13
- * (the lydian Barron, R 5 9 | 3 7 ♯11, an occasional choice). Dominants: the root, 5th and 7th under the 3rd and
- * two colours; with no natural 5th (altered, ♯5, ♭5) the root and 7th under four. Sixth, augmented-major and
+ * Six notes, root on the bottom, Kenny Barron's: minor chords two stacks of 5ths a half step apart, R 5 9 | ♭3 7 11
+ * (Dm11: D A E | F C G); major chords the lydian Barron, a whole step apart, R 5 9 | 3 7 ♯11 (Cmaj7: C G D | E B F♯). A
+ * written 13 (Am13, Cmaj13) takes the root and 5th under 3 7 9 13. Dominants: the root, 5th and 7th under the 3rd and two colours; with no natural 5th (altered, ♯5, ♭5) the root and 7th under four. Sixth, augmented-major and
  * diminished chords have only five notes to give: the root under a rootless voicing.
  */
 export function sixShapes(c: Chord): Shape[] {
@@ -512,17 +552,15 @@ export function sixShapes(c: Chord): Shape[] {
     for (const inv of inversions(rh)) { out.push({ name, rels: [...lh, ...inv], primary }); lhOf.set([...lh, ...inv].join(), lh.length); }
   };
   const { ninths, fifths } = rootlessColors(c);
+  const barron = (rels: number[], name: string) => { out.push({ name, rels, primary: true }); lhOf.set(rels.join(), 3); };
   if (c.type === 'm7' || c.type === 'm6' || c.type === 'mMaj7') {
-    out.push({ name: 'stacked 5ths', rels: [0, 7, 2, 3, c.seventh, 5], primary: true });
-    lhOf.set([0, 7, 2, 3, c.seventh, 5].join(), 3);
-    spread([0, 7], [3, c.seventh, 2, 5], 'R·5 spread', true);
-    if (c.flags.n13) spread([0, 7], [3, c.seventh, 2, 9], 'R·5 spread (13)', true); // dorian: the 13 for the 11
+    barron([0, 7, 2, 3, c.seventh, 5], 'stacked 5ths');
+    if (c.flags.n13) spread([0, 7], [3, c.seventh, 2, 9], 'R·5 spread (13)', true); // a written 13: Barron has none
   } else if (c.type === 'm7b5') {
     spread([0, 6, 10], [3, 5, 8], 'R·♭5·7 spread', true);
   } else if (c.type === 'maj7' && c.fifths.includes(7)) {
-    spread([0, 7], [4, 11, 2, 9], 'R·5 spread', true);
-    out.push({ name: 'stacked 5ths (lydian)', rels: [0, 7, 2, 4, 11, 6], primary: false });
-    lhOf.set([0, 7, 2, 4, 11, 6].join(), 3);
+    barron([0, 7, 2, 4, 11, 6], 'stacked 5ths (lydian)');
+    if (c.flags.n13) spread([0, 7], [4, 11, 2, 9], 'R·5 spread (13)', true);
   } else if ((c.type === '7' || c.type === 'aug') && c.third === 5) {
     spread([0, 7, 10], [5, 2, 9], 'R·5·7 spread', true);
   } else if ((c.type === '7' || c.type === 'aug') && c.fifths.includes(7)) {
@@ -615,6 +653,9 @@ export function neoSoulWideShapes(c: Chord): Shape[] {
   }
   // six notes where the chord has them; a sixth chord has five to give (C6: C G | A D E)
   const size = Math.max(0, ...out.map((x) => x.sh.rels.length));
-  const shapes = playableSpreads(out.filter((x) => size >= 5 && x.sh.rels.length === size && new Set(x.sh.rels).size === size));
+  // a half-diminished chord's ♭13 stays inside: on top it's heard as the root of the dominant the chord voices
+  // (Bm7♭5 is G9 without its G: B A | D E F G sounds like G9/B), so B A | E F G D, not B A | D E F G
+  const topOk = (sh: Shape) => !(c.type === 'm7b5' && sh.rels[sh.rels.length - 1] === 8);
+  const shapes = playableSpreads(out.filter((x) => size >= 5 && x.sh.rels.length === size && new Set(x.sh.rels).size === size && topOk(x.sh)));
   return shapes.length ? dedupe(shapes) : sixShapes(c);
 }

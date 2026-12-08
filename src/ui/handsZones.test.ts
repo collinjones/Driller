@@ -13,4 +13,11 @@ describe('handZones', () => {
     expect(z.map((x) => x.cls)).toEqual(['rh']);
     expect(handHandles(with_({ mode: 'lines', lineKind: 'runs' }))[0].aria).not.toMatch(/left hand/);
   });
+  it("Together's targets and solo: both hands' zones, only the split to drag (no run to turn at a top)", () => {
+    for (const togetherKind of ['targets', 'solo'] as const) {
+      expect(handZones(with_({ mode: 'together', togetherKind })).map((z) => z.cls)).toEqual(['lh', 'rh']);
+      expect(handHandles(with_({ mode: 'together', togetherKind })).map((h) => h.id)).toEqual(['runSplit']);
+    }
+    expect(handHandles(with_({ mode: 'together', togetherKind: 'runs' })).map((h) => h.id)).toEqual(['runSplit', 'runTop']);
+  });
 });

@@ -9,7 +9,7 @@ import { scaleOffset, scaleStep, type Dir } from './runs';
 
 /** A device the player can turn on or off. The scale is the glue between them and is always on. */
 export type Device =
-  | 'enclosure' | 'chromatic' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths' | 'displace'
+  | 'enclosure' | 'chromatic' | 'bebop' | 'arpeggio' | 'pivot' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths' | 'displace'
   | 'triplets' | 'grace' | 'space' | 'syncopation';
 
 /** Notes: which pitches a line takes. Rhythm: how it's placed in time. */
@@ -20,6 +20,7 @@ export const DEVICES: DeviceInfo[] = [
   { id: 'chromatic', name: 'Chromatic', kind: 'notes', tip: 'Slide into a target by half step, from below or above, or by two half steps in a row (D D♯ → E).' },
   { id: 'bebop', name: 'Bebop scales', kind: 'notes', tip: 'The chord\'s scale with one passing tone added, so chord tones fall on the beats: the major 7th on a dominant, the ♯5 on a major chord, the major 3rd on a minor 7th.' },
   { id: 'arpeggio', name: 'Arpeggios', kind: 'notes', tip: 'Up or down the chord\'s tones and its 9th: 1 3 5 7 9, 3 5 7 9.' },
+  { id: 'pivot', name: 'Pivots', kind: 'notes', tip: 'A pivot arpeggio, as Barry Harris taught it: up the chord, but the second note drops an octave and the line carries on up from there (C, the E below, G B over Cmaj7). The same notes as the arpeggio, a zigzag like a horn line. Coming down, the second note jumps up an octave.' },
   { id: 'digital', name: '1-2-3-5', kind: 'notes', tip: 'Four-note cells built on chord tones: 1 2 3 5 going up, 5 3 2 1 coming down.' },
   { id: 'dominant', name: 'Dominant ♭9', kind: 'notes', tip: 'On a dominant: 3 5 ♭7 ♭9, a diminished 7th chord from the 3rd. The ♭9 falls a half step onto the next chord.' },
   { id: 'blues', name: 'Blues', kind: 'notes', tip: 'The blues scale over the chord: the ♭3 rubbing against the 3 on major and dominant chords (1 2 ♭3 3 5 6), the ♭5 on minor ones (1 ♭3 4 ♭5 5 ♭7).' },
@@ -56,7 +57,7 @@ export type Figure =
   | 'target'
   | 'enc-above-below' | 'enc-chromatic' | 'enc-below-above' | 'enc-three'
   | 'chr-below' | 'chr-above' | 'dbl-chr-below' | 'dbl-chr-above'
-  | 'pickup' | 'scale' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths' | 'triplet';
+  | 'pickup' | 'scale' | 'bebop' | 'arpeggio' | 'pivot' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths' | 'triplet';
 
 export const FIGURE_NAMES: Record<Figure, string> = {
   target: 'target',
@@ -72,6 +73,7 @@ export const FIGURE_NAMES: Record<Figure, string> = {
   scale: 'scale',
   bebop: 'bebop scale',
   arpeggio: 'arpeggio',
+  pivot: 'pivot arpeggio',
   digital: '1-2-3-5',
   dominant: 'dominant ♭9 arpeggio',
   blues: 'blues scale',
@@ -85,7 +87,7 @@ export const FIGURE_DEVICE: Record<Figure, Device | null> = {
   target: null, pickup: null, scale: null,
   'enc-above-below': 'enclosure', 'enc-chromatic': 'enclosure', 'enc-below-above': 'enclosure', 'enc-three': 'enclosure',
   'chr-below': 'chromatic', 'chr-above': 'chromatic', 'dbl-chr-below': 'chromatic', 'dbl-chr-above': 'chromatic',
-  bebop: 'bebop', arpeggio: 'arpeggio', digital: 'digital', dominant: 'dominant', blues: 'blues', pentatonic: 'pentatonic', fourths: 'fourths',
+  bebop: 'bebop', arpeggio: 'arpeggio', pivot: 'pivot', digital: 'digital', dominant: 'dominant', blues: 'blues', pentatonic: 'pentatonic', fourths: 'fourths',
   triplet: 'triplets',
 };
 
@@ -121,7 +123,7 @@ export function approachesInto(target: number, pcs: readonly number[], devices: 
 
 // ------------------------------------------------------------------ flow figures
 
-export type Flow = 'scale' | 'bebop' | 'arpeggio' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths';
+export type Flow = 'scale' | 'bebop' | 'arpeggio' | 'pivot' | 'digital' | 'dominant' | 'blues' | 'pentatonic' | 'fourths';
 
 export interface FlowContext {
   chord: Chord;
@@ -165,6 +167,7 @@ export function flowsFor(c: Chord, devices: readonly Device[]): Flow[] {
   const out: Flow[] = ['scale'];
   if (devices.includes('bebop')) out.push('bebop');
   if (devices.includes('arpeggio')) out.push('arpeggio');
+  if (devices.includes('pivot')) out.push('pivot');
   if (devices.includes('digital')) out.push('digital');
   if (devices.includes('dominant') && c.dominant) out.push('dominant');
   // the blues over what it suits: dominants, minor 7ths, 6 chords (not a major 7th's natural 7th, or a diminished chord)
@@ -209,6 +212,17 @@ export function flowNotes(flow: Flow, from: number, k: number, dir: Dir, turn: n
       }
       n = scaleStep(n, (-d) as Dir, x.pcs); // a step back, and the next stack the other way
       d = (-d) as Dir;
+    }
+    return out;
+  }
+  if (flow === 'pivot') {
+    // up (or down) the chord tones, the second note of each four an octave the other way: C, the E below, G B
+    const set = x.chord.tonePcs;
+    let n = from;
+    for (let i = 0; i < k; i++) {
+      n = scaleStep(n, dir, set);
+      if (i % 4 === 1 && i + 1 < k) n -= 12 * dir; // never a leap left hanging at the end
+      out.push(n);
     }
     return out;
   }

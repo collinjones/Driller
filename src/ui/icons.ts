@@ -26,15 +26,25 @@ function flat(x: number, cy: number): string {
   const f = (v: number) => +v.toFixed(2);
   return `<path d="M${x} ${f(cy - 4)}V${f(cy + 1.3)}C${f(x + 2.9)} ${f(cy + 0.1)} ${f(x + 2.5)} ${f(cy - 2)} ${x} ${f(cy - 0.5)}" stroke-width="1.1"/>`;
 }
+/** An open hand (a right hand, thumb on its left): Hand span, and twice for Together. */
+const HAND = 'M5.2 14.2C3.6 12.8 2.6 11 2.6 9V7.6a1 1 0 0 1 2 0V9M4.6 9V3.8a1 1 0 0 1 2 0V8M6.6 8V2.8a1 1 0 0 1 2 0V8M8.6 8V3.4a1 1 0 0 1 2 0V9M10.6 9V5.6a1 1 0 0 1 2 0V10c0 2-.8 3.2-1.8 4.2';
 /** A Roman V, on the left. */
 const V = P('M1.6 3.4 4.4 12.6 7.2 3.4');
 
 const ICONS = {
-  /** Drill: what you're aiming at. */
+  /** Drill, Targets: what you're aiming at. */
   target: '<circle cx="8" cy="8" r="6.3"/><circle cx="8" cy="8" r="3.2"/><circle class="fill" cx="8" cy="8" r="1"/>',
-  /** Targets: a bullseye with an arrow in it. */
-  bullseye: '<circle cx="6.8" cy="9.2" r="5.4"/><circle cx="6.8" cy="9.2" r="2.6"/><circle class="fill" cx="6.8" cy="9.2" r="0.9"/>'
-    + P('M6.8 9.2 14 2M11.6 1.6v2.8h2.8M13.2 .9v2h2'),
+  /** Lines: a melody, three eighth notes rising under one beam. */
+  melody: head(3.6, 12.4, 1.35) + head(8, 10.6, 1.35) + head(12.4, 8.8, 1.35)
+    + P('M5.3 12V4.4M9.7 10.2V2.9M14.1 8.4V1.6') + '<path class="fill" d="M5.3 3.6 14.1 .9v2.2L5.3 5.8z"/>',
+  /** Comping: a chord on a staff, three notes stacked on one stem. */
+  chordStem: chord(3, 7, 1.4, 14.6) + P('M9.05 11.9V1.4'),
+  /** Together: the Hand icon twice, the left hand its mirror, thumbs in. */
+  hands: `<path transform="matrix(-.7 0 0 .7 9.32 2.4)" d="${HAND}"/><path transform="matrix(.7 0 0 .7 6.68 2.4)" d="${HAND}"/>`,
+  /** Runs: a running shoe. */
+  shoe: P('M1.6 6.2c1.4.2 2.6-.4 3.4-1.6l.8-1.2 1.6.8-.6 1.4c1.4 1 3 1.6 4.8 1.8 1.4.2 2.8 1 2.8 2.6v1.6H1.6z') + P('M1.6 11.6h13.2v1.6H1.6z') + P('M7.4 6.6l1.4-.4M8.6 7.6l1.4-.4'),
+  /** Generate solo: an idea, a light bulb. */
+  bulb: P('M8 1.8a4.4 4.4 0 0 0-2.6 8c.6.5.9 1 .9 1.7v.5h3.4v-.5c0-.7.3-1.2.9-1.7A4.4 4.4 0 0 0 8 1.8z') + P('M6.3 13.6h3.4M6.9 15h2.2'),
   /** Changes: a row of bars. */
   bars: P('M1.5 4.5h13M1.5 11.5h13M1.5 4.5v7M6 4.5v7M10 4.5v7M14.5 4.5v7'),
   /** Time: a metronome. */
@@ -48,6 +58,11 @@ const ICONS = {
   /** Auto-play: play. */
   play: '<circle cx="8" cy="8" r="6.3"/><path class="fill" d="M6.6 5.2v5.6L11 8z"/>',
   /** Mixer: faders. */
+  /** Bass guitar: an offset body with two horns, a long neck, the head with its pegs on one side; on the diagonal. */
+  bass: '<g transform="translate(8 8) rotate(45) scale(.8) translate(-8 -7.6)" stroke-width="1.7"><path d="M7.2 10.4C6.8 9.6 6.2 8.4 5.3 8.4 4.4 8.4 4.3 10 4.6 11.4 4.8 12.4 3.6 13.4 3.8 15 4 16.8 6 17.6 8 17.6S12.2 16.8 12.2 15C12.2 13.6 11.2 12.8 11.4 11.6 11.6 10.6 11.6 9.6 10.9 9.6 10.2 9.6 9.4 10.4 8.8 10.8"/><path d="M8 0V12.2"/><path class="fill" d="M7.1 .4 7.3-2.8H9L8.9.4z"/><path stroke-width="1.4" d="M9 -2.2h1.3M9 -.8h1.3"/></g>',
+  /** Guitar: a waisted body, a soundhole, a short neck and its head; on the diagonal, as the bass. */
+  guitar: '<g transform="translate(8 8) rotate(45) scale(.84) translate(-8 -8.9)" stroke-width="1.7"><path d="M8 7.6C10.6 7.6 11.4 9 11 10.4 10.8 11.2 10.3 11.5 10.6 12 12.4 12.8 12.6 14.6 12.2 15.6 11.6 17 10 17.6 8 17.6S4.4 17 3.8 15.6C3.4 14.6 3.6 12.8 5.4 12 5.7 11.5 5.2 11.2 5 10.4 4.6 9 5.4 7.6 8 7.6z"/><path d="M8 2.6V10.2"/><rect class="fill" x="6.9" y=".2" width="2.2" height="3.2" rx=".6"/><circle cx="8" cy="11.4" r="1.1" stroke-width="1.4"/></g>',
+  drums: '<ellipse cx="8" cy="8.6" rx="5.8" ry="1.9"/>' + P('M2.2 8.6v3.8a5.8 1.9 0 0 0 11.6 0V8.6') + '<path class="thin" d="M5 10.3v3.5M8 10.5v3.9M11 10.3v3.5"/>' + P('M3.4 1.6 8.6 6.2M12.6 1.6 7.4 6.2'),
   sliders: P('M3 2v12M8 2v12M13 2v12') + '<rect class="fill" x="1.3" y="8.6" width="3.4" height="2.4" rx=".6"/><rect class="fill" x="6.3" y="4" width="3.4" height="2.4" rx=".6"/><rect class="fill" x="11.3" y="7" width="3.4" height="2.4" rx=".6"/>',
   pencil: P('M10.6 2.4l3 3-8.2 8.2H2.4v-3z') + P('M9 4l3 3'),
   /** Save: a bookmark with a plus. */
@@ -120,11 +135,14 @@ const ICONS = {
   /** Range: a stretch of keys between two ends. */
   range: P('M2 2.4h12M2 2.4v2.2M14 2.4v2.2') + '<rect x="2" y="7" width="12" height="7" rx=".8"/>' + P('M6 7v7M10 7v7'),
   /** Hand span: an open hand. */
-  hand: P('M5.2 14.2C3.6 12.8 2.6 11 2.6 9V7.6a1 1 0 0 1 2 0V9M4.6 9V3.8a1 1 0 0 1 2 0V8M6.6 8V2.8a1 1 0 0 1 2 0V8M8.6 8V3.4a1 1 0 0 1 2 0V9M10.6 9V5.6a1 1 0 0 1 2 0V10c0 2-.8 3.2-1.8 4.2'),
+  hand: P(HAND),
   /** No mud: a mud splat, drops flying off (low notes spread wide, close ones only higher up). */
   mud: '<path d="M10.32 6.94C10.54 7.15 11.31 6.95 11.74 7.09C12.18 7.24 12.7 7.51 12.94 7.82C13.19 8.13 13.23 8.59 13.2 8.96C13.17 9.33 13.03 9.76 12.77 10.05C12.51 10.35 12.04 10.59 11.64 10.74C11.24 10.89 10.65 10.79 10.39 10.95C10.12 11.1 10.14 11.36 10.04 11.67C9.93 11.98 9.95 12.54 9.77 12.81C9.58 13.09 9.23 13.24 8.93 13.31C8.62 13.39 8.25 13.39 7.94 13.26C7.64 13.13 7.34 12.77 7.1 12.53C6.87 12.29 6.86 11.75 6.53 11.8C6.2 11.86 5.59 12.65 5.11 12.84C4.63 13.04 4.03 13.08 3.63 12.97C3.23 12.85 2.91 12.49 2.7 12.15C2.49 11.81 2.35 11.36 2.39 10.95C2.42 10.53 2.63 10.03 2.93 9.66C3.23 9.28 3.99 8.99 4.19 8.7C4.39 8.42 4.2 8.25 4.12 7.96C4.03 7.66 3.69 7.24 3.68 6.92C3.67 6.61 3.86 6.29 4.05 6.07C4.25 5.84 4.54 5.63 4.84 5.56C5.15 5.49 5.59 5.63 5.9 5.65C6.2 5.66 6.44 5.79 6.67 5.63C6.9 5.47 7.02 4.99 7.29 4.69C7.55 4.39 7.92 3.97 8.26 3.85C8.6 3.72 9.01 3.82 9.33 3.95C9.65 4.08 9.98 4.32 10.17 4.63C10.35 4.94 10.42 5.43 10.44 5.82C10.47 6.2 10.11 6.72 10.32 6.94z"/><path class="thin" d="M4.41 3.48L2.93 2.51A0.85 0.85 0 1 1 4.25 1.72z"/><path class="thin" d="M11.98 4.42L12.49 2.95A0.75 0.75 0 1 1 13.45 3.91z"/><circle class="thin" cx="14" cy="13.8" r="0.7"/>',
   /** Warning: an exception. */
   warn: P('M8 2 14.6 13.6H1.4z') + P('M8 6.4v3.6') + '<circle class="fill" cx="8" cy="11.8" r=".85"/>',
+  /** Sources: where each bar comes from, a list of records. */
+  sources: '<circle cx="4.2" cy="4" r="2.2"/><circle class="fill" cx="4.2" cy="4" r=".6"/><circle cx="4.2" cy="11.6" r="2.2"/><circle class="fill" cx="4.2" cy="11.6" r=".6"/>'
+    + P('M8.4 3h6M8.4 5.2h4M8.4 10.6h6M8.4 12.8h4'),
   /** You: your own settings. */
   user: '<circle cx="8" cy="5.2" r="2.8"/>' + P('M2.6 14.2c.6-3 2.8-4.6 5.4-4.6s4.8 1.6 5.4 4.6'),
 } as const;

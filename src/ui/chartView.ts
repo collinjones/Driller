@@ -1,6 +1,8 @@
 // The chart grid: bars, chord names, one mark per graded beat, current-position highlight.
 import { barGroups, pageBars, pageBeat, type Chart } from '../core/chart';
 import { pretty } from './format';
+import { fillIcons } from './icons';
+import { WORD_SHORT, wordInk } from './wordInk';
 
 /** Bars per row of the chart grid (see .chart in styles.css). */
 const PER_ROW = 4;
@@ -12,6 +14,34 @@ const LONG_PRESS_MS = 400;
 const TOUCH_SLOP = 10;
 /** A finger or a pencil: no hover, so a press stands in for it. */
 const byFinger = (e: PointerEvent) => e.pointerType === 'touch' || e.pointerType === 'pen';
+
+/** A bar's piece of a stitched solo, as the chart's ribbon draws it. */
+export interface StitchCell {
+  colour: number;
+  kind: 'start' | 'continues' | 'splice' | 'breath' | 'rest';
+  rest: boolean;
+  piece: number;
+  /** Beats of the bar it fills. */
+  beats: number;
+  /** Where the piece starts: its player and tune. */
+  label: string;
+  head: string;
+  body: string;
+  /** The piece being played. */
+  now?: boolean;
+  /** Notes in it were moved to fit the chord scale (Adjust). */
+  adjusted?: boolean;
+  /** The jazz words heard in it (core/stitch `Word`s), shown as chips under the ribbon. */
+  words?: readonly string[];
+  /** The cell locked (the dice keeps it), picked to reroll (the dice rerolls only the picked). */
+  locked?: boolean;
+  picked?: boolean;
+  /** The cell's index in the solo (what its lock and dice act on), and whether they're shown. */
+  cell?: number;
+  buttons?: boolean;
+  /** Being made anew (a new solo is stitching): scrambling in place, no buttons, nothing to hear or read. */
+  scramble?: boolean;
+}
 
 export class ChartView {
   private chart: Chart | null = null;
@@ -47,6 +77,11 @@ export class ChartView {
   private offTap: { id: number; x: number; y: number } | null = null;
   /** A chord was clicked: start there (its chart-local start beat). */
   onPick: ((chartBeat: number) => void) | null = null;
+  /** A stitched piece's ribbon clicked (its index in the solo's pieces). */
+  onStitch: ((piece: number) => void) | null = null;
+  /** A ribbon cell's lock clicked; its dice clicked (pick it to reroll, or not): the cell's index in the solo. */
+  onStitchLock: ((cell: number) => void) | null = null;
+  onStitchPick: ((cell: number) => void) | null = null;
   /** A bar was shift-clicked (its index): picking a section to loop. */
   onBarShift: ((bar: number) => void) | null = null;
 
@@ -131,6 +166,13 @@ export class ChartView {
     el.addEventListener('contextmenu', (e) => { if (press) e.preventDefault(); }); // a long press isn't a right-click
     el.addEventListener('click', (e) => {
       if (this.swallowClick) { this.swallowClick = false; this.touchPick = null; return; }
+      const lk = (e.target as HTMLElement).closest<HTMLElement>('.stitches button.lk[data-lock]');
+      if (lk) { this.touchPick = null; lk.blur(); this.onStitchLock?.(Number(lk.dataset.lock)); return; }
+      const rr = (e.target as HTMLElement).closest<HTMLElement>('.stitches button.rr[data-reroll]');
+      if (rr) { this.touchPick = null; rr.blur(); this.onStitchPick?.(Number(rr.dataset.reroll)); return; }
+      const rib = (e.target as HTMLElement).closest<HTMLElement>('.stitches .st[data-piece], .stwords .sw[data-piece]');
+      if (rib) { this.touchPick = null; if (!rib.classList.contains('rest')) this.onStitch?.(Number(rib.dataset.piece)); return; }
+      if ((e.target as HTMLElement).closest('.stitches, .stwords')) { this.touchPick = null; return; }
       const sc = (e.target as HTMLElement).closest<HTMLElement>('button.sc');
       if (sc) { this.onScale?.(Number(sc.dataset.seg), sc); return; }
       const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-ab]');
@@ -176,7 +218,26 @@ export class ChartView {
     this.hovered?.classList.remove('hover');
     this.hovered = sp;
     sp?.classList.add('hover');
+    this.playCue(sp);
     this.onHover?.(sp ? Number(sp.dataset.beat) : null, sp);
+  }
+
+  /**
+   * A play badge on the hovered chord's corner: a click plays from here. In its bar's tile, not the label (which clips
+   * what's outside it, for its ellipsis).
+   */
+  private playCue(sp: HTMLElement | null): void {
+    for (const c of this.el.querySelectorAll('.play-cue')) c.remove();
+    const tile = sp?.closest<HTMLElement>('.bar');
+    if (!sp || !tile) return;
+    const t = tile.getBoundingClientRect(), r = sp.getBoundingClientRect();
+    const cue = document.createElement('i');
+    cue.className = 'play-cue';
+    cue.setAttribute('aria-hidden', 'true');
+    // on the label's top-right corner, kept inside the tile (the chart clips what's above its first row)
+    cue.style.left = `${Math.min(tile.clientWidth - 19, r.right - t.left - tile.clientLeft - 8)}px`;
+    cue.style.top = `${Math.max(2, r.top - t.top - tile.clientTop - 9)}px`;
+    tile.appendChild(cue);
   }
 
   /**
@@ -339,6 +400,157 @@ export class ChartView {
     }
   }
 
+  /**
+   * Under each bar, a stitched solo's ribbon (`cell(playedBar)`: its cells, one for a bar of up to 4 beats, two or
+   * three for a longer one: colour, how each joins the cell before, a label where a piece starts, the card's words;
+   * none: an empty bar); null clears them. With repeats, a written bar shows
+   * the time through in view (the one being played, else the first).
+   */
+  setStitches(cell: ((playedBar: number) => StitchCell[]) | null): void {
+    this.el.classList.toggle('with-stitches', !!cell);
+    for (const r of this.el.querySelectorAll('.stitches, .stwords')) r.remove();
+    if (!cell || !this.chart) return;
+    const chart = this.chart, form = chart.form;
+    const writtenOf = (i: number) => (form ? form.played[i].written : i);
+    const byTile = new Map<HTMLElement, Map<number, number>>();
+    for (const [i, tile] of this.barEls) {
+      const m = byTile.get(tile) ?? new Map<number, number>();
+      byTile.set(tile, m);
+      const w = writtenOf(i), cur = m.get(w);
+      if (cur === undefined || (i <= this.lastPlayed && i > cur) || (cur > this.lastPlayed && i < cur)) m.set(w, i);
+    }
+    for (const [tile, m] of byTile) {
+      const row = document.createElement('div');
+      row.className = 'stitches';
+      // under the ribbon, each cell's words as chips in their colours, lined up with its cell
+      const wrow = document.createElement('div');
+      wrow.className = 'stwords';
+      for (const w of [...m.keys()].sort((a, b) => a - b)) {
+        const i = m.get(w)!;
+        const cs = cell(i);
+        if (!cs.length) {
+          const st = document.createElement('b'); st.className = 'st none'; st.style.flex = String(chart.bars[i].beats); row.appendChild(st);
+          const sw = document.createElement('span'); sw.className = 'sw'; sw.style.flex = String(chart.bars[i].beats); wrow.appendChild(sw);
+        }
+        for (const c of cs) {
+          const sw = document.createElement('span');
+          sw.className = `sw k-${c.kind}`;
+          sw.style.flex = String(c.beats);
+          if (!c.scramble) sw.dataset.piece = String(c.piece);
+          if (c.rest) sw.classList.add('rest');
+          if (c.scramble) sw.classList.add('scramble');
+          for (const word of c.scramble ? [] : c.words ?? []) {
+            const chip = document.createElement('em');
+            chip.textContent = WORD_SHORT[word] ?? word;
+            chip.style.setProperty('--wc', wordInk(word));
+            chip.dataset.word = word;
+            sw.appendChild(chip);
+          }
+          if (c.words?.length && !c.scramble) { sw.dataset.tip = c.head; sw.dataset.tipBody = c.body; sw.dataset.tipLines = ''; sw.dataset.tipStay = ''; }
+          wrow.appendChild(sw);
+          const st = document.createElement('b');
+          st.style.flex = String(c.beats);
+          st.className = `st sc${c.colour % 8} k-${c.kind}${c.rest ? ' rest' : ''}${c.now ? ' now' : ''}${c.adjusted ? ' adj' : ''}${c.locked ? ' locked' : ''}${c.picked ? ' picked' : ''}${c.scramble ? ' scramble' : ''}`;
+          if (c.scramble) {
+            // a new piece being stitched here: its colours and letters shuffle in place till it's made
+            st.style.setProperty('--sd', `${(Math.random() * -0.9).toFixed(2)}s`);
+            if (c.label) { const l = document.createElement('i'); l.textContent = c.label; l.dataset.text = c.label; st.appendChild(l); }
+            row.appendChild(st);
+            continue;
+          }
+          st.dataset.tip = c.head;
+          st.dataset.tipBody = c.body;
+          st.dataset.tipLines = '';
+          st.dataset.tipStay = '';
+          st.dataset.piece = String(c.piece);
+          if (c.label) { const l = document.createElement('i'); l.textContent = c.label; st.appendChild(l); }
+          if (c.adjusted) { const d = document.createElement('s'); d.className = 'adj'; st.appendChild(d); } // notes moved to fit the scale
+          if (c.buttons && c.cell !== undefined) {
+            // each cell its own lock and dice: a bar of a longer piece can be kept or rerolled alone
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'lk';
+            b.dataset.lock = String(c.cell);
+            const on = !!c.locked;
+            b.dataset.icon = on ? 'lock' : 'unlock';
+            b.setAttribute('aria-pressed', String(on));
+            b.setAttribute('aria-label', on ? 'Unlock' : 'Lock');
+            b.dataset.tip = on ? 'Locked: the dice keeps this bar. Click to unlock' : 'Lock this bar: the dice keeps it as it is';
+            st.appendChild(b);
+            if (!on) {
+              const r = document.createElement('button');
+              r.type = 'button';
+              r.className = 'rr';
+              r.dataset.reroll = String(c.cell);
+              r.dataset.icon = 'dice';
+              r.setAttribute('aria-pressed', String(!!c.picked));
+              r.setAttribute('aria-label', 'Pick to reroll');
+              r.dataset.tip = c.picked ? 'Picked to reroll: Reroll makes new bars for the picked ones. Click to unpick'
+                : 'Pick this bar to reroll: Reroll then makes new bars for the picked ones, keeping the rest';
+              st.appendChild(r);
+            }
+          }
+          row.appendChild(st);
+        }
+      }
+      tile.appendChild(row);
+      tile.appendChild(wrow); // empty too, so the tiles stay level
+    }
+    for (const row of this.el.querySelectorAll<HTMLElement>('.stitches')) fillIcons(row);
+    this.scramble();
+    this.drawMetronome();
+  }
+
+  private scrambling = 0;
+
+  /** The labels of pieces being stitched: their letters shuffle till the new solo is drawn. */
+  private scramble(): void {
+    clearInterval(this.scrambling);
+    this.scrambling = 0;
+    const labels = [...this.el.querySelectorAll<HTMLElement>('.stitches .st.scramble i[data-text]')];
+    if (!labels.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz♭♯·';
+    this.scrambling = window.setInterval(() => {
+      if (!labels[0].isConnected) { clearInterval(this.scrambling); this.scrambling = 0; return; }
+      for (const l of labels) l.textContent = [...l.dataset.text!].map((ch) => (ch === ' ' || Math.random() < 0.25 ? ch : abc[Math.floor(Math.random() * abc.length)])).join('');
+    }, 70);
+  }
+
+  private metro: { piece: number; bpm: number; t0: number } | null = null;
+
+  /**
+   * A little metronome over a stitched piece while it's heard as played (null: none): its pendulum swings at the
+   * tempo it's heard at, one swing a beat, at an end of its swing on each beat from `t0` (performance.now() of beat 1).
+   */
+  setMetronome(m: { piece: number; bpm: number; t0: number } | null): void {
+    this.metro = m;
+    this.drawMetronome();
+  }
+
+  private drawMetronome(): void {
+    for (const e of this.el.querySelectorAll('.metro')) e.remove();
+    const m = this.metro;
+    const st = m && this.el.querySelector<HTMLElement>(`.stitches .st[data-piece="${m.piece}"]`);
+    if (!m || !st) return;
+    const el = document.createElement('span');
+    el.className = 'metro';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.setProperty('--beat', `${60 / m.bpm}s`);
+    el.style.setProperty('--delay', `${(m.t0 - performance.now()) / 1000}s`); // past beat 1: starts mid-swing, in phase
+    el.innerHTML = '<svg viewBox="0 0 20 22" width="17" height="19"><path class="body" d="M5.5 20.5h9L12 2.5H8z"/>'
+      + '<path class="face" d="M7.2 17.5h5.6"/><g class="arm"><path d="M10 16.5V4"/><rect x="8.3" y="6.5" width="3.4" height="2.6" rx=".8"/></g>'
+      + '<circle class="pivot" cx="10" cy="16.5" r="1.1"/></svg>'
+      + `<b>${Math.round(m.bpm)}</b>`;
+    // on the ribbon's row (a cell clips what's outside it), over the right end of the piece's first cell
+    el.style.left = `${st.offsetLeft + st.offsetWidth - 2}px`;
+    st.parentElement!.appendChild(el);
+  }
+
+  /** Light the stitched piece being played (-1: none). */
+  nowStitch(piece: number): void {
+    for (const st of this.el.querySelectorAll<HTMLElement>('.stitches .st, .stwords .sw')) st.classList.toggle('now', piece >= 0 && st.dataset.piece === String(piece));
+  }
+
   /** Colour the mark for a chart-local beat. */
   mark(chartBeat: number, cls: MarkClass): void {
     const i = document.getElementById('mk-' + (this.chart ? pageBeat(this.chart, chartBeat) : chartBeat));
@@ -362,12 +574,25 @@ export class ChartView {
       this.curBar = b;
       if (b) {
         b.classList.add('cur');
-        b.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        this.revealBar(b);
       }
     }
     this.curMark?.classList.remove('now');
     this.curMark = document.getElementById('mk-' + pageBeat(this.chart, bar.startBeat + beatInBar));
     this.curMark?.classList.add('now');
+  }
+
+  /**
+   * Keep the bar being played in view inside the chart's own scroll box, never scrolling the page: the player leaves
+   * the page where they put it (scrollIntoView would scroll every ancestor, the window too).
+   */
+  private revealBar(b: HTMLElement): void {
+    const box = this.el;
+    if (box.scrollHeight <= box.clientHeight) return; // the whole chart shows: nothing to scroll
+    const top = b.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const bottom = top + b.offsetHeight;
+    if (top < box.scrollTop) box.scrollTo({ top, behavior: 'smooth' });
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTo({ top: bottom - box.clientHeight, behavior: 'smooth' });
   }
 
   /**

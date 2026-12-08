@@ -264,7 +264,7 @@ export class ChordMonitor {
       const names = n.map((m) => noteLbl(noteName(m, k)));
       big.textContent = n.length ? [...new Set(names)].join(' · ') : '—';
       const other = n.find((m) => (m - n[0]) % 12 !== 0);
-      sub.textContent = !n.length ? 'Play a chord' : other !== undefined ? intervalName(n[0], other) : n.length > 1 ? 'octave' : '';
+      sub.textContent = !n.length ? (this.s.instrument === 'piano' ? 'Play a chord' : 'Play a note') : other !== undefined ? intervalName(n[0], other) : n.length > 1 ? 'octave' : '';
       tones.innerHTML = '';
       alts.innerHTML = '';
     }

@@ -167,6 +167,14 @@ export function artLines(): string {
   return svg(`<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>` + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="3.5"/>`).join(''));
 }
 
+/** Invented solo: two phrases of uneven notes, high and low, a breath between them. */
+export function artSolo(): string {
+  const a = [[8, 26], [16, 20], [22, 22], [30, 12], [36, 16], [44, 10], [52, 18]];
+  const b = [[70, 28], [76, 22], [84, 24], [90, 14], [100, 8], [112, 16]];
+  const line = (pts: number[][]) => `<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>` + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="2.8"/>`).join('');
+  return svg(line(a) + line(b));
+}
+
 /** Comping: stacked voicings, one per chord. */
 export function artComping(): string {
   const stacks = [[30, 22, 14], [28, 20, 12, 6], [31, 23, 15], [29, 21, 13]];

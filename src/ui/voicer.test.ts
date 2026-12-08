@@ -1,8 +1,8 @@
 import { describe as suite, expect, it } from 'vitest';
 import { parseChord } from '../core/chords';
-import { defaultSpec, formOf, fromTemplate, type VoicingSpec } from '../core/customVoicings';
+import { cleanSpec, defaultSpec, formOf, fromTemplate, type VoicingSpec } from '../core/customVoicings';
 import { LH_RANGE, WIDE_RANGE } from '../core/voicings';
-import { applyControl, intervalWords, widthName, isDefault, resetSpec, preview, previewHtml, spanText, statusHtml, tryControl, voicerForm, widthAt, WIDTH_SIZES, widthPicker } from './voicer';
+import { blockedHtml, blockedReason, glanceHtml, applyControl, intervalWords, widthName, isDefault, resetSpec, preview, previewHtml, spanText, statusHtml, susNote, tryControl, voicerForm, widthAt, WIDTH_SIZES, widthPicker } from './voicer';
 
 const iiVI = ['Dm7', 'G7', 'Cmaj7'].map(parseChord);
 const LH = { ...LH_RANGE, reach: 14 };
@@ -13,7 +13,7 @@ suite('the form', () => {
     const html = voicerForm(defaultSpec('a'));
     expect(pressed(html, 'hands')).toEqual(['1']);
     expect(pressed(html, 'notes')).toEqual(['4']);
-    expect(pressed(html, 'root')).toEqual(['none']);
+    expect(pressed(html, 'root')).toEqual(['any']); // a new voicing: the root optional
     expect(pressed(html, 'tone:3')).toEqual(['must']);
     expect(pressed(html, 'tone:5')).toEqual(['may']);
     expect(html).not.toContain('data-k="lhNotes"'); // one hand: no split
@@ -162,7 +162,7 @@ suite('the preview', () => {
 });
 
 suite('no way into rules that can\'t hold', () => {
-  const s = defaultSpec('a'); // 4 notes, 3rd and 7th Must
+  const s: VoicingSpec = { ...defaultSpec('a'), root: 'none' }; // 4 notes, rootless, 3rd and 7th Must
   const blocked = (html: string, k: string, v: string) => new RegExp(`data-k="${k}" data-v="${v}" aria-pressed="false" aria-disabled="true"`).test(html);
   it('making a tone Must with too few notes raises the notes, and says so', () => {
     const t = tryControl({ ...s, notes: 2 }, 'tone:9', 'must');
@@ -177,12 +177,16 @@ suite('no way into rules that can\'t hold', () => {
     expect(blocked(html, 'notes', '3')).toBe(false);
     expect(html).toMatch(/2 notes: not now" data-tip-body="Can&#39;t|2 notes: not now" data-tip-body="Can't: 3 tones are Must/);
   });
-  it('a bottom note that\'s a Never tone, the last interval, a gap past an octave in one hand: greyed out', () => {
+  it('a bottom note that\'s a Never tone, the last interval: greyed out; a gap past an octave, in one hand, not offered', () => {
     const html = voicerForm({ ...s, tones: { ...s.tones, 5: 'never' }, steps: [5] });
     expect(blocked(html, 'bottom', '5')).toBe(true);
     expect(blocked(html, 'bottom', 'R')).toBe(true); // rootless
     expect(html).toMatch(/data-k="steps" data-v="5" aria-pressed="true" aria-disabled="true"/);
-    expect(blocked(html, 'steps', '12')).toBe(true);
+    expect(html).not.toContain('data-k="steps" data-v="12"');
+    expect(voicerForm({ ...s, hands: 2 })).toContain('data-k="steps" data-v="12"');
+    // one hand wider than an octave (a 9th) may leave a gap over one; at an octave or less, it isn't offered
+    expect(voicerForm({ ...s, steps: [5] }, 'all', [], 14)).toContain('data-k="steps" data-v="12"');
+    expect(voicerForm({ ...s, steps: [5] }, 'all', [], 12)).not.toContain('data-k="steps" data-v="12"');
     expect(tryControl(s, 'bottom', '5').blocked).toBe(null);
   });
   it('every option has a card', () => {
@@ -197,5 +201,88 @@ suite('no way into rules that can\'t hold', () => {
     expect(p.tone).toBe('warn');
     expect(p.fixes.length).toBeGreaterThan(0);
     expect(statusHtml(p)).toContain('data-fix="0"');
+  });
+});
+
+suite('May go sus, in the preview', () => {
+  const chords = ['Dm7', 'G7', 'Cmaj7'].map(parseChord);
+  it('says which dominants may go sus and spells a voicing it adds; nothing when off', () => {
+    const s = cleanSpec({ ...defaultSpec('t'), sus: true });
+    expect(susNote({ ...s, sus: false }, chords)).toBeUndefined();
+    expect(susNote(s, chords)).toMatch(/^May go sus: G7 may also be played sus, the 4th for the 3rd \(\d+ more voicings on G7, e\.g\. [A-G♭♯ ]+: [^)]*4[^)]*\)/);
+    expect(susNote(s, ['Dm7', 'G7b9', 'Cmaj7'].map(parseChord))).toMatch(/no plain dominant/);
+  });
+});
+
+suite('Spacing and Never together', () => {
+  it('toggles drops; Any clears them; a drop that takes more notes raises the count', () => {
+    const s = cleanSpec({ ...defaultSpec('t'), hands: 2, notes: 3 });
+    const t = tryControl(s, 'drop', 'drop3');
+    expect(t.spec.drops).toEqual(['drop3']);
+    expect(t.spec.notes).toBe(4);
+    expect(t.note).toMatch(/Notes: 4/);
+    expect(applyControl(applyControl(t.spec, 'drop', 'drop2'), 'dropsAny', '').drops).toEqual([]);
+    expect(pressed(voicerForm(t.spec), 'drop')).toEqual(['drop3']);
+  });
+  it('a drop widens a one-hand voicing past the octave', () => {
+    const t = tryControl(cleanSpec({ ...defaultSpec('t'), hands: 1, notes: 4, maxSpan: 12 }), 'drop', 'drop2');
+    expect(t.blocked).toBeNull();
+    expect(t.spec.maxSpan).toBe(16);
+    expect(t.note).toMatch(/wider than an octave/);
+  });
+  it('pairs: for All or a kind, shown as chips', () => {
+    const s = applyControl(cleanSpec(defaultSpec('t')), 'apart', 'R-9');
+    expect(s.apart).toEqual(['R-9']);
+    const m = applyControl(s, 'ka:minor', '5-13');
+    expect(m.kinds.minor?.apart).toEqual(['R-9', '5-13']);
+    expect(m.apart).toEqual(['R-9']);
+    expect(applyControl(s, 'apart', 'R-9').apart).toEqual([]);
+    expect(voicerForm(m, 'minor')).toContain('data-k="ka:minor" data-v="5-13"');
+  });
+});
+
+suite('Stacks per kind', () => {
+  const base = cleanSpec({ ...defaultSpec('t'), hands: 2, notes: 4, root: 'any', maxSpan: 28, stacks: [[5, 5, 5]] });
+  it('a kind\'s tab adds, takes away and turns off its own stacks; As All goes back', () => {
+    const a = applyControl(base, 'stackAdd:minor', '5,5,4');
+    expect(a.kinds.minor?.stacks).toEqual([[5, 5, 5], [5, 5, 4]]);
+    expect(a.stacks).toEqual([[5, 5, 5]]);
+    const off = applyControl(a, 'stacksOff:dominant', '');
+    expect(off.kinds.dominant?.stacks).toEqual([]);
+    expect(applyControl(off, 'stacksAll:minor', '').kinds.minor).toBeUndefined();
+    expect(applyControl(a, 'stackDel:minor', '5,5,5').kinds.minor?.stacks).toEqual([[5, 5, 4]]);
+  });
+  it('the tab shows its own stacks, marked, with As All', () => {
+    const a = applyControl(base, 'stackAdd:minor', '5,5,4');
+    const html = voicerForm(a, 'minor');
+    expect(html).toContain('data-k="stackDel:minor" data-v="5,5,4"');
+    expect(html).toContain('data-k="stacksAll:minor"');
+    expect(voicerForm(a, 'major')).toContain('data-k="stackDel:major" data-v="5,5,5"');
+  });
+});
+
+suite('at a glance', () => {
+  it('every rule on a line, each naming its row', () => {
+    const s = cleanSpec({ ...defaultSpec('t'), hands: 2, notes: 4, drops: ['drop2'], apart: ['R-9'], kinds: { half: { 9: 'never' } } });
+    const html = glanceHtml(s);
+    for (const row of ['Hands', 'Root', 'Tones', 'Width', 'Spacing', 'Keep apart', 'Left hand', 'Each hand', 'Avoid', 'Forms', 'Dominants', 'Smoothness']) expect(html).toContain(`data-go="${row}"`);
+    expect(html).toContain('drop 2');
+    expect(html).toContain('R+9');
+    expect(html).toContain('half-diminished'); // a kind set apart gets its own line
+    expect(html).toContain('class="vg-t never"');
+    expect(glanceHtml(cleanSpec(defaultSpec('t')))).not.toContain('data-go="Each hand"'); // one hand
+  });
+  it('greyed-out choices grouped by what blocks them', () => {
+    expect(blockedReason('Can\'t: the root is set to None: pick another Root first.')).toBe('the root is set to None: pick another Root first');
+    expect(blockedReason('P4 P4 spans 10. Can\'t: a half step on top.')).toBe('a half step on top');
+    const html = blockedHtml([
+      { row: 'Bottom note', label: 'R', reason: 'the root is set to None' },
+      { row: 'Top note', label: 'R', reason: 'the root is set to None' },
+      { row: 'Notes', label: '6', reason: 'only 5 tones are allowed' },
+    ]);
+    expect(html).toContain('3 choices, 2 reasons');
+    expect(html).toContain('<b>Bottom note</b> R · <b>Top note</b> R');
+    expect(html).toContain('data-why="1"');
+    expect(blockedHtml([])).toBe('');
   });
 });

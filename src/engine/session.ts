@@ -9,8 +9,7 @@ import { createRunGrader, type RunEvent, type RunGrader } from '../core/runGrade
 import type { Dir, Turn } from '../core/runs';
 import type { Mix } from '../core/licks';
 import type { ScaleChoice } from '../core/scales';
-import { createSolo, type Solo, type SoloNote } from '../core/solo';
-import { soloFromChoruses } from '../core/aiSolo';
+import { createSolo, soloFromChoruses, type Solo, type SoloNote } from '../core/solo';
 import type { SoloStyle } from '../core/soloStyles';
 import { createSoloGrader, swingFor, type SoloEvent, type SoloGrader } from '../core/soloGrader';
 import { ConstantTempoMap, PausableTempoMap, StopGoTempoMap, type TempoMap } from '../core/tempoMap';
@@ -59,6 +58,11 @@ export interface SessionConfig {
    * chords (`lhDrill`, graded in `voicingRange`). Notes below `split` are the left hand's.
    */
   together?: RunConfig & { lhDrill: string };
+  /**
+   * Hands together · Targets and · Generate solo: the left hand voices the chords (`drill`, graded in `voicingRange`)
+   * under the right hand's line or solo. Notes below `split` are the left hand's.
+   */
+  lh?: { drill: string; split: number };
   /** Lines · Runs: the right hand's run alone (`exerciseId` is the run). Notes below `split` are the left hand's, not graded. */
   run?: RunConfig;
   /**
@@ -78,11 +82,16 @@ export interface RunConfig { split: number; top: number; scales: ScaleChoice[]; 
 
 /** Line drills grade single notes on target beats; voicing drills grade one voicing per chord change. */
 export type Grading =
-  | { mode: 'line'; grader: Grader }
+  | { mode: 'line'; grader: Grader; lh?: VoicingGrader }
   | { mode: 'voicing'; grader: VoicingGrader }
   | { mode: 'together'; run: RunGrader; voicing: VoicingGrader }
   | { mode: 'run'; grader: RunGrader }
-  | { mode: 'solo'; grader: SoloGrader; solo: Solo; swing: number };
+  | { mode: 'solo'; grader: SoloGrader; solo: Solo; swing: number; lh?: VoicingGrader };
+
+/** The left hand's voicing grader, wherever there is one: Comping's, or Hands together's under a run, line or solo. */
+export function voicingGraderOf(g: Grading): VoicingGrader | null {
+  return g.mode === 'voicing' ? g.grader : g.mode === 'together' ? g.voicing : g.mode === 'line' || g.mode === 'solo' ? g.lh ?? null : null;
+}
 
 export type SessionEvent = GradeEvent | VoicingEvent | RunEvent | SoloEvent;
 
@@ -150,9 +159,13 @@ export class PracticeSession {
       turn: r.turn, start: r.start, step: r.step, swing,
       tolerance: cfg.toleranceMs / 1000, choruses: cfg.choruses, startBeat: this.startBeat,
     });
+    // Hands together · Targets / · Generate solo: the left hand's voicings under the line
+    const lh = cfg.lh && !tg
+      ? createVoicingGrader({ chart: cfg.chart, drillId: cfg.lh.drill, tempoMap: this.tempoMap, range: cfg.voicingRange, choruses: cfg.choruses, startBeat: this.startBeat })
+      : undefined;
     this.grading = solo
       ? {
-        mode: 'solo', solo, swing: soloSwing,
+        mode: 'solo', solo, swing: soloSwing, lh,
         grader: createSoloGrader({
           chart: cfg.chart, solo, tempoMap: this.tempoMap, swing: soloSwing, tolerance: cfg.toleranceMs / 1000, choruses: cfg.choruses, startBeat: this.startBeat,
         }),
@@ -174,7 +187,7 @@ export class PracticeSession {
         }),
       }
       : {
-        mode: 'line',
+        mode: 'line', lh,
         grader: createGrader({
           chart: cfg.chart, exerciseId: cfg.exerciseId, tempoMap: this.tempoMap,
           tolerance: cfg.toleranceMs / 1000, choruses: cfg.choruses, startBeat: this.startBeat,
@@ -222,6 +235,10 @@ export class PracticeSession {
         const r = g.grader.noteOn(m, t);
         return r ? [r] : [];
       });
+    }
+    if ((g.mode === 'line' || g.mode === 'solo') && g.lh) {
+      const lh = g.lh;
+      comper(cfg.lh!.drill, (m, t) => lh.noteOn(m, t), (m) => lh.noteOff(m));
     }
     if (g.mode === 'together' || g.mode === 'run') {
       const rc = (cfg.together ?? cfg.run)!;
@@ -277,7 +294,9 @@ export class PracticeSession {
 
   private run(fromBeat: number): void {
     const { chart, walking, feel } = this.cfg;
-    const comp = this.grading.mode === 'line' || this.grading.mode === 'solo' || this.grading.mode === 'run'; // in the other modes you are the comping
+    const g = this.grading;
+    // in the other modes (and under Hands together's line or solo) you are the comping
+    const comp = (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
     const opts = { walking, feel, comp, countInBeats: this.countInBeats, endBeat: this.endBeat };
     this.transport.start({
       tempoMap: this.tempoMap,
@@ -413,6 +432,7 @@ export class PracticeSession {
       return r ? [r] : [];
     }
     if (this.grading.mode === 'voicing') return this.watch(this.grading.grader.noteOn(midi, t));
+    if ((this.grading.mode === 'line' || this.grading.mode === 'solo') && this.grading.lh && midi < this.cfg.lh!.split) return this.grading.lh.noteOn(midi, t);
     if (this.grading.mode === 'run' && midi < this.cfg.run!.split) return []; // the left hand: free to comp
     const r = this.grading.grader.noteOn(midi, t);
     return r ? [r] : [];
@@ -422,6 +442,7 @@ export class PracticeSession {
     if (this.lanes.length) return;
     if (this.grading.mode === 'voicing') this.grading.grader.noteOff(midi);
     if (this.grading.mode === 'together' && midi < this.cfg.together!.split) this.grading.voicing.noteOff(midi);
+    if ((this.grading.mode === 'line' || this.grading.mode === 'solo') && this.grading.lh && midi < this.cfg.lh!.split) this.grading.lh.noteOff(midi);
   }
 
   /** Call every frame: closes expired targets and reports misses (and, for voicings, finished chords). */
@@ -431,7 +452,8 @@ export class PracticeSession {
     const fed = this.lanes.length ? this.feedAuto(t) : [];
     if (this.grading.mode === 'together') return [...fed, ...this.grading.run.tick(t), ...this.grading.voicing.tick(t)];
     if (this.grading.mode === 'voicing' && this.lanes.length) return [...fed, ...this.grading.grader.tick(t)];
-    if (this.grading.mode === 'line' || this.grading.mode === 'solo' || this.grading.mode === 'run') return [...fed, ...this.grading.grader.tick(t)];
+    if (this.grading.mode === 'line' || this.grading.mode === 'solo') return [...fed, ...this.grading.grader.tick(t), ...(this.grading.lh?.tick(t) ?? [])];
+    if (this.grading.mode === 'run') return [...fed, ...this.grading.grader.tick(t)];
     return this.watch(this.grading.grader.tick(t));
   }
 
@@ -443,7 +465,8 @@ export class PracticeSession {
 
   get finished(): boolean {
     const g = this.grading;
-    const done = g.mode === 'together' ? g.run.done() && g.voicing.done() : g.grader.done();
+    const lh = g.mode === 'line' || g.mode === 'solo' ? g.lh : undefined;
+    const done = g.mode === 'together' ? g.run.done() && g.voicing.done() : g.grader.done() && (lh?.done() ?? true);
     return done && this.heardBeat() >= this.endBeat;
   }
 }
