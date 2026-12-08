@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab'];
+const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'ireal', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -474,6 +474,53 @@ try {
       && prog.afterDelete.names.length === 0 && prog.afterDelete.value === 'custom' && prog.afterDelete.text === '| F7 | Bb7 |',
       `saved progressions: ${JSON.stringify(prog)}`);
 
+  });
+
+  // iReal Pro songs: a link pasted in the chord box opens its songs; search, preview as a sheet, open as a progression
+  await section('ireal', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id);
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const paste = (el, text) => { const dt = new DataTransfer(); dt.setData('text/plain', text); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); };
+      const mine = () => [...$('preset').querySelectorAll('optgroup[label="My progressions"] option')].map((o) => o.textContent);
+      localStorage.removeItem('driller-ireal');
+      const link = 'irealbook://' + encodeURIComponent('Song A=Smith John=Medium Swing=F=n=*A{T44F^7 |N1G-7 C7 }  |N2A-7 D7 ]*B[Bb^7 |C7 Z'
+        + '===Song B=Doe Jane=Bossa Nova=D-=n=[T34D-7 |E-7 A7 |D-6 Z===Smoke List');
+      set('preset', 'custom');
+      const box = $('chartText');
+      const before = box.value;
+      paste(box, link);
+      const out = { open: $('irealDlg').open, name: $('irlName').textContent, count: $('irlCount').textContent, items: $('irlList').children.length,
+        first: $('irlList').querySelector('.on .irl-title').textContent, text: $('irlText').textContent, sheet: $('irlSheet').querySelectorAll('.irl-bar').length,
+        boxKept: box.value === before };
+      set('irlSearch', 'bossa');
+      out.found = [...$('irlList').querySelectorAll('.irl-title')].map((e) => e.textContent).join();
+      $('irlSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      out.closed = !$('irealDlg').open;
+      out.after = { names: mine(), sum: $('hdrSongName').textContent + ' · ' + $('hdrKey').textContent, written: $('writtenKey').value, text: box.value,
+        bars: document.querySelectorAll('#chart .bar').length };
+      // the same song again: the one saved, not a copy
+      $('irealBtn').click();
+      out.kept = $('irlName').textContent + ' ' + $('irlCount').textContent;
+      set('irlSearch', 'bossa'); $('irlOpen').click();
+      out.again = mine();
+      // iReal's notation pasted in the chord box goes in as chart text
+      set('preset', 'custom'); box.value = ''; box.setSelectionRange(0, 0);
+      paste(box, '[T44C^7 |D-7 G7 Z');
+      out.notation = box.value;
+      const realConfirm = window.confirm; window.confirm = () => true;
+      set('preset', [...$('preset').options].find((o) => o.textContent === 'Song B').value); $('progDelete').click();
+      window.confirm = realConfirm;
+      localStorage.removeItem('driller-ireal');
+      set('preset', '251-long'); set('key', 'C');
+      return out;
+    })()`);
+    check(r.open && r.name === 'Smoke List' && r.count === '2 songs' && r.items === 2 && r.first === 'Song A'
+      && r.text === '|: 4/4 Fmaj7 | [1 Gm7 C7 :| [2 Am7 D7 || Bbmaj7 | C7' && r.sheet === 5 && r.boxKept
+      && r.found === 'Song B' && r.closed && r.after.names.join() === 'Song B' && r.after.sum === 'Song B · in Dm'
+      && r.after.written === 'Dm' && r.after.text === '3/4 Dm7 | Em7 / A7 | Dm6' && r.after.bars === 3
+      && r.kept === 'Smoke List 1 of 2 songs' && r.again.join() === 'Song B' && r.notation === '4/4 Cmaj7 | Dm7 G7',
+      `iReal songs: ${JSON.stringify(r)}`);
   });
 
   // Custom chart keys: an edited built-in stays written in the key it showed (C here), chosen with Written in, played in another key; the text stays as written

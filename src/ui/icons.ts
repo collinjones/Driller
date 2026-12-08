@@ -85,6 +85,8 @@ const ICONS = {
   /** Ear: what's heard. */
   ear: P('M4.4 6.2a3.6 3.6 0 1 1 7.2 0c0 2-1.6 2.6-2.2 3.8-.5 1-.6 2.4-1.8 3.2-1 .6-2.4.2-2.8-.8') + P('M6.4 6.4a1.6 1.6 0 1 1 3 .8'),
   /** Chart builder: a grid of beats. */
+  /** iReal Pro songs: an open book of charts. */
+  book: P('M8 4.2C6.4 3 4.2 2.8 1.8 3.4v9.4c2.4-.6 4.6-.4 6.2.8 1.6-1.2 3.8-1.4 6.2-.8V3.4C11.8 2.8 9.6 3 8 4.2zM8 4.2v9.4'),
   grid: '<rect x="1.5" y="3" width="13" height="10" rx="1"/>' + P('M1.5 8h13M4.75 3v10M8 3v10M11.25 3v10'),
   /** Loop: repeat signs round a section. */
   loop: P('M2 3v10M4.2 3v10M14 3v10M11.8 3v10') + '<circle class="fill" cx="6.4" cy="6.5" r=".9"/><circle class="fill" cx="6.4" cy="9.5" r=".9"/><circle class="fill" cx="9.6" cy="6.5" r=".9"/><circle class="fill" cx="9.6" cy="9.5" r=".9"/>',

@@ -46,6 +46,8 @@ import { ChartBuilder } from './chartBuilder';
 import { ChartView } from './chartView';
 import { changeDetail, changeTip, triadGroup, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText } from './report';
 import { abBadge, noteLbl, pretty } from './format';
+import { IRealLibrary } from './irealLibrary';
+import { hasIRealLink, irealToChartText, looksLikeIReal, type IRealSong } from '../core/ireal';
 import { ruleChips, rulesBody, type RuleSection } from './rules';
 import { gradedBody, gradedRules, gradedStripHtml, type GradedInput } from './graded';
 import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules';
@@ -154,6 +156,7 @@ export class App {
   /** Shift-click on the chart: the first bar of a loop being picked (a bar of the whole chart). */
   private loopAnchor: number | null = null;
   private builder = new ChartBuilder();
+  private ireal = new IRealLibrary((song, text) => this.openIRealSong(song, text));
   private saved: SavedProgression[] = loadProgressions();
   /** The player's own Auto-play rhythms. */
   private rhythms: CustomRhythm[] = loadRhythms();
@@ -662,6 +665,7 @@ export class App {
 
   private isTyping(e: KeyboardEvent): boolean {
     if (this.builder?.isOpen) return true; // the chart builder takes every key
+    if (this.ireal?.isOpen) return true; // so does the iReal song list's search
     return (e.target as HTMLElement).matches?.('textarea, input[type=number], input[type=text], select') ?? false;
   }
 
@@ -1590,6 +1594,20 @@ export class App {
     this.showSummaries();
   }
 
+  /** An iReal Pro song picked: one of the player's progressions, in its key (the same song again is the one saved). */
+  private openIRealSong(song: IRealSong, text: string): void {
+    if (this.session) return;
+    this.endStep();
+    const same = this.saved.find((p) => p.text === text && (p.name === song.title || p.name.startsWith(`${song.title} (`)));
+    if (same) this.selectProgression(savedValue(same.id));
+    else {
+      const id = newId();
+      this.storeProgressions(addProgression(this.saved, id, song.title, text, { ...(song.key && { key: song.key }), play: 'default' }));
+      this.selectProgression(savedValue(id));
+    }
+    this.showSummaries();
+  }
+
   private duplicateSaved(): void {
     const mine = this.savedSelected();
     if (!mine) return;
@@ -1796,7 +1814,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'rangeBtn', 'rangeMore']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
@@ -3215,6 +3233,23 @@ export class App {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || document.querySelector('dialog[open]')) return;
       if (k === '[') { if (!this.session) toggleSide(); return; }
       toggleAll();
+    });
+    $('irealBtn').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      if (this.session) return;
+      this.ireal.open();
+    });
+    // iReal Pro pasted into the chord box: a link opens its songs; its notation goes in as the app's chart text
+    $('chartText').addEventListener('paste', (e) => {
+      const t = e.clipboardData?.getData('text') ?? '';
+      if (hasIRealLink(t)) { e.preventDefault(); this.ireal.open(t); return; }
+      if (!looksLikeIReal(t)) return;
+      let text: string;
+      try { text = irealToChartText(t); } catch { return; }
+      e.preventDefault();
+      const box = e.currentTarget as HTMLTextAreaElement;
+      box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
+      box.dispatchEvent(new Event('input'));
     });
     $('buildChords').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();

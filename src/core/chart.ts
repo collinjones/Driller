@@ -1,7 +1,8 @@
 // The chart model: bars (with their own length in beats) holding chord segments.
-// Formats (text today; MusicXML / iReal later) are importers that produce a Chart.
+// Formats are importers that produce a Chart: the app's chart text; iReal Pro's notation, read as that text (core/ireal).
 import { parseChord, type Chord } from './chords';
 import { mod } from './notes';
+import { irealToChartText, looksLikeIReal, parseIReal } from './ireal';
 
 export interface Segment {
   index: number;
@@ -147,6 +148,11 @@ export const MAX_BAR_BEATS = 12;
  * With a "/" or "," in a bar, every token is one beat ("," half a beat) and the last chord takes any beats left over.
  */
 export function parseChartText(text: string): Chart {
+  if (looksLikeIReal(text)) {
+    // iReal Pro's notation (a song's music, or a link: its first song) reads as the chart text it stands for
+    const song = parseIReal(text)?.songs[0];
+    return parseChartText(irealToChartText(song ? song.music : text));
+  }
   const specs: WrittenSpec[] = [];
   let beatsPerBar = 4;
   let nextStart = false, nextEnding: number | undefined;

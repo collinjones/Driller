@@ -922,6 +922,40 @@ dialog { max-width: calc(100vw - 24px); }
 .bld-text { margin: 6px 0 0; padding: 8px; background: var(--panel2); border-radius: 6px; color: var(--text); white-space: pre-wrap; font-size: 12px; }
 .bld-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .bld-foot .err { flex: 1; min-height: 0; }
+/* iReal Pro songs */
+#irealDlg { width: min(1040px, calc(100vw - 24px)); }
+.irl-file { margin-left: auto; cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; white-space: nowrap; }
+.irl-file:hover { background: var(--panel2); }
+.irl-file input { display: none; }
+.irl-empty { margin: 14px 0; max-width: 60ch; }
+.irl-body { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 16px; margin-top: 12px; height: min(560px, calc(100vh - 220px)); }
+.irl-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.irl-side input { width: 100%; box-sizing: border-box; }
+.irl-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; border: 1px solid var(--line); border-radius: 8px; }
+.irl-list li { padding: 6px 10px; cursor: pointer; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+.irl-list li:hover { background: var(--panel2); }
+.irl-list li.on { background: var(--accent); color: #0b1320; }
+.irl-list li.on .irl-sub { color: inherit; opacity: .85; }
+.irl-title { font-weight: 600; font-size: 14px; }
+.irl-sub { font-size: 12px; color: var(--dim); }
+.irl-view { overflow-y: auto; min-height: 0; }
+.irl-meta h3 { margin: 0 0 2px; font-size: 20px; }
+.irl-sheet { display: grid; grid-template-columns: repeat(4, 1fr); margin: 14px 0; border-left: 2px solid var(--text); }
+.irl-bar { position: relative; min-height: 46px; padding: 14px 8px 6px 10px; border-right: 1px solid var(--text); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 15px; }
+.irl-chord { font-weight: 600; }
+.irl-hold, .irl-again { color: var(--dim); }
+.irl-start { border-left: 4px double var(--text); }
+.irl-end { border-right: 4px double var(--text); }
+.irl-close { border-right: 3px double var(--text); }
+.irl-start::before, .irl-end::after { content: ':'; position: absolute; top: 50%; transform: translateY(-55%); font-weight: 700; font-size: 18px; color: var(--accent); }
+.irl-start::before { left: 2px; }
+.irl-end::after { right: 3px; }
+.irl-start { padding-left: 12px; }
+.irl-ending { position: absolute; top: 1px; left: 4px; font-size: 11px; border-top: 1px solid var(--text); border-left: 1px solid var(--text); padding: 0 6px 0 3px; }
+.irl-meter { font-size: 11px; line-height: 1; font-weight: 700; text-align: center; }
+.irl-times { position: absolute; top: 1px; right: 6px; font-size: 11px; }
+.irl-foot { flex: 1; }
+@media (max-width: 700px) { .irl-body { grid-template-columns: 1fr; height: auto; } .irl-list { max-height: 30vh; } .irl-sheet { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 820px) { .bld-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Hands together: the left hand's keys in the played-left-hand blue, the run in the accent */

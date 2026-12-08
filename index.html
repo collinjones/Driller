@@ -186,6 +186,7 @@
           <span id="progActions" class="icon-actions">
             <button id="editChords" class="icon-btn" data-icon="pencil" aria-pressed="false" aria-expanded="false" title="Edit the chords" aria-label="Edit the chords"></button>
             <button id="buildChords" class="icon-btn" data-icon="grid" title="Chart builder: chords beat by beat, bar by bar, any meter" aria-label="Chart builder"></button>
+            <button id="irealBtn" class="icon-btn" data-icon="book" title="iReal Pro songs: open a playlist, pick a chart" aria-label="iReal Pro songs"></button>
             <button id="progSave" class="icon-btn" data-icon="save" title="Save as one of my progressions" aria-label="Save"></button>
             <button id="progRename" class="icon-btn" data-icon="rename" title="Rename" aria-label="Rename"></button>
             <button id="progDup" class="icon-btn" data-icon="copy" title="Duplicate" aria-label="Duplicate"></button>
@@ -492,6 +493,22 @@
   <div class="bld-palette"><div class="bld-roots" id="bldRoots"></div><div class="bld-quals" id="bldQuals"></div></div>
   <details class="bld-textbox"><summary>Chart text</summary><pre class="bld-text" id="bldText"></pre></details>
   <div class="bld-foot"><span class="err" id="bldErr"></span><button type="button" id="bldCancel">Cancel</button><button type="button" id="bldOk" class="primary">Use these changes</button></div>
+</dialog>
+
+<dialog id="irealDlg" aria-label="iReal Pro songs">
+  <div class="bld-head"><h2 id="irlName">iReal Pro songs</h2><span class="help" id="irlCount"></span>
+    <label class="irl-file" title="An iReal Pro export: Share › HTML (or a text file with the link)"><input type="file" id="irlFile" accept=".html,.htm,.txt,.rtf,text/*">Open a playlist file…</label></div>
+  <p class="err" id="irlErr" hidden></p>
+  <div id="irlEmpty" class="help irl-empty">
+    <p>Charts from iReal Pro play here as they are: repeats, endings, D.C. and codas written out, each chord where it falls in the bar.</p>
+    <p>In iReal Pro, share a playlist or a song as <b>HTML</b> (or copy its link), then open the file here or paste the <code>irealb://</code> link into this window or into the chord box.</p>
+  </div>
+  <div class="irl-body" id="irlBody" hidden>
+    <div class="irl-side"><input type="search" id="irlSearch" placeholder="Search title, composer, style" autocomplete="off" aria-label="Search songs"><ul id="irlList" class="irl-list" role="listbox" aria-label="Songs"></ul></div>
+    <div class="irl-view"><div class="irl-meta" id="irlMeta"></div><div class="irl-sheet" id="irlSheet"></div>
+      <details class="bld-textbox"><summary>Chart text</summary><pre class="bld-text" id="irlText"></pre></details></div>
+  </div>
+  <div class="bld-foot"><span class="help irl-foot">Opening a song adds it to My progressions, in its key.</span><button type="button" id="irlClose">Close</button><button type="button" id="irlOpen" class="primary" disabled>Open this chart</button></div>
 </dialog>
 
 <dialog id="settingsDlg">

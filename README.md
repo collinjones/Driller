@@ -241,5 +241,5 @@ full conventions.
 - **Voicing under a melody:** the app gives a top note per chord and you voice underneath it
 - **Practice history:** stored sessions, progress per chord and key, and a "flag that" button that saves the
   last few bars when the grading seems wrong
-- **Chart import** from MusicXML and iReal, then lining a chart up with a specific recording to play along with it
+- **Chart import** from MusicXML (iReal Pro playlists already open: the book button in Changes), then lining a chart up with a specific recording to play along with it
 - **Better sound:** sampled instruments
