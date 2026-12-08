@@ -88,6 +88,60 @@ describe('PitchTracker', () => {
     expect(ons(events)).toEqual([36, 38]);
   });
 
+  it('a passing misreading mid-note never becomes a note: a short blip, an octave slip', () => {
+    // one held note, its pitch flickering for ~30 ms to another note (no pluck), then back
+    const held = (m: number, ms: number, amp: number) => tone(m, ms, amp, { decay: 0 });
+    for (const other of [35, 45, 52]) {
+      const { events } = track(concat(silence(50), held(33, 400, 0.3), held(other, other === 35 ? 30 : 60, 0.3), held(33, 300, 0.3), silence(150)));
+      expect(ons(events), `blip to ${other}`).toEqual([33]);
+    }
+  });
+
+  it('a wide slide still changes the note, given time', () => {
+    const { events } = track(concat(silence(50), tone(33, 300, 0.3, { decay: 0 }), tone(41, 300, 0.3, { decay: 0 }), silence(150)));
+    expect(ons(events)).toEqual([33, 41]);
+  });
+
+  it("nothing changes in a note's faded tail", () => {
+    // the note dies away 30 dB, then the last of it reads as another pitch: still the same note, then over
+    const tail = tone(38, 200, 0.3 * Math.pow(10, -30 / 20), { decay: 0 });
+    const { events } = track(concat(silence(50), tone(33, 400, 0.3, { decay: 0 }), tail, silence(150)));
+    expect(ons(events)).toEqual([33]);
+  });
+
+  it('a lower string ringing along an octave down: still the note played, not the octave below', () => {
+    // the note, with its octave below in it at up to 0.7 of its strength (a sympathetic open string)
+    const withLow = (m: number, ms: number, low: number) => {
+      const t = tone(m, ms), f = hzOf(m) / 2;
+      return t.map((x, i) => x + 0.3 * low * Math.sin(Math.PI * 2 * f * (i / SR) + 0.4) * Math.exp(-(i / SR) * 1.2) * Math.min(1, i / 48));
+    };
+    for (const m of [40, 45, 47, 52, 55]) {
+      for (const low of [0.3, 0.5]) expect(ons(track(concat(silence(50), withLow(m, 400, low), silence(150))).events), `${m} with its octave below at ${low}`).toEqual([m]);
+      // as loud as 0.7: it may start an octave low, but it's put right at once, at the pluck's time
+      const { events } = track(concat(silence(50), withLow(m, 400, 0.7), silence(150)));
+      const on = events.filter((e) => e.type === 'on');
+      expect(on[on.length - 1].midi, `${m} at 0.7`).toBe(m);
+      expect(on.length).toBeLessThanOrEqual(2);
+      expect(on[on.length - 1].t).toBeLessThan(80);
+      if (on.length === 2) expect(events.find((e) => e.type === 'off')!.t).toBeLessThan(250);
+    }
+  });
+
+  it('a weak fundamental is still the note, not the octave above', () => {
+    const weak = (m: number, ms: number, fund: number) => {
+      const n = Math.round((ms / 1000) * SR), f = hzOf(m), harm = [fund, 0.9, 0.5, 0.35, 0.2, 0.12];
+      return Float32Array.from({ length: n }, (_, i) => {
+        let s = 0;
+        for (let h = 0; h < harm.length; h++) s += harm[h] * Math.sin(2 * Math.PI * f * (h + 1) * (i / SR) + h);
+        return 0.3 * s * Math.exp(-(i / SR) * 1.2) * Math.min(1, i / 48);
+      });
+    };
+    for (const m of [28, 33, 40, 45]) for (const fund of [0.3, 0.1, 0]) {
+      const { events } = track(concat(silence(50), weak(m, 400, fund), silence(150)));
+      expect(ons(events), `${m}, fundamental ${fund}`).toEqual([m]);
+    }
+  });
+
   it('nothing from noise under the gate or hum-free silence', () => {
     expect(track(concat(silence(200), noise(300, 0.002), silence(100))).events).toEqual([]);
   });

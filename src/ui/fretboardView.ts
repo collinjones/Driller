@@ -5,7 +5,12 @@ import type { Instrument } from '../core/instrument';
 import { pretty } from './format';
 import type { Flash, Hints, InstrumentView, KeyState } from './keyboardView';
 
-type SpotEl = HTMLDivElement & { _t?: ReturnType<typeof setTimeout> };
+type SpotEl = HTMLDivElement & { _t?: ReturnType<typeof setTimeout>; _fade?: ReturnType<typeof setTimeout> };
+
+/** A released note fades out over this long (ms; the CSS's `.sp.fading`). */
+export const FADE_MS = 700;
+/** As heard: how much of each new reading the position takes (about 90 readings a second: settles in ~50 ms). */
+const GLIDE_EASE = 0.2;
 
 /** A scale to show: its tonic (pitch class), semitones and degree labels; in a box, or (null) over the whole neck. */
 export interface ScaleShow { tonic: number; semis: readonly number[]; labels: readonly string[]; box: Box | null }
@@ -25,6 +30,14 @@ export class FretboardView implements InstrumentView {
   private rings = new Map<number, Ring>(); // by string: a string sounds one note at a time
   private raf = 0;
   private lastFret: number | null = null;
+  /** A spot's left edge, in % of the neck, for a (fractional) fret. */
+  private xAt: (f: number) => number = () => 0;
+  private glideOn = false;
+  private heard: { midi: number; cents: number } | null = null;
+  private glided = new Set<SpotEl>();
+  /** One spot per note played (the one a hand would likely use), not every place it can be played. */
+  private oneSpot = false;
+  private chosen = new Map<number, SpotEl>();
 
   constructor(private el: HTMLElement) {}
 
@@ -36,6 +49,8 @@ export class FretboardView implements InstrumentView {
     const n = inst.strings.length, frets = inst.frets;
     const fw = (100 - NUT) / frets;
     const x = (f: number) => (f === 0 ? NUT / 2 : NUT + (f - 0.5) * fw);
+    this.xAt = x;
+    this.glided.clear();
     const y = (s: number) => ((n - 1 - s + 0.5) / n) * 100; // the lowest string at the bottom, as you look down at it
     this.el.innerHTML = '';
     this.el.style.setProperty('--strings', String(n));
@@ -77,7 +92,84 @@ export class FretboardView implements InstrumentView {
   get isDragging(): boolean { return false; }
 
   /** A note you hold: every place it's played lights (the pitch is all the input knows). */
-  set(m: number, state: KeyState, on: boolean): void { for (const d of this.byMidi.get(m) ?? []) d.classList.toggle(state, on); }
+  set(m: number, state: KeyState, on: boolean): void {
+    const played = state === 'down' || state === 'lh';
+    if (played) for (const d of this.byMidi.get(m) ?? []) {
+      // let go: the spot fades from lit to what it was; played again, it lights at once
+      if (on) { clearTimeout(d._fade); d.classList.remove('fading'); }
+      else if (d.classList.contains(state) || d.classList.contains('alt')) {
+        d.classList.add('fading');
+        clearTimeout(d._fade);
+        d._fade = setTimeout(() => {
+          d.classList.remove('fading');
+          // As heard: it faded where it was heard; back on its fret now, unless played again
+          if (!d.classList.contains('down') && !d.classList.contains('lh')) { d.style.left = this.xAt(+d.dataset.f!) + '%'; d.classList.remove('bent'); }
+        }, FADE_MS);
+      }
+    }
+    if (this.oneSpot && played && on) {
+      const d = this.chosen.get(m) ?? this.pick(m)?.el;
+      if (d) { this.chosen.set(m, d); d.classList.add(state); }
+      // the same note's other places: shown apart, not lit
+      for (const o of this.byMidi.get(m) ?? []) if (o !== d) o.classList.add('alt');
+    } else {
+      // All: every place lights; the likeliest is remembered, so the others can step back and its string rings
+      if (played && on && !this.chosen.has(m)) { const d = this.pick(m)?.el; if (d) this.chosen.set(m, d); }
+      for (const d of this.byMidi.get(m) ?? []) { d.classList.toggle(state, on); if (played && !on) d.classList.remove('alt'); }
+      if (played && !on) this.chosen.delete(m);
+    }
+    if (played) this.aside(m);
+    if (state === 'down' && this.glideOn) this.place();
+  }
+
+  /** A note lit at several places: all but the likeliest (`pick`: in the box shown, else nearest the last note) step
+   *  back. A note with one place shows in full, wherever it is. */
+  private aside(m: number): void {
+    const best = this.chosen.get(m);
+    for (const d of this.byMidi.get(m) ?? []) d.classList.toggle('aside', !!best && d !== best && (d.classList.contains('down') || d.classList.contains('lh')));
+  }
+
+  /** Pitch as heard (an audio input): on, a lit note sits where its pitch falls, a sharp one part way to the next fret,
+   *  a flat one to the fret below, following bends and vibrato; off, every note sits on its fret. */
+  setGlide(on: boolean): void {
+    this.glideOn = on;
+    this.el.classList.toggle('glide', on);
+    if (!on) this.heard = null;
+    this.place();
+  }
+
+  /** Show a played note at one spot (the one a hand would likely use) or at every place it can be played. */
+  setOneSpot(on: boolean): void {
+    this.oneSpot = on;
+    for (const sp of this.spots) sp.el.classList.remove('alt');
+    this.chosen.clear();
+  }
+
+  /** A pitch reading: the nearest note and how far off it is, in cents (null: nothing heard). */
+  glide(midi: number | null, cents: number): void {
+    if (!this.glideOn) return;
+    // eased toward each reading (a new note starts where it's read): the spot glides instead of twitching
+    const c = Math.max(-50, Math.min(50, cents)), was = this.heard;
+    this.heard = midi === null ? null : { midi, cents: was && was.midi === midi ? was.cents + (c - was.cents) * GLIDE_EASE : c };
+    this.place();
+  }
+
+  /** Where a fret's spot sits for a pitch `cents` off it: that far toward the next fret up (or down). */
+  private xOff(f: number, cents: number): number {
+    const x = this.xAt, frac = Math.abs(cents) / 100;
+    if (!frac) return x(f);
+    const to = cents > 0 ? x(f + 1) : f > 0 ? x(f - 1) : x(0) - (x(1) - x(0));
+    return Math.max(0, Math.min(100, x(f) + (to - x(f)) * frac));
+  }
+
+  private place(): void {
+    const h = this.heard;
+    const now = new Set<SpotEl>();
+    if (h) for (const d of this.byMidi.get(h.midi) ?? []) if (d.classList.contains('down')) now.add(d);
+    for (const d of this.glided) if (!now.has(d) && !d.classList.contains('fading')) { d.style.left = this.xAt(+d.dataset.f!) + '%'; d.classList.remove('bent'); }
+    for (const d of now) { d.style.left = this.xOff(+d.dataset.f!, h!.cents) + '%'; d.classList.toggle('bent', h!.cents !== 0); }
+    this.glided = now;
+  }
 
   flash(m: number, cls: Flash): void {
     for (const d of this.byMidi.get(m) ?? []) {
@@ -119,6 +211,8 @@ export class FretboardView implements InstrumentView {
       el.classList.toggle('out', out);
       el.firstElementChild!.textContent = on ? pretty(sc!.labels[d!]) : '';
     }
+    // the box moved under notes held: which of their places step back may have changed
+    for (const m of new Set(this.spots.filter((sp) => sp.el.classList.contains('down') || sp.el.classList.contains('lh')).map((sp) => sp.midi))) this.aside(m);
     const box = this.boxEl;
     if (!box || !this.inst) return;
     box.hidden = !sc?.box;
@@ -129,18 +223,13 @@ export class FretboardView implements InstrumentView {
     }
   }
 
-  /** A note played on the neck: one string rings, the one a hand would likely use (in the box shown, else nearest the last
-   *  note's fret), as a faint blur from its fret to the bridge that dies away, longer on a bass; `damp` stops it. */
+  /** A note played on the neck: one string rings, the one a hand would likely use (`pick`; the spot lit, with One), as a faint blur from its fret to the bridge that dies away, longer on a bass; `damp` stops it. */
   pluck(m: number, vel: number): void {
     const inst = this.inst, neck = this.boxEl?.parentElement;
     if (!inst || !neck || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let cands = this.spots.filter((sp) => sp.midi === m);
-    const inBox = cands.filter((sp) => !this.boxEl!.hidden && !sp.el.classList.contains('out'));
-    if (inBox.length) cands = inBox;
-    if (!cands.length) return;
-    const ref = this.lastFret ?? 0;
-    const sp = cands.reduce((a, b) => (Math.abs(b.fret - ref) < Math.abs(a.fret - ref) ? b : a));
-    this.lastFret = sp.fret;
+    const lit = this.chosen.get(m);
+    const sp = (lit && this.spots.find((x) => x.el === lit)) || this.pick(m);
+    if (!sp) return;
     const n = inst.strings.length, bass = inst.family === 'bass';
     const old = this.rings.get(sp.string);
     old?.svg.remove();
@@ -160,6 +249,18 @@ export class FretboardView implements InstrumentView {
       amp: (bass ? 2.6 : 1.8) * v, tau: bass ? 900 : 600, w: 1 + (n - 1 - sp.string) * (bass ? 0.5 : 0.3),
     });
     if (!this.raf) this.raf = requestAnimationFrame(this.tick);
+  }
+
+  /** Where a hand would likely play a note: in the box shown, else nearest the last note's fret. */
+  private pick(m: number): { el: SpotEl; string: number; fret: number; midi: number } | undefined {
+    let cands = this.spots.filter((sp) => sp.midi === m);
+    const inBox = cands.filter((sp) => !this.boxEl!.hidden && !sp.el.classList.contains('out'));
+    if (inBox.length) cands = inBox;
+    if (!cands.length) return undefined;
+    const ref = this.lastFret ?? 0;
+    const sp = cands.reduce((a, b) => (Math.abs(b.fret - ref) < Math.abs(a.fret - ref) ? b : a));
+    this.lastFret = sp.fret;
+    return sp;
   }
 
   /** The note let go: its string stops ringing (quickly, as a finger lifts off it). */

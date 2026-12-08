@@ -63,22 +63,6 @@
   </div>
   <div class="spacer"></div>
   <button id="midiStatus" class="pill midi-pill" title="MIDI settings"><span class="dot"></span><span class="midi-name">MIDI</span></button>
-  <div class="popwrap tuner-wrap">
-    <button type="button" id="tunerBtn" class="pill tuner-pill" aria-haspopup="true" aria-label="Audio input and tuner"><span class="tp-ico" data-icon="fork"></span><span id="tunerNote" class="tp-note">Input</span><span class="tp-meter"><i id="tunerDot"></i></span></button>
-    <div id="tunerPanel" class="card popover tuner-panel" hidden>
-      <h3>Input &amp; tuner</h3>
-      <div class="tb">
-        <div class="tb-head"><b id="tbNote" class="tb-note">–</b><span id="tbSub" class="tb-sub"></span></div>
-        <div class="tb-scale" data-tip="Flat on the left, sharp on the right: green within 5 cents"><span class="tb-zone"></span><span class="tb-mid"></span><i id="tbNeedle" hidden></i></div>
-        <div class="tb-foot"><span id="tbCents" class="tb-cents"></span><span id="tbHz" class="tb-hz"></span></div>
-      </div>
-      <label class="row tb-row"><span class="tb-lbl" data-icon="plug"></span><select id="audioDevice" aria-label="Audio input"><option value="">Default input</option></select></label>
-      <label class="row tb-row" data-tip="Sensitivity: further right hears quieter notes. Set it just above the hum (the mark on the meter)"><span class="tb-lbl" data-icon="ear"></span><input id="audioGate" type="range" min="18" max="72" step="1" aria-label="Sensitivity"></label>
-      <div class="tb-level" data-tip="Your input's level; past the mark it's a note"><i id="tbLevel"></i><b id="tbGate"></b></div>
-      <div class="tb-actions"><button type="button" id="audioOn" class="primary">Listen</button></div>
-      <p id="audioMsg" class="tb-msg"></p>
-    </div>
-  </div>
   <div class="hdr-transport">
     <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
     <button id="startBtn" class="primary">Start</button>
@@ -314,19 +298,35 @@
       </div>
     </div>
 
-    <div class="card named monitor-pane" id="monitorPane"><span class="card-name">Chord</span>
-      <div class="mon-chord" id="monChord">—</div>
-      <div class="mon-sub" id="monSub"></div>
-      <div class="mon-tones" id="monTones"></div>
-      <div class="mon-alts" id="monAlts"></div>
+    <div class="mon-top" id="monTop">
+      <div class="card named monitor-pane" id="monitorPane"><span class="card-name">Chord</span>
+        <div class="mon-chord" id="monChord">—</div>
+        <div class="mon-sub" id="monSub"></div>
+        <div class="mon-tones" id="monTones"></div>
+        <div class="mon-alts" id="monAlts"></div>
+      </div>
+      <div class="card named tuner-panel" id="tunerPanel" aria-label="Input and tuner"><span class="card-name">Input &amp; tuner</span>
+        <div class="tb">
+          <div class="tb-head"><b id="tbNote" class="tb-note">–</b><span id="tbSub" class="tb-sub"></span></div>
+          <div class="tb-scale" data-tip="Flat on the left, sharp on the right: green within 5 cents"><span class="tb-zone"></span><span class="tb-mid"></span><i id="tbNeedle" hidden></i></div>
+          <div class="tb-foot"><span id="tbCents" class="tb-cents"></span><span id="tbHz" class="tb-hz"></span></div>
+        </div>
+        <label class="row tb-row"><span class="tb-lbl" data-icon="plug"></span><select id="audioDevice" aria-label="Audio input"><option value="">Default input</option></select></label>
+        <label class="row tb-row" data-tip="Sensitivity: further right hears quieter notes. Set it just above the hum (the mark on the meter)"><span class="tb-lbl" data-icon="ear"></span><input id="audioGate" type="range" min="18" max="72" step="1" aria-label="Sensitivity"></label>
+        <div class="tb-level" data-tip="Your input's level; past the mark it's a note"><i id="tbLevel"></i><b id="tbGate"></b></div>
+        <div class="tb-actions"><button type="button" id="audioOn" class="primary">Listen</button></div>
+        <p id="audioMsg" class="tb-msg"></p>
+      </div>
     </div>
 
     <div class="card named piano-card"><span class="card-name" id="instCardName">Piano</span>
       <div class="fret-bar" id="fretBar">
-        <div class="fret-grp"><span class="fret-lbl">Show</span><div class="seg fret-show" role="radiogroup" aria-label="Show the scale"><button type="button" data-fshow="box" role="radio" data-tip="One position: the scale under your hand">Box</button><button type="button" data-fshow="neck" role="radio" data-tip="The whole neck: every note of the scale">Neck</button></div></div>
+        <div class="fret-grp"><span class="fret-lbl">Show</span><div class="seg fret-show" role="radiogroup" aria-label="Show the scale"><button type="button" data-fshow="box" role="radio" data-tip="One position: the scale under your hand">Box</button><button type="button" data-fshow="neck" role="radio" data-tip="The whole neck: every note of the scale">Neck</button><button type="button" data-fshow="off" role="radio" data-tip="Off: no scale on the neck, only the notes you play">Off</button></div></div>
         <div class="fret-grp fret-pos" id="fretPos"><span class="fret-lbl">Position</span><button type="button" id="fretPrev" class="icon-btn ghost" aria-label="Down the neck" data-tip="Move the box down the neck">‹</button><span id="fretPosName" class="fret-val"></span><button type="button" id="fretNext" class="icon-btn ghost" aria-label="Up the neck" data-tip="Move the box up the neck">›</button></div>
         <div class="fret-grp fret-pos" id="fretWide"><span class="fret-lbl">Width</span><button type="button" id="fretNarrow" class="icon-btn ghost" aria-label="Narrower box" data-tip="Narrow the box by a fret">−</button><span id="fretWidthName" class="fret-val"></span><button type="button" id="fretWider" class="icon-btn ghost" aria-label="Wider box" data-tip="Widen the box by a fret (up to an octave)">+</button></div>
         <span class="fret-nokey" id="fretNoKey">Pick a key to see its scale</span>
+        <div class="fret-grp fret-same"><span class="fret-lbl">Same note</span><div class="seg" role="radiogroup" aria-label="Where a note played lights"><button type="button" data-fsame="all" role="radio" data-tip="All: a note lights every place on the neck it can be played">All</button><button type="button" data-fsame="one" role="radio" data-tip="One: a note lights where your hand most likely played it (in the box, else nearest your last note); its other places are ringed">One</button></div></div>
+        <div class="fret-grp fret-pitch"><span class="fret-lbl">Pitch</span><div class="seg" role="radiogroup" aria-label="Where a note heard sits"><button type="button" data-fpitch="snap" role="radio" data-tip="Snap: a note heard lights on its fret">Snap</button><button type="button" data-fpitch="heard" role="radio" data-tip="As heard: a note sits where its pitch falls. Sharp, it slides toward the next fret; flat, toward the one below; bends and vibrato move it">As heard</button></div></div>
       </div>
       <div class="piano-bar" id="pianoBar">
         <button type="button" class="shapes-btn" id="hintsBtn" aria-pressed="true" data-tip="Targets: light up the notes to aim for on the keyboard while you play">Targets</button>

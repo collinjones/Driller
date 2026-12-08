@@ -36,7 +36,7 @@ export const INSTRUMENTS: readonly Instrument[] = [
   { id: 'piano', name: 'Piano', short: 'Piano', family: 'piano', strings: [], anchor: 0, frets: 0, lo: 21, hi: 108, writtenUp: 0, tools: ['lines', 'comping', 'together', 'monitor'] },
   // E1 A1 D2 G2; a 5-string adds a low B0
   fretted('bass4', '4-string bass', 'Bass', 'bass', [28, 33, 38, 43], 20, ['monitor']),
-  fretted('bass5', '5-string bass', 'Bass 5', 'bass', [23, 28, 33, 38, 43], 24, ['monitor']),
+  fretted('bass5', '5-string bass', 'Bass 5', 'bass', [23, 28, 33, 38, 43], 20, ['monitor']),
   // E2 A2 D3 G3 B3 E4
   fretted('guitar6', 'Guitar', 'Guitar', 'guitar', [40, 45, 50, 55, 59, 64], 22, ['monitor']),
 ];

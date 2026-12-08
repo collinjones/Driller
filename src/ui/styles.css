@@ -1700,7 +1700,7 @@ body:not(.inst-piano) #lessonsBtn, body:not(.inst-piano) #wizardBtn, body:not(.i
 /* ---------------------------------------------------------------- the fretboard (bass, guitar) */
 body.inst-piano .fret, body.inst-piano .fret-bar, body:not(.inst-piano) #kbd, body:not(.inst-piano) #pianoBar, body:not(.inst-piano) #monRootlessRow { display: none !important; }
 body:not(.monitor) .fret-bar { display: none; }
-.fret-bar { display: flex; align-items: center; gap: 12px; margin: -4px 0 8px; min-height: 30px; }
+.fret-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 8px; min-height: 30px; }
 .fret-bar .seg { margin: 0; flex: none; }
 .fret-bar .seg button { flex: none; padding: 3px 12px; }
 .fret-bar .seg button[aria-checked=true] { background: var(--accent); color: #0b1320; }
@@ -1708,6 +1708,8 @@ body:not(.monitor) .fret-bar { display: none; }
 .fret-lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; margin-right: 2px; }
 .fret-pos { font-weight: 600; font-size: 13px; gap: 4px; }
 .fret-grp[hidden], .fret-nokey[hidden] { display: none; }
+.fret-bar .fret-same { margin-left: auto; }
+.fret.glide .sp.down { transition: left .06s linear; }
 .fret-pos .icon-btn { padding: 2px 9px; font-size: 16px; line-height: 1; }
 .fret-pos .fret-val { min-width: 86px; text-align: center; }
 #fretWidthName { min-width: 60px; }
@@ -1731,7 +1733,11 @@ body:not(.monitor) .fret-bar { display: none; }
 .fret .sp.tgt { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: #e6b1c5; opacity: .7; }
 .fret .sp.sug { background: #f2c1d3; color: #2a2118; box-shadow: 0 0 0 2px #c76d8f; }
 .fret .sp.down, .fret .sp.lh { background: #5aa9ff; color: #fff; box-shadow: 0 0 0 2px #fff; z-index: 2; }
-.fret .sp.down.out { opacity: .45; }
+.fret .sp.down.aside, .fret .sp.lh.aside { opacity: .45; } /* not the likeliest place: it steps back */
+/* Same note: One: the note's other places, ringed in the played note's blue, not lit */
+.fret .sp.alt:not(.down):not(.lh) { opacity: 1; background: color-mix(in srgb, #5aa9ff 22%, #2a2118); color: #cfe3ff; box-shadow: 0 0 0 2px #5aa9ff inset; }
+/* a note let go fades out (FADE_MS); only then: a scale shown or moved changes at once */
+.fret .sp.fading { transition: opacity .7s ease-out, background-color .7s ease-out, box-shadow .7s ease-out, color .7s ease-out; }
 .fret .sp.good { background: #4ccf8a; } .fret .sp.bad { background: #ef5a6f; } .fret .sp.warn { background: #f0b25e; }
 .fret .fnums { position: relative; height: 18px; font-size: 10.5px; color: var(--dim); }
 .fret .fnums span { position: absolute; transform: translateX(-50%); top: 3px; }
@@ -1739,9 +1745,9 @@ body:not(.monitor) .fret-bar { display: none; }
 /* the header's controls, one family: the same height, corners, fill, border and type */
 header { --hh: 34px; --hr: 9px; }
 header .inst-btn, header .hdr-tools, header > .tabs, header .now-song .hs-song, header .now-song .hs-bpm,
-header .midi-pill, header .tuner-pill, header .hdr-transport button {
+header .midi-pill, header .hdr-transport button {
   box-sizing: border-box; height: var(--hh); border-radius: var(--hr); font-size: 13px; padding-block: 0; }
-header .inst-btn, header .hdr-tools, header > .tabs, header .now-song .hs-song, header .now-song .hs-bpm, header .midi-pill, header .tuner-pill {
+header .inst-btn, header .hdr-tools, header > .tabs, header .now-song .hs-song, header .now-song .hs-bpm, header .midi-pill {
   background: var(--panel); border: 1px solid var(--line); }
 header .inst-btn { padding-inline: 11px; font-weight: 600; }
 header .midi-pill { padding-inline: 12px; font-weight: 500; }
@@ -1802,22 +1808,12 @@ header .hdr-tools > .popwrap { display: flex; align-items: stretch; }
 .vg-rules > summary h3 { margin: 0 0 4px; }
 .vg-line .vg-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Input & tuner (bass and guitar): the header pill and its popover */
-body.inst-piano .tuner-wrap { display: none !important; }
-.tuner-wrap { position: relative; flex: none; }
-header .tuner-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; max-width: none; flex: none; }
-.tuner-pill .tp-ico { display: inline-flex; color: var(--dim); }
-.tuner-pill .tp-note { min-width: 2.2em; text-align: center; font-weight: 600; }
-.tuner-pill:not(.on) .tp-note { font-weight: 500; min-width: 0; }
-.tuner-pill .tp-meter { position: relative; width: 34px; height: 4px; border-radius: 2px; background: var(--panel); display: none; }
-.tuner-pill.on .tp-meter { display: inline-block; }
-.tuner-pill.on .tp-ico { color: var(--good); }
-.tuner-pill .tp-meter::before { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--dim); }
-.tuner-pill .tp-meter i { position: absolute; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--dim); left: 50%; transition: left .08s linear; }
-.tuner-pill[data-state="ok"] .tp-meter i { background: var(--good); }
-.tuner-pill[data-state="flat"] .tp-meter i, .tuner-pill[data-state="sharp"] .tp-meter i { background: var(--warn); }
-.tuner-pill[data-state="none"] .tp-meter i { opacity: 0; }
-.tuner-panel { width: 300px; right: 0; left: auto; }
+/* Input & tuner (bass and guitar): a card of its own to the right of the Monitor's Notes card */
+.mon-top { display: none; }
+body.monitor .mon-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: stretch; }
+body.monitor:not(.inst-piano) .mon-top { grid-template-columns: minmax(0, 1fr) 300px; }
+body.inst-piano .tuner-panel { display: none; }
+@media (max-width: 820px) { body.monitor:not(.inst-piano) .mon-top { grid-template-columns: minmax(0, 1fr); } }
 .tuner-panel .tb { display: grid; gap: 8px; padding: 6px 0 12px; }
 .tuner-panel .tb-head { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
 .tuner-panel .tb-note { font-size: 44px; line-height: 1; font-weight: 700; color: var(--text); min-width: 1.6em; text-align: center; }

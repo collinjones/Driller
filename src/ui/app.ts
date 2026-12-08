@@ -163,7 +163,7 @@ export class App {
   /** The Why tab shows every row (its "Show more" open); back to compact on each new chord. */
   private tipMore = false;
   private midi: MidiInput;
-  /** Bass and guitar: notes heard through an audio input, and the header's tuner. */
+  /** Bass and guitar: notes heard through an audio input, and the Monitor's tuner card. */
   readonly tuner: Tuner;
   /** Where the player's notes and Auto-play's voicings go when an output is picked. */
   readonly midiOut = new MidiOut();
@@ -180,7 +180,7 @@ export class App {
     this.midi = new MidiInput(handlers, (s) => this.showMidiStatus(s));
     this.midi.onActive = () => this.showMidiPill();
     new ComputerKeyboard(handlers, (e) => this.isTyping(e));
-    const heard = new AudioIn(this.audio, { noteOn: (m, v, t) => this.noteOn(m, v, t, true), noteOff: (m) => this.noteOff(m) }, (f) => this.tuner.frame(f));
+    const heard = new AudioIn(this.audio, { noteOn: (m, v, t) => this.noteOn(m, v, t, true), noteOff: (m) => this.noteOff(m) }, (f) => { this.tuner.frame(f); this.fretboard.glide(f.note, f.cents); });
     this.tuner = new Tuner(heard, { instrument: () => getInstrument(this.settings.instrument), settings: this.settings, save: () => saveSettings(this.settings) });
     try {
       this.initControls(); // ends by opening the saved tab
@@ -2092,6 +2092,22 @@ export class App {
   private initFretBar(): void {
     const s = this.settings;
     $('fretBar').addEventListener('click', (e) => {
+      const sb = (e.target as HTMLElement).closest<HTMLElement>('[data-fsame]');
+      if (sb) {
+        sb.blur();
+        s.fretSame = sb.dataset.fsame as Settings['fretSame'];
+        saveSettings(s);
+        this.showFretPitch();
+        return;
+      }
+      const pb = (e.target as HTMLElement).closest<HTMLElement>('[data-fpitch]');
+      if (pb) {
+        pb.blur();
+        s.fretPitch = pb.dataset.fpitch as Settings['fretPitch'];
+        saveSettings(s);
+        this.showFretPitch();
+        return;
+      }
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-fshow]');
       if (!b) return;
       b.blur();
@@ -2120,6 +2136,15 @@ export class App {
     };
     $('fretNarrow').addEventListener('click', () => widen(-1));
     $('fretWider').addEventListener('click', () => widen(1));
+    this.showFretPitch();
+  }
+
+  /** A note played on the neck: at every place it's played or one; snapped to the fret, or where it's heard. */
+  private showFretPitch(): void {
+    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fpitch]')) b.setAttribute('aria-checked', String(b.dataset.fpitch === this.settings.fretPitch));
+    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fsame]')) b.setAttribute('aria-checked', String(b.dataset.fsame === this.settings.fretSame));
+    this.fretboard.setOneSpot(this.settings.fretSame === 'one');
+    this.fretboard.setGlide(this.settings.fretPitch === 'heard');
   }
 
   // ---------------------------------------------------------------- Hands together: the hands' zones on the piano
@@ -2736,16 +2761,17 @@ export class App {
     return { boxes, i: boxes.indexOf(box) };
   }
 
-  /** Monitor on a neck: the key's scale labelled by degree, in one box (‹ › move it down and up the neck) or over the whole neck. */
+  /** Monitor on a neck: the key's scale labelled by degree, in one box (‹ › move it down and up the neck), over the whole neck, or off. */
   private showFretScale(): void {
     const s = this.settings, k = this.monitor.key(), at = this.fretPositions();
-    $('fretNoKey').hidden = !!k;
+    const off = s.fretShow === 'off';
+    $('fretNoKey').hidden = !!k || off;
     $('fretPos').hidden = $('fretWide').hidden = !at || s.fretShow !== 'box';
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fshow]')) {
       b.setAttribute('aria-checked', String(b.dataset.fshow === s.fretShow));
-      b.toggleAttribute('disabled', !k);
+      b.toggleAttribute('disabled', !k && b.dataset.fshow !== 'off');
     }
-    if (!k || !at) { this.fretboard.showScale(null); return; }
+    if (!k || !at || off) { this.fretboard.showScale(null); return; }
     const sc = keyScale(k.mode), box = at.boxes[at.i];
     this.fretboard.showScale({ tonic: k.tonic, semis: sc.semis, labels: sc.labels, box: s.fretShow === 'box' ? box : null });
     $('fretPosName').textContent = `Frets ${box.lo}–${box.hi}`;

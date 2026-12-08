@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons', 'instrument', 'fretboard', 'tuner'];
+const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons', 'instrument', 'fretboard', 'tuner', 'fretpitch', 'fretsame'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -3520,12 +3520,12 @@ try {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const app = window.__toolshed.app, out = {};
       const shown = (id) => $(id).offsetParent !== null;
-      out.piano = shown('tunerBtn');
+      out.piano = shown('tunerPanel');
       app.setInstrument('bass4');
       $('monKeys').querySelector('.mk.on')?.click();
-      out.bass = { shown: shown('tunerBtn'), label: $('tunerNote').textContent };
-      $('tunerBtn').click(); await sleep(50);
-      out.panel = shown('tunerPanel');
+      await sleep(50);
+      const card = $('tunerPanel').getBoundingClientRect(), notes = $('monitorPane').getBoundingClientRect();
+      out.bass = { shown: shown('tunerPanel'), right: card.left >= notes.right - 1 && Math.abs(card.top - notes.top) < 2, btn: $('audioOn').textContent };
       const ctx = app.audio.ensure();
       const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, 12 / 1200) }); // A1, 12 cents sharp
       const amp = new GainNode(ctx, { gain: 0 });
@@ -3533,39 +3533,113 @@ try {
       await app.tuner.input.startFrom(amp);
       amp.gain.setValueAtTime(0.3, ctx.currentTime + 0.05);
       await sleep(600);
-      out.on = { note: $('tunerNote').textContent, big: $('tbNote').textContent, sub: $('tbSub').textContent, cents: $('tbCents').textContent, state: $('tunerBtn').dataset.state,
+      out.on = { big: $('tbNote').textContent, sub: $('tbSub').textContent, cents: $('tbCents').textContent, state: $('tunerPanel').dataset.state,
         lit: [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join(), chord: $('monChord').textContent, btn: $('audioOn').textContent };
       osc.frequency.setValueAtTime(41.2034, ctx.currentTime); // E1, in tune: a slide, no pluck
       await sleep(500);
-      out.e = { note: $('tunerNote').textContent, sub: $('tbSub').textContent, state: $('tunerBtn').dataset.state, lit: [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join() };
+      out.e = { big: $('tbNote').textContent, sub: $('tbSub').textContent, state: $('tunerPanel').dataset.state, lit: [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join() };
       amp.gain.setValueAtTime(0, ctx.currentTime);
       await sleep(500);
       out.off = { lit: $('fret').querySelectorAll('.sp.down').length, big: $('tbNote').textContent };
       app.tuner.turnOff(); osc.stop();
-      out.stopped = { label: $('tunerNote').textContent, on: $('tunerBtn').classList.contains('on'), saved: app.settings.audioIn };
+      out.stopped = { btn: $('audioOn').textContent, on: $('tunerPanel').classList.contains('on'), saved: app.settings.audioIn };
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       app.setInstrument('piano');
       return out;
     })()`);
-    // a look at it listening: A1 a little flat, the panel open
+    // a look at it listening: A1 a little flat
     await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), app = window.__toolshed.app, ctx = app.audio.ensure();
       app.setInstrument('bass4');
       const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, -9 / 1200) });
       osc.start(); window.__tunerOsc = osc;
       await app.tuner.input.startFrom(osc);
-      $('tunerBtn').click(); await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 500));
     })()`);
     await shot('tuner');
     await evaluate(`(() => { const app = window.__toolshed.app; app.tuner.turnOff(); window.__tunerOsc.stop(); document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); app.setInstrument('piano'); })()`);
-    check(!r.piano && r.bass.shown && r.bass.label === 'Input' && r.panel, 'tuner: only on bass/guitar, "Input" till it listens, opens its panel: ' + JSON.stringify([r.piano, r.bass, r.panel]));
-    check(r.on.note === 'A' && r.on.big === 'A' && /A string/.test(r.on.sub) && /^\+1[0-4] ¢$/.test(r.on.cents) && r.on.state === 'sharp' && r.on.btn === 'Stop listening',
+    check(!r.piano && r.bass.shown && r.bass.right && r.bass.btn === 'Listen', 'tuner: a card of its own right of Notes, only on bass/guitar, Listen till it listens: ' + JSON.stringify([r.piano, r.bass]));
+    check(r.on.big === 'A' && /A string/.test(r.on.sub) && /^\+1[0-4] ¢$/.test(r.on.cents) && r.on.state === 'sharp' && r.on.btn === 'Stop listening',
       'tuner: reads A1 12 cents sharp, the open A string: ' + JSON.stringify(r.on));
     check(r.on.lit.split(',').includes('1:0') && r.on.chord.includes('A'), 'tuner: the note heard lights the fretboard and the Monitor names it: ' + JSON.stringify(r.on));
-    check(r.e.note === 'E' && /E string/.test(r.e.sub) && r.e.state === 'ok' && r.e.lit.split(',').includes('0:0') && !r.e.lit.split(',').includes('1:0'),
+    check(r.e.big === 'E' && /E string/.test(r.e.sub) && r.e.state === 'ok' && r.e.lit.split(',').includes('0:0') && !r.e.lit.split(',').includes('1:0'),
       'tuner: a slide to E1 in tune: a new note, the A gone: ' + JSON.stringify(r.e));
     check(r.off.lit === 0 && r.off.big === '–', 'tuner: silence ends the note: ' + JSON.stringify(r.off));
-    check(r.stopped.label === 'Input' && !r.stopped.on && r.stopped.saved === false, 'tuner: Stop listening: ' + JSON.stringify(r.stopped));
+    check(r.stopped.btn === 'Listen' && !r.stopped.on && r.stopped.saved === false, 'tuner: Stop listening: ' + JSON.stringify(r.stopped));
+  });
+
+  // Pitch on the neck: Snap keeps a note heard on its fret; As heard slides it toward the next fret by its cents
+  await section('fretpitch', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__toolshed.app, out = {};
+      app.setInstrument('bass4');
+      const btn = (v) => $('fretBar').querySelector('[data-fpitch="' + v + '"]');
+      out.shown = btn('snap').offsetParent !== null && btn('snap').getAttribute('aria-checked') === 'true';
+      const ctx = app.audio.ensure();
+      const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, 30 / 1200) }); // A1, 30 cents sharp
+      const amp = new GainNode(ctx, { gain: 0 });
+      osc.connect(amp); osc.start();
+      await app.tuner.input.startFrom(amp);
+      amp.gain.setValueAtTime(0.3, ctx.currentTime + 0.05);
+      await sleep(600);
+      const spot = () => $('fret').querySelector('.sp.down[data-s="1"][data-f="0"]');
+      const at = (f) => $('fret').querySelector('.sp[data-s="0"][data-f="' + f + '"]'); // the E string: nothing lit there
+      const left = (el) => parseFloat(el.style.left);
+      out.snap = left(spot()) === left(at(0)) ? 'on fret' : 'moved';
+      btn('heard').click(); await sleep(200);
+      const x0 = left(at(0)), x1 = left(at(1)), x = left(spot());
+      out.heard = { frac: +((x - x0) / (x1 - x0)).toFixed(2), checked: btn('heard').getAttribute('aria-checked'), saved: app.settings.fretPitch };
+      amp.gain.setValueAtTime(0, ctx.currentTime);
+      await sleep(500);
+      out.after = left($('fret').querySelector('.sp[data-s="1"][data-f="0"]')) === x0 && !$('fret').querySelector('.sp.bent');
+      btn('snap').click();
+      app.tuner.turnOff(); osc.stop();
+      out.back = app.settings.fretPitch;
+      app.setInstrument('piano');
+      return out;
+    })()`);
+    check(r.shown && r.snap === 'on fret', 'fretpitch: Snap by default, a sharp A on its fret: ' + JSON.stringify(r));
+    check(r.heard.frac > 0.15 && r.heard.frac < 0.45 && r.heard.checked === 'true' && r.heard.saved === 'heard', 'fretpitch: As heard: A1 30 cents sharp sits about a third of the way to fret 1: ' + JSON.stringify(r.heard));
+    check(r.after && r.back === 'snap', 'fretpitch: the note ended, the spot is back on its fret: ' + JSON.stringify(r));
+  });
+
+  // Same note: All lights every place a note is played; One only where a hand would likely play it (where its string rings)
+  await section('fretsame', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__toolshed.app, out = {};
+      app.setInstrument('bass4');
+      const btn = (v) => $('fretBar').querySelector('[data-fsame="' + v + '"]');
+      const down = () => [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join();
+      out.def = btn('all').getAttribute('aria-checked');
+      app.noteOn(40, 80, performance.now()); await sleep(20); out.all = down();
+      // no box: the likeliest place full, the others stepped back
+      out.allOp = [...$('fret').querySelectorAll('.sp.down')].map((d) => +getComputedStyle(d).opacity).sort().join();
+      app.noteOff(40); await sleep(800);
+      btn('one').click();
+      app.noteOn(40, 80, performance.now()); await sleep(20);
+      out.one = down();
+      { const alts = [...$('fret').querySelectorAll('.sp.alt[data-m="40"]')], lit = $('fret').querySelector('.sp.down');
+        out.alt = { n: alts.length, notLit: alts.every((d) => !d.classList.contains('down')), other: alts.every((d) => getComputedStyle(d).backgroundColor !== getComputedStyle(lit).backgroundColor && +getComputedStyle(d).opacity === 1) }; }
+      const ring = $('fret').querySelector('.ring'), sp = $('fret').querySelector('.sp.down');
+      out.ringOnSpot = !!ring && Math.abs(parseFloat(ring.style.top) - parseFloat(sp.style.top)) < 0.5;
+      app.noteOff(40); out.off = down(); await sleep(800); out.altGone = $('fret').querySelectorAll('.sp.alt').length;
+      app.noteOn(38, 80, performance.now()); out.next = down(); app.noteOff(38); await sleep(500);
+      out.saved = app.settings.fretSame;
+      btn('all').click();
+      app.setInstrument('piano');
+      return out;
+    })()`);
+    // a look: One, an E held, its other places ringed
+    await evaluate(`(() => { const app = window.__toolshed.app; app.setInstrument('bass4'); document.querySelector('[data-fsame="one"]').click(); app.noteOn(40, 80, performance.now()); })()`);
+    await shot('fretsame');
+    await evaluate(`(() => { const app = window.__toolshed.app; app.noteOff(40); document.querySelector('[data-fsame="all"]').click(); app.setInstrument('piano'); })()`);
+    check(r.allOp === '0.45,0.45,1', 'fretsame: All, no box: one place in full, the others dimmed: ' + r.allOp);
+    check(r.def === 'true' && r.all.split(',').length === 3, 'fretsame: All by default, a note at every place: ' + JSON.stringify(r));
+    check(r.one.split(',').length === 1 && r.all.split(',').includes(r.one) && r.ringOnSpot && r.off === '', 'fretsame: One lights one place, the string that rings, and lets go: ' + JSON.stringify(r));
+    check(r.alt.n === 2 && r.alt.notLit && r.alt.other && r.altGone === 0, 'fretsame: One rings the note\'s other places in another colour, gone when it ends: ' + JSON.stringify([r.alt, r.altGone]));
+    check(r.next.split(',').length === 1 && r.saved === 'one', 'fretsame: the next note one place too, and it\'s kept: ' + JSON.stringify(r));
   });
 
   await section('fretboard', async () => {
@@ -3607,16 +3681,35 @@ try {
       $('monKeys').querySelector('[data-pc="0"]').click(); app.settings.fretBox = -1;
       $('fretBar').querySelector('[data-fshow="neck"]').click();
       out.neck = { n: lit().length, pos: shown('fretPos'), wide: shown('fretWide'), frame: $('fret').querySelector('.fbox').hidden, stored: app.settings.fretShow };
+      $('fretBar').querySelector('[data-fshow="off"]').click();
+      app.noteOn(45, 80, performance.now()); await sleep(20);
+      out.off = { n: lit().length, pos: shown('fretPos'), wide: shown('fretWide'), frame: $('fret').querySelector('.fbox').hidden, stored: app.settings.fretShow, played: $('fret').querySelectorAll('.sp.down').length };
+      app.noteOff(45); await sleep(500);
+      $('fretBar').querySelector('[data-fshow="neck"]').click();
       app.noteOn(40, 80, performance.now()); await sleep(20);
       out.played = { spots: [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join(), sub: $('monChord').textContent };
       { const rings = () => [...$('fret').querySelectorAll('.ring')];
         const g = rings()[0]?.getBoundingClientRect(), neck = $('fret').querySelector('.neck').getBoundingClientRect();
         out.ring = { n: rings().length, toBridge: g ? Math.abs(g.right - neck.right) < 2 && g.width > 20 : false, shape: !!rings()[0]?.querySelector('path')?.getAttribute('d') }; }
-      app.noteOff(40); await sleep(500);
-      out.released = $('fret').querySelectorAll('.sp.down').length;
+      app.noteOff(40);
+      { // the E's three spots (in C major, shown): from lit blue back to the scale's cream, through what's between
+        const f = () => [...$('fret').querySelectorAll('.sp.fading[data-m="40"]')], bg = (d) => getComputedStyle(d).backgroundColor;
+        const n0 = f().length; await sleep(250);
+        const mid = f().map(bg);
+        await sleep(250);
+        out.released = $('fret').querySelectorAll('.sp.down').length;
+        await sleep(400);
+        const end = [...$('fret').querySelectorAll('.sp[data-m="40"]')].map(bg);
+        out.fade = { n0, mid, end, after: f().length }; }
       out.ringGone = $('fret').querySelectorAll('.ring').length;
       app.setInstrument('bass5'); $('fretBar').querySelector('[data-fshow="box"]').click(); app.settings.fretBox = -1; $('fretNext').click(); $('fretPrev').click();
       { const d = lit(); out.bass5 = { frets: [Math.min(...d.map((x) => x.f)), Math.max(...d.map((x) => x.f))], low: d.filter((x) => x.s === 0).map((x) => x.f + ':' + x.t).join() }; }
+      { // the box at frets 7–11: a low B, only playable at the nut, shows in full; an E lit in the box steps back elsewhere
+        const op = (m) => [...$('fret').querySelectorAll('.sp.down[data-m="' + m + '"]')].map((d) => d.dataset.s + ':' + d.dataset.f + '=' + getComputedStyle(d).opacity).join();
+        app.noteOn(23, 80, performance.now()); await sleep(20); const low = op(23); app.noteOff(23);
+        app.noteOn(40, 80, performance.now()); await sleep(20); const e = op(40); app.noteOff(40);
+        await sleep(800);
+        out.lowB = { low, e }; }
       { const h = () => Math.round($('monitorPane').getBoundingClientRect().height), top = () => Math.round($('fret').getBoundingClientRect().top);
         const ns = [[], [40], [40, 47], [36, 40, 43, 47], [31, 35, 38, 41, 44, 51], [31, 35, 38, 41, 44, 47, 49, 51, 54, 56]];
         out.heights = ns.map((n) => { n.forEach((m) => app.noteOn(m, 80, performance.now())); const r = h() + '/' + top(); n.forEach((m) => app.noteOff(m)); return r; }); }
@@ -3640,13 +3733,17 @@ try {
       'fretboard: every position of C major, each on its own frets, nut to the top of the neck: ' + r.walk.join(' · '));
     check(r.keyMove === 'Frets 7–11', 'fretboard: a new key keeps the box near where it was: ' + r.keyMove);
     check(r.ring.n === 1 && r.ring.toBridge && r.ring.shape && r.ringGone === 0, 'fretboard: a played note plucks one string, fret to bridge, and it stops when let go: ' + JSON.stringify(r.ring) + ' ' + r.ringGone);
-    check(r.labels === 'Show,Position,Width', 'fretboard: the bar\'s controls are titled: ' + r.labels);
+    check(r.labels === 'Show,Position,Width,Same note,Pitch', 'fretboard: the bar\'s controls are titled: ' + r.labels);
     check(r.wide.name === 'Frets 7–14' && r.wide.width === '8 frets' && r.wide.stored === 8 && r.wide.span === '7-14', 'fretboard: + widens the box from where it starts: ' + JSON.stringify(r.wide));
     check(r.widest.name === 'Frets 7–18' && r.widest.width === '12 frets' && r.widest.off, 'fretboard: up to an octave: ' + JSON.stringify(r.widest));
     check(r.narrowest.name === 'Frets 7–10' && r.narrowest.width === '4 frets' && r.narrowest.off, 'fretboard: down to 4 frets: ' + JSON.stringify(r.narrowest));
     check(r.neck.n > 40 && !r.neck.pos && !r.neck.wide && r.neck.frame && r.neck.stored === 'neck', 'fretboard: Neck shows the scale everywhere: ' + JSON.stringify(r.neck));
+    check(r.off.n === 0 && !r.off.pos && !r.off.wide && r.off.frame && r.off.stored === 'off' && r.off.played > 0, 'fretboard: Off shows no scale, still the notes played: ' + JSON.stringify(r.off));
+    check(r.fade.n0 === 3 && r.fade.mid.length === 3 && r.fade.mid.every((c, i) => c !== 'rgb(90, 169, 255)' && c !== r.fade.end[i]) && r.fade.after === 0, 'fretboard: a note let go fades out, then is gone: ' + JSON.stringify(r.fade));
     check(r.played.spots === '0:12,1:7,2:2' && r.played.sub === 'E' && r.released === 0, 'fretboard: a note lights every place it\'s played: ' + JSON.stringify(r.played) + ' ' + r.released);
     check(r.switched === 'Play a note', 'fretboard: switching to bass words the Monitor for notes: ' + r.switched);
+    check(r.lowB.low === '0:0=1' && r.lowB.e.split(',').filter((x) => x.endsWith('=1')).join() === '2:7=1' && r.lowB.e.split(',').filter((x) => x.endsWith('=0.45')).length === 3,
+      'fretboard: a note only playable outside the box shows in full; one lit in the box too steps back elsewhere: ' + JSON.stringify(r.lowB));
     check(r.bass5.frets[0] >= 7 && r.bass5.frets[1] <= 11 && r.bass5.low === '8:5,10:6', 'fretboard: a 5-string finds C major where a 4-string does, the low B under it: ' + JSON.stringify(r.bass5));
     check(new Set(r.heights).size === 1, 'fretboard: the Notes card keeps its height, the neck stays put, whatever is played: ' + r.heights.join(' · '));
     check(r.guitar.strings === 6 && r.guitar.card === 'Guitar' && r.guitar.dots > 0, 'fretboard: guitar has six strings: ' + JSON.stringify(r.guitar));

@@ -1,5 +1,5 @@
-// The header's input and tuner (bass and guitar): a pill with the note heard and a dot for how far off it is, and a
-// popover with the big tuner, the input, its sensitivity and a level meter. The pitch reading is core/pitch's.
+// The input and tuner (bass and guitar): a card of its own beside the Monitor's Notes card, with the big tuner, the
+// input, its sensitivity and a level meter. The pitch reading is core/pitch's.
 
 import type { Instrument } from '../core/instrument';
 import { midiName, simpleName } from '../core/notes';
@@ -46,24 +46,13 @@ export interface TunerHost {
   save(): void;
 }
 
-/** Drives the header pill and its popover over an AudioIn. */
+/** Drives the Input & tuner card over an AudioIn. */
 export class Tuner {
   private shownAt = 0;
   private lastNote: number | null = null;
   private heldUntil = 0;
 
   constructor(readonly input: AudioIn, private host: TunerHost) {
-    const btn = $('tunerBtn'), panel = $('tunerPanel');
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      panel.hidden = !panel.hidden;
-      btn.blur();
-      if (!panel.hidden) void this.listDevices();
-    });
-    for (const el of [btn, panel]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
-    document.addEventListener('pointerdown', () => { panel.hidden = true; });
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') panel.hidden = true; });
-
     const s = host.settings;
     const gate = $<HTMLInputElement>('audioGate');
     gate.value = String(-s.audioGate);
@@ -96,9 +85,10 @@ export class Tuner {
   instrumentChanged(): void {
     const inst = this.host.instrument();
     this.input.setRange(inst.lo, inst.hi);
-    if (inst.family === 'piano') { if (this.input.on) this.input.stop(); this.show(null); }
+    if (inst.family === 'piano') { if (this.input.on) this.input.stop(); this.show(null); return; }
+    void this.listDevices();
     // (only after a gesture: on load, the first click starts it)
-    else if (this.wanted() && !this.input.on && (navigator.userActivation?.hasBeenActive ?? false)) void this.turnOn();
+    if (this.wanted() && !this.input.on && (navigator.userActivation?.hasBeenActive ?? false)) void this.turnOn();
   }
 
   async turnOn(): Promise<void> {
@@ -148,19 +138,14 @@ export class Tuner {
   private show(f: PitchFrame | null): void {
     const on = this.input.on;
     const w = tunerWords(this.host.instrument(), f?.note ?? null, f?.cents ?? 0);
-    const btn = $('tunerBtn');
-    btn.classList.toggle('on', on);
-    btn.dataset.state = w.state;
-    $('tunerNote').textContent = on ? w.note : 'Input';
-    $('tunerDot').style.left = `${50 + (f ? Math.max(-50, Math.min(50, f.cents)) : 0)}%`;
-    btn.dataset.tip = on ? 'Listening to your instrument. Click for the tuner, the input and its sensitivity.' : 'Play through an audio interface or a mic: your notes are heard, and a tuner. Click to set it up.';
     $('audioOn').textContent = on ? 'Stop listening' : 'Listen';
     $('audioOn').classList.toggle('primary', !on);
     const panel = $('tunerPanel');
+    panel.classList.toggle('on', on);
     panel.dataset.state = w.state;
     $('tbNote').textContent = w.note;
     $('tbSub').textContent = w.sub;
-    $('tbCents').textContent = f ? (f.cents > 0 ? '+' : f.cents < 0 ? '−' : '±') + Math.abs(f.cents) + ' ¢' : on ? 'Play a note' : '';
+    $('tbCents').textContent = f ? (f.cents > 0 ? '+' : f.cents < 0 ? '−' : '±') + Math.abs(f.cents) + ' ¢' : on ? 'Play a note' : 'Listen to hear your instrument';
     $('tbNeedle').style.left = `${50 + (f ? Math.max(-50, Math.min(50, f.cents)) : 0)}%`;
     $('tbNeedle').hidden = !f;
     $('tbHz').textContent = f?.hz ? f.hz.toFixed(1) + ' Hz' : '';

@@ -8,6 +8,9 @@
 export const hzOf = (midi: number): number => 440 * Math.pow(2, (midi - 69) / 12);
 export const midiOfHz = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
 
+/** How good a dip at half the period must be to be read as the note (an octave up from the longer period's). */
+const OCTAVE_UP_OK = 0.4;
+
 export interface PitchRead { hz: number; /** 1 - YIN's dip: 1 a pure tone, below ~.8 noise. */ clarity: number }
 
 /**
@@ -43,6 +46,18 @@ export function yin(buf: ArrayLike<number>, sr: number, minHz: number, maxHz: nu
     for (let tau = tauMin; tau <= tauMax; tau++) if (best < 0 || c[tau] < c[best]) best = tau;
     if (best < 0 || c[best] > 0.5) return null;
   }
+  // a dip at twice the period is as much a repeat as the period's own: when half the period (a note an octave up)
+  // dips well enough to be a note by itself, that's the note. Longer periods score a little better (the cumulative
+  // mean), so a note with something an octave down in it (a lower string ringing along) would otherwise read low.
+  // How clear it is stays the longer period's: the sound is as periodic as it was, only which repeat is the note moved
+  const clear = c[best];
+  for (;;) {
+    const h = Math.round(best / 2);
+    let m = -1;
+    for (let tau = Math.max(tauMin, h - 2); tau <= Math.min(tauMax, h + 2); tau++) if (m < 0 || c[tau] < c[m]) m = tau;
+    if (m < 0 || m >= best || c[m] >= OCTAVE_UP_OK || c[m] >= c[m - 1] || c[m] >= c[m + 1]) break;
+    best = m;
+  }
   // parabolic interpolation around the dip
   let t = best;
   if (best > 1 && best < tauMax + 1) {
@@ -50,7 +65,7 @@ export function yin(buf: ArrayLike<number>, sr: number, minHz: number, maxHz: nu
     const den = a + e - 2 * b;
     if (den > 0) t = best + (a - e) / (2 * den);
   }
-  return { hz: sr / t, clarity: Math.max(0, 1 - c[best]) };
+  return { hz: sr / t, clarity: Math.max(0, 1 - Math.min(clear, c[best])) };
 }
 
 export type NoteEvent = { type: 'on'; midi: number; vel: number; t: number } | { type: 'off'; midi: number; t: number };
@@ -84,6 +99,15 @@ const RISE_DB = 6;
 /** Hops of the same reading to start a note after an onset, and to change note with no onset (a slide, a hammer-on). */
 const AFTER_ONSET = 2;
 const LEGATO = 3;
+/** With no pluck, a leap wider than this needs LEGATO_LEAP hops; YIN's favourite slips (an octave, an octave and a
+ *  5th, two octaves) LEGATO_SLIP: a passing misreading never lasts that long. */
+const LEGATO_STEP = 5, LEGATO_LEAP = 5, LEGATO_SLIP = 8;
+const SLIPS = [12, 19, 24];
+/** A plucked note read an octave low at first (an early reading) is put right quickly this soon after its pluck. */
+const EARLY_FIX_MS = 250;
+/** With no pluck, only a clear reading changes the note, and never this far down the note's tail (it drifts there). */
+const LEGATO_CLARITY = 0.9;
+const TAIL_DB = 24;
 /** A note dies when the level falls this far below its peak (or under the gate's release). */
 const DECAY_DB = 36;
 const RELEASE_DB = 6;
@@ -119,6 +143,8 @@ export class PitchTracker {
   private onsetAt: number | null = null;
   private cand: { m: number; n: number; t: number } | null = null;
   private lostSince: number | null = null;
+  /** When the note sounding was plucked (null: it came by a slide). */
+  private pluckedAt: number | null = null;
   private lastRise = -1e9;
   private tune: number[] = [];
 
@@ -164,7 +190,7 @@ export class PitchTracker {
   /** Forget everything (a note sounding is ended at `t`). */
   reset(t: number): NoteEvent[] {
     const ev: NoteEvent[] = this.cur !== null ? [{ type: 'off', midi: this.cur, t }] : [];
-    this.cur = null; this.onsetAt = null; this.cand = null; this.lostSince = null; this.lastRise = -1e9; this.tune = []; this.sq = []; this.levels = [];
+    this.cur = null; this.onsetAt = null; this.pluckedAt = null; this.cand = null; this.lostSince = null; this.lastRise = -1e9; this.tune = []; this.sq = []; this.levels = [];
     this.win.fill(0); this.filled = 0; this.hopAt = 0; this.hopSq = 0;
     return ev;
   }
@@ -231,13 +257,23 @@ export class PitchTracker {
         // a pluck: read the pitch once the window holds mostly the new note
         if (t - this.onsetAt >= this.windowMs * 0.55) {
           this.cand = this.cand && this.cand.m === usable ? { ...this.cand, n: this.cand.n + 1 } : { m: usable, n: 1, t: this.onsetAt };
-          if (this.cand.n >= AFTER_ONSET && level > this.gate) { start(usable, this.onsetAt); this.onsetAt = null; this.cand = null; }
+          if (this.cand.n >= AFTER_ONSET && level > this.gate) { start(usable, this.onsetAt); this.pluckedAt = this.onsetAt; this.onsetAt = null; this.cand = null; }
+        }
+      } else if (usable !== this.cur && (this.cur === null || (ok!.clarity >= LEGATO_CLARITY && level > this.peak - TAIL_DB))) {
+        // no pluck: a slide or a hammer-on, or a note that crept in softly; the wider the leap, the longer it must
+        // hold (a misreading flickers for a hop or two), YIN's slips longest
+        this.cand = this.cand && this.cand.m === usable ? { ...this.cand, n: this.cand.n + 1 } : { m: usable, n: 1, t: t - hopMs };
+        const leap = this.cur === null ? 0 : Math.abs(usable - this.cur);
+        // read an octave low at the pluck: right it as soon as the readings agree
+        const early = leap === 12 && usable > this.cur! && this.pluckedAt !== null && t - this.pluckedAt < EARLY_FIX_MS;
+        const need = early ? LEGATO : SLIPS.includes(leap) ? LEGATO_SLIP : leap > LEGATO_STEP ? LEGATO_LEAP : LEGATO;
+        if (this.cand.n >= need && level > this.gate) {
+          start(usable, early ? this.pluckedAt! : this.cand.t);
+          this.cand = null;
+          if (!early) this.pluckedAt = null;
         }
       } else if (usable !== this.cur) {
-        // no pluck: a slide or a hammer-on, or a note that crept in softly. An octave jump needs longer (YIN's slips)
-        this.cand = this.cand && this.cand.m === usable ? { ...this.cand, n: this.cand.n + 1 } : { m: usable, n: 1, t: t - hopMs };
-        const need = this.cur !== null && Math.abs(usable - this.cur) === 12 ? LEGATO + 3 : LEGATO;
-        if (this.cand.n >= need && level > this.gate) { start(usable, this.cand.t); this.cand = null; }
+        this.cand = null; // unclear, or in the tail: the note stays
       } else this.cand = null;
     }
 

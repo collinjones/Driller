@@ -47,7 +47,7 @@ describe('fretboard', () => {
   it('every position up the neck, each on its own frets, lowest first', () => {
     // C major on a 4-string (20 frets): E and F both start at the nut, once; an octave up while the box fits
     expect(neckBoxes(bass, 0, major).map((b) => b.lo)).toEqual([0, 2, 4, 6, 7, 9, 11, 12, 14, 16]);
-    expect(neckBoxes(bass5, 0, major).map((b) => b.lo)).toEqual([0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19]); // 24 frets
+    expect(neckBoxes(bass5, 0, major).map((b) => b.lo)).toEqual([0, 2, 4, 6, 7, 9, 11, 12, 14, 16]); // 20 frets too
     for (const inst of [bass, bass5, guitar]) for (let t = 0; t < 12; t++) {
       const boxes = neckBoxes(inst, t, major);
       expect(new Set(boxes.map((b) => b.lo)).size).toBe(boxes.length);
