@@ -11,5 +11,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // the solo stitcher's tests take a second or two here, several on CI's slower machines
+    testTimeout: 20_000,
   },
 });
