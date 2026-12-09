@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config';
 const https = process.env.DEV_HTTPS ? { key: readFileSync('.cert/key.pem'), cert: readFileSync('.cert/cert.pem') } : undefined;
 
 export default defineConfig({
+  // relative asset paths: the build runs from any folder (GitHub Pages serves it under /Driller/; the iPad app from its bundle)
+  base: './',
   server: { host: '127.0.0.1', https },
   test: {
     include: ['src/**/*.test.ts'],
