@@ -76,6 +76,18 @@ describe('PitchTracker', () => {
     expect(ons(events)).toEqual(notes);
   });
 
+  it("a note is known as soon as a few of its own periods are in, not the lowest string's", () => {
+    // on a 5-string (a low B's window is ~75 ms): a G2 needs ~3 of its 10 ms periods, a low E ~2 of its 24 ms
+    for (const [m, within] of [[23, 75], [28, 60], [43, 32], [55, 22]]) {
+      const { frames } = track(concat(silence(100), tone(m, 400), silence(100)));
+      const f = frames.find((x) => x.events.some((e) => e.type === 'on'))!;
+      const on = f.events.find((e) => e.type === 'on')!;
+      expect(on.midi, `midi ${m}`).toBe(m);
+      expect(f.t - 100, `midi ${m} read after`).toBeLessThan(within);
+      expect(Math.abs(on.t - 100), `midi ${m} stamped`).toBeLessThan(3); // to the sample it came at, near enough
+    }
+  });
+
   it('the same note plucked again is a new note', () => {
     const { events } = track(concat(silence(50), tone(33, 300, 0.3, { decay: 4 }), tone(33, 300, 0.3, { phase: 1 })));
     expect(events.map((e) => e.type + e.midi)).toEqual(['on33', 'off33', 'on33']);

@@ -161,35 +161,41 @@ export function tabLine(inst: Pick<Instrument, 'strings' | 'frets'>, midis: read
 }
 
 /** What one note of a tab costs, by what: the hand moving, the fingers travelling, strings skipped, height up the neck, an open string. */
-export interface TabCost { move: number; travel: number; skip: number; height: number; open: number }
+export interface TabCost { move: number; travel: number; skip: number; height: number; open: number; stretch: number; finger: number; tone: number }
 /** A note of a planned tab: where it's played, the hand's position (the index finger's fret, 0: none yet), what it cost, and the total so far. */
-export interface TabStep { sp: Spot; pos: number; cost: TabCost; total: number }
+/** A note as the plan plays it: its place, the hand (`pos`: the index finger's fret) and the finger (1 index … 4 pinky; 0 an open string). */
+export interface TabStep { sp: Spot; pos: number; finger: number; cost: TabCost; total: number }
 
 /**
  * Why a fingering costs what it does: `spots` (one per note, as a tab has them) priced note by note, the hand placed
  * as well as it can be for them. To compare a tab with another way of playing the same line.
  */
+/** `tabLine` with the hand: each note's place and the index finger's fret as it's played (0: not placed yet). */
+export function tabHand(inst: Pick<Instrument, 'strings' | 'frets'>, midis: readonly number[], changes?: readonly boolean[]): ({ sp: Spot; pos: number } | null)[] {
+  return planTab(inst, midis, changes).map((x) => (x ? { sp: x.sp, pos: x.pos } : null));
+}
 export function explainTab(inst: Pick<Instrument, 'strings' | 'frets'>, spots: readonly (Spot | null)[], changes?: readonly boolean[]): (TabStep | null)[] {
   return planTab(inst, spots.map((sp) => sp?.midi ?? -1), changes, (i, sp) => !!spots[i] && spots[i]!.string === sp.string && spots[i]!.fret === sp.fret);
 }
 
-function planTab(inst: Pick<Instrument, 'strings' | 'frets'>, midis: readonly number[], changes?: readonly boolean[], only?: (i: number, sp: Spot) => boolean): (TabStep | null)[] {
+function planTab(inst: Pick<Instrument, 'strings' | 'frets'> & { anchor?: number }, midis: readonly number[], changes?: readonly boolean[], only?: (i: number, sp: Spot) => boolean): (TabStep | null)[] {
   const out: (TabStep | null)[] = new Array(midis.length).fill(null);
   /** `pos`: the index finger's fret (0: not placed yet); `free`: an open string rings, the hand may move; `fret`: the last fretted. */
-  type State = { sp: Spot; pos: number; free: boolean; fret: number; cost: number; parts: TabCost; back: number };
+  type State = { sp: Spot; pos: number; finger: number; free: boolean; fret: number; cost: number; parts: TabCost; back: number };
   let prev: State[] = [], layers: State[][] = [], start = 0;
   const flush = (end: number) => {
     if (!prev.length) return;
     let k = prev.reduce((b, s, i) => (s.cost < prev[b].cost ? i : b), 0);
     for (let i = end - 1; i >= start; i--) {
       const st = layers[i - start][k];
-      out[i] = { sp: st.sp, pos: st.pos, cost: st.parts, total: st.cost };
+      out[i] = { sp: st.sp, pos: st.pos, finger: st.finger, cost: st.parts, total: st.cost };
       k = st.back;
     }
   };
-  const sum = (c: TabCost) => c.move + c.travel + c.skip + c.height + c.open;
+  const sum = (c: TabCost) => c.move + c.travel + c.skip + c.height + c.open + c.stretch + c.finger + c.tone;
+  const low = inst.anchor ?? 0;
   midis.forEach((midi, i) => {
-    const spots = spotsOf(inst, midi).filter((sp) => !only || only(i, sp));
+    const every = spotsOf(inst, midi), spots = every.filter((sp) => !only || only(i, sp));
     if (!spots.length) { flush(i); prev = []; layers = []; start = i + 1; return; }
     const mid = !!changes && !changes[i];
     const best = new Map<string, State>();
@@ -206,16 +212,40 @@ function planTab(inst: Pick<Instrument, 'strings' | 'frets'>, midis: readonly nu
         if (sp.fret === 0) {
           // the hand stays where it is, free to move while the string rings (up the neck, better fretted in position)
           const pos = f?.pos ?? 0;
-          const parts = { move: 0, travel: 0, skip, height: 0, open: OPEN + Math.max(0, pos - OPEN_LOW) * OPEN_UP };
-          offer({ sp, pos, free: true, fret: f?.fret ?? 0, cost: base + sum(parts), parts, back });
+          const parts = { move: 0, travel: 0, skip, height: 0, open: OPEN + Math.max(0, pos - OPEN_LOW) * OPEN_UP, stretch: 0, finger: 0, tone: 0 };
+          offer({ sp, pos, finger: 0, free: true, fret: f?.fret ?? 0, cost: base + sum(parts), parts, back });
           continue;
         }
-        const travel = f?.fret ? Math.abs(sp.fret - f.fret) * TRAVEL : 0;
-        for (let pos = Math.max(1, sp.fret - HAND_FRETS + 1); pos <= sp.fret; pos++) {
+        const reach = f?.fret ? Math.abs(sp.fret - f.fret) * TRAVEL : 0;
+        // the hand reaches HAND_FRETS frets from the index finger's; from STRETCH_FROM up, the pinky stretches one more,
+        // at a price: staying put and stretching beats moving the whole hand, a note within reach beats a stretch
+        for (let pos = Math.max(1, sp.fret - HAND_FRETS); pos <= sp.fret; pos++) {
+          // (a stretch that walks two frets or more along one string, 7 9 11, is the hand out of place: far dearer)
+          const along = !!f && f.sp.fret > 0 && f.sp.string === sp.string && Math.abs(sp.fret - f.sp.fret) >= 2;
+          const stretch = sp.fret - pos >= HAND_FRETS ? (pos >= STRETCH_FROM ? (along ? STRETCH_ALONG : STRETCH) : Infinity) : 0;
+          if (stretch === Infinity) continue;
+          // never a stretch for a note the hand holds on another string in this position: that place it is
+          if (stretch && every.some((o) => o.fret > 0 && o.fret >= pos && o.fret < pos + HAND_FRETS)) continue;
           const d = f?.pos ? Math.abs(pos - f.pos) : 0;
-          const move = !d ? 0 : f!.free ? d * FREE_PER_FRET : mid ? SHIFT + d * PER_FRET + MID_CHORD : SHIFT * ON_CHANGE + d * PER_FRET;
-          const parts = { move, travel, skip, height: height(sp.fret), open: 0 };
-          offer({ sp, pos, free: false, fret: sp.fret, cost: base + sum(parts), parts, back });
+          // a shift goes where the line leaps (the hand travels anyway); between notes a step apart it breaks the
+          // line: an approach and its target, a scale run, are played under the fingers, chord change or not
+          const step = !!f && Math.abs(sp.midi - f.sp.midi) <= STEP_SEMIS;
+          const fretted = step ? SHIFT + d * PER_FRET * MID_PER_FRET + MID_CHORD : mid ? SHIFT + d * PER_FRET + MID_LEAP : SHIFT * ON_CHANGE + d * PER_FRET;
+          // while an open string rings the hand moves at leisure: never dearer than the same move without it
+          const move = !d ? 0 : f!.free ? Math.min(d * FREE_PER_FRET, fretted) : fretted;
+          // the fingers' travel counts with the hand on the move; in place, each finger has its fret (a little, to break ties)
+          const travel = d ? reach : reach * IN_PLACE;
+          // the finger: one per fret from the index's, the pinky on a stretch
+          const finger = Math.min(4, sp.fret - pos + 1);
+          // the same finger twice running: across to the next string at the same fret, a roll (a little); to another
+          // string as the hand shifts, a jump (the finger leaves one string for another while the hand moves)
+          const same = !!f && f.finger === finger && f.sp.string !== sp.string;
+          const fing = !same ? 0 : d ? FINGER_JUMP : ROLL;
+          // walking lines sit on the thicker strings: each string up from the low E a little dearer; a 5-string's low B
+          // is an extension, for notes under the E or to stay in place, not a home (G1 on E3, not B8)
+          const tone = Math.max(0, sp.string - low) * TONE + Math.max(0, low - sp.string) * BELOW;
+          const parts = { move, travel, skip, height: handHeight(pos), open: 0, stretch, finger: fing, tone };
+          offer({ sp, pos, finger, free: false, fret: sp.fret, cost: base + sum(parts), parts, back });
         }
       }
     });
@@ -226,17 +256,59 @@ function planTab(inst: Pick<Instrument, 'strings' | 'frets'>, midis: readonly nu
     prev = cur;
   });
   flush(midis.length);
-  return out;
+  return setHand(out);
 }
 
 /**
- * `tabLine` with the chord changes: a move within a chord costs this much more; one on a chord's first note, only
- * this part of a shift's fixed cost (two small moves on the changes beat one big one mid-chord).
+ * Where the hand sits: the plan knows its notes fit between shifts, not which of the places that hold them a player
+ * takes. A player's index goes on the lowest fret still to come before the next shift, and the hand settles up as low
+ * frets fall behind, but only where it's free to (a leap, an open string), never under a step or a half step. The
+ * notes stay where the plan put them; only the hand, and so each finger, moves.
  */
-const MID_CHORD = 1.0, ON_CHANGE = 0.5;
+function setHand(steps: (TabStep | null)[]): (TabStep | null)[] {
+  for (let a = 0; a < steps.length; ) {
+    if (!steps[a]) { a++; continue; }
+    let b = a + 1;
+    while (b < steps.length && steps[b] && steps[b]!.pos === steps[a]!.pos) b++;
+    if (steps[a]!.pos > 0) {
+      // the lowest fret from each note to the end of the stretch, and no higher than where the hand goes next (it
+      // doesn't creep up only to come back down)
+      const ahead: number[] = new Array(b - a), next = b < steps.length && steps[b] && steps[b]!.pos > 0 ? steps[b]!.pos : Infinity;
+      for (let i = b - 1, lo = next; i >= a; i--) {
+        if (steps[i]!.sp.fret > 0) lo = Math.min(lo, steps[i]!.sp.fret);
+        ahead[i - a] = lo;
+      }
+      let pos = steps[a]!.pos;
+      for (let i = a; i < b; i++) {
+        const x = steps[i]!, was = i > a ? steps[i - 1]! : null;
+        const free = !was || was.sp.fret === 0 || Math.abs(x.sp.midi - was.sp.midi) > 2;
+        if (free && ahead[i - a] < Infinity) pos = Math.max(pos, ahead[i - a]);
+        steps[i] = { ...x, pos, finger: x.sp.fret ? Math.min(4, x.sp.fret - pos + 1) : 0 };
+      }
+    }
+    a = b;
+  }
+  return steps;
+}
+
+/**
+ * Where the hand may move. Between notes a step apart (`STEP_SEMIS`: an approach and its target, a scale run) a move
+ * breaks the line: it costs `MID_CHORD` more and each fret `MID_PER_FRET` times as much, chord change or not. Where
+ * the line leaps the hand travels anyway: a move there costs least, on a chord's first note only `ON_CHANGE` of the
+ * shift's fixed cost, within a chord `MID_LEAP` more.
+ */
+const MID_CHORD = 1.0, ON_CHANGE = 0.5, MID_PER_FRET = 2, STEP_SEMIS = 2, MID_LEAP = 0.3;
 
 /** A way through a line this much costlier than the best so far is dropped (a few shifts' worth). */
 const PRUNE = 6;
+/** A 5-fret reach (index to a stretched pinky): from this fret up, at this cost; never reached two frets or more along a string. */
+const STRETCH_FROM = 3, STRETCH = 0.7, STRETCH_ALONG = Infinity, IN_PLACE = 0.25;
+/** The same finger twice running: a jump to another string as the hand shifts; a roll across strings in place. */
+const FINGER_JUMP = 0.4, ROLL = 0.1;
+/** A note a string higher (thinner) than the low E, against the warmer ones under it; on a string below the E (the low B). */
+const TONE = 0.05, BELOW = 0.3;
+/** The hand's place on the neck: anywhere from the nut to the 7th as good as any other (the middle of the neck is home), dearer up from there. */
+const handHeight = (pos: number) => Math.max(0, pos - 7) * 0.1 + Math.max(0, pos + 3 - 12) * 0.2;
 
 /** A scale's fingering from its root: the box and its notes, each marked if it sounds below the root it starts on. */
 export interface RootFingering { box: Box; root: Spot; spots: (ScaleSpot & { low: boolean })[] }

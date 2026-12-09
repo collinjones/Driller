@@ -1812,14 +1812,19 @@ body.walking .fret-bar .fret-same { margin-left: 0; }
 .fret .str { position: absolute; left: 0; right: 0; height: var(--w); margin-top: calc(var(--w) / -2); background: linear-gradient(#d8d2c4, #8f887b); }
 .fret .ring { position: absolute; height: 20px; margin-top: -10px; overflow: visible; pointer-events: none; }
 .fret .ring path { fill: #e4dfd2; }
-.fret .fbox { position: absolute; top: -3px; bottom: -3px; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; }
+.fret .fbox { position: absolute; top: -3px; bottom: -3px; border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 6px; background: rgba(255, 255, 255, .025); pointer-events: none; }
 .fret .fbox[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .fret .fbox { transition: none !important; } }
 .fret .sp { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   font-size: 10.5px; font-weight: 700; opacity: 0; z-index: 1; }
 .fret .sp.sc, .fret .sp.tgt, .fret .sp.sug, .fret .sp.down, .fret .sp.lh, .fret .sp.good, .fret .sp.bad, .fret .sp.warn { opacity: 1; }
-.fret .sp.sc { background: #e9e4d8; color: #2a2118; }
-.fret .sp.sc.ct { box-shadow: 0 0 0 2.5px #e8b04b; }
-.fret .sp.sc.root { background: var(--accent); color: #0b1320; }
+/* the scale by weight: the root gold, the chord's 3 5 7 solid, the other degrees (2 4 6) hollow and small, so the
+   shape reads at a glance and the note being played (blue, then its verdict) is the only other solid colour */
+.fret .sp.sc { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: var(--fb-wood); color: rgba(233, 228, 216, .6); box-shadow: 0 0 0 1.5px rgba(233, 228, 216, .35) inset; font-size: 9.5px; }
+.fret .sp.sc.ct { width: 22px; height: 22px; margin: -11px 0 0 -11px; background: #e9e4d8; color: #2a2118; box-shadow: none; font-size: 11px; }
+.fret .sp.sc.root { width: 24px; height: 24px; margin: -12px 0 0 -12px; background: #e8b04b; color: #2a2118; box-shadow: none; font-size: 11px; font-weight: 800; }
+/* Walking's Notes: Phrase: a note off the chord's scale (an approach), dashed red, by its degree */
+.fret .sp.sc.xo { width: 20px; height: 20px; margin: -10px 0 0 -10px; font-size: 10px; background: var(--fb-wood); color: #f08a8a; box-shadow: none; outline: 1.5px dashed #e05c5c; outline-offset: -1.5px; }
 .fret .sp.tgt { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: #e6b1c5; opacity: .7; }
 .fret .sp.sug { background: #f2c1d3; color: #2a2118; box-shadow: 0 0 0 2px #c76d8f; }
 .fret .sp.down, .fret .sp.lh { background: #5aa9ff; color: #fff; box-shadow: 0 0 0 2px #fff; z-index: 2; }
@@ -1829,6 +1834,9 @@ body.walking .fret-bar .fret-same { margin-left: 0; }
 /* a note let go fades out (FADE_MS); only then: a scale shown or moved changes at once */
 .fret .sp.fading { transition: opacity .7s ease-out, background-color .7s ease-out, box-shadow .7s ease-out, color .7s ease-out; }
 .fret .sp.good { background: #4ccf8a; } .fret .sp.bad { background: #ef5a6f; } .fret .sp.warn { background: #f0b25e; }
+/* the note being played wins over the scale's weights: full size, its own colour, even on the root */
+.fret .sp.sc.down, .fret .sp.sc.lh { width: 26px; height: 26px; margin: -13px 0 0 -13px; background: #5aa9ff; color: #fff; box-shadow: 0 0 0 2px #fff; font-size: 11px; }
+.fret .sp.sc.good { background: #4ccf8a; } .fret .sp.sc.bad { background: #ef5a6f; } .fret .sp.sc.warn { background: #f0b25e; }
 .fret .fnums { position: relative; height: 18px; font-size: 10.5px; color: var(--dim); }
 .fret .fnums span { position: absolute; transform: translateX(-50%); top: 3px; }
 

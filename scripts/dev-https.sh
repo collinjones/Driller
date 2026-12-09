@@ -5,9 +5,17 @@
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p .cert
-if [ ! -f .cert/key.pem ]; then
-  IPS=$(ifconfig | awk '/inet /{print "IP:"$2}' | paste -sd, -)
+# made again when this Mac is on a network the certificate doesn't name (a new Wi-Fi gives a new address)
+IPS=$(ifconfig | awk '/inet /{print $2}')
+missing=""
+if [ -f .cert/cert.pem ]; then
+  NAMES=$(openssl x509 -in .cert/cert.pem -noout -text 2>/dev/null | grep -A1 'Subject Alternative Name' | tail -1)
+  for ip in $IPS; do case "$NAMES" in *"IP Address:$ip"*) ;; *) missing="$missing $ip" ;; esac; done
+fi
+if [ ! -f .cert/key.pem ] || [ ! -f .cert/cert.pem ] || [ -n "$missing" ]; then
+  [ -n "$missing" ] && echo "New network address:$missing: making the certificate again (each browser warns once more)"
+  SAN=$(echo "$IPS" | sed 's/^/IP:/' | paste -sd, -)
   openssl req -x509 -newkey rsa:2048 -nodes -days 825 -keyout .cert/key.pem -out .cert/cert.pem \
-    -subj "/CN=Driller dev" -addext "subjectAltName=DNS:localhost,$IPS" 2>/dev/null
+    -subj "/CN=Driller dev" -addext "subjectAltName=DNS:localhost,$SAN" 2>/dev/null
 fi
 DEV_HTTPS=1 exec npx vite --port 8765 --host

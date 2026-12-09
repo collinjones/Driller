@@ -2,8 +2,13 @@
 // note on/off out. Chords are never read (see the instrument layer: single notes only).
 //
 // YIN (de Cheveigné & Kawahara 2002) finds the period; a tracker turns the readings into notes: a rise in level is an
-// onset (its time is the note's), the pitch read once the window holds the new note; a steady change of pitch while it
-// rings is a slide or hammer-on (a new note, no rise); the level falling away ends it.
+// onset (its time is the note's); a steady change of pitch while it rings is a slide or hammer-on (a new note, no rise);
+// the level falling away ends it.
+//
+// After a pluck only what came since it is read, and read every STEP samples until it's decided: the window grows with
+// the note, so a note is known after two or three of its own periods, not two of the instrument's lowest (a G on a bass
+// needs ~30 ms, not the ~75 ms a low B's window takes). A short window can't be fooled into reading an octave up: a
+// sound that repeats clearly at a period has nothing an octave below it.
 
 export const hzOf = (midi: number): number => 440 * Math.pow(2, (midi - 69) / 12);
 export const midiOfHz = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
@@ -46,6 +51,8 @@ export function yin(buf: ArrayLike<number>, sr: number, minHz: number, maxHz: nu
     for (let tau = tauMin; tau <= tauMax; tau++) if (best < 0 || c[tau] < c[best]) best = tau;
     if (best < 0 || c[best] > 0.5) return null;
   }
+  // still falling at the longest period searched: the dip is past it (a window short of two of its periods), not here
+  if (best >= tauMax) return null;
   // a dip at twice the period is as much a repeat as the period's own: when half the period (a note an octave up)
   // dips well enough to be a note by itself, that's the note. Longer periods score a little better (the cumulative
   // mean), so a note with something an octave down in it (a lower string ringing along) would otherwise read low.
@@ -94,6 +101,14 @@ export interface TrackerOptions {
 
 /** Samples per hop at the input rate; at 48 kHz about 10.7 ms. */
 export const HOP = 512;
+/** While a pluck is undecided, it's read this often (samples): a quarter of a hop. */
+const STEP = 128;
+/** The window after a pluck starts this long after it (ms): the pick's scrape isn't the note. */
+const PICK_MS = 2;
+/** A pluck is read from this little of it (ms) at the soonest. */
+const MIN_READ_MS = 5;
+/** How clear a reading from a window shorter than half the full one must be to start the note. */
+const EARLY_CLARITY = 0.9;
 /** A rise this many dB over the quietest of the last few hops is an onset (a pluck). */
 const RISE_DB = 6;
 /** Hops of the same reading to start a note after an onset, and to change note with no onset (a slide, a hammer-on). */
@@ -132,6 +147,11 @@ export class PitchTracker {
   private readonly maxHz: number;
   private filled = 0;
   private hopAt = 0;
+  /** Samples pushed, all told; and the sample the last pluck came at (null: none in the window). */
+  private pos = 0;
+  private onsetPos: number | null = null;
+  /** The last frame, for the frames read between hops (they carry its level and tuner). */
+  private last: PitchFrame | null = null;
   private hopSq = 0;
   /** Each hop's energy (mean square), and the smoothed level per hop, for the last few hops. */
   private sq: number[] = [];
@@ -176,12 +196,17 @@ export class PitchTracker {
       // the window slides by one hop at a time: write into its tail
       this.win[this.win.length - HOP + this.hopAt] = x;
       this.hopSq += x * x;
+      this.pos++;
       if (++this.hopAt === HOP) {
         const t = tEnd - (n - 1 - i) * msPer;
-        out.push(this.frame(t));
+        out.push(this.last = this.frame(t));
         this.win.copyWithin(0, HOP);
         this.hopAt = 0;
         this.hopSq = 0;
+      } else if (this.hopAt % STEP === 0 && this.onsetAt !== null && this.last) {
+        // a pluck not yet read: try again now, not at the hop's end
+        const ev = this.between(tEnd - (n - 1 - i) * msPer);
+        if (ev.length) out.push({ ...this.last, t: tEnd - (n - 1 - i) * msPer, events: ev });
       }
     }
     return out;
@@ -191,19 +216,76 @@ export class PitchTracker {
   reset(t: number): NoteEvent[] {
     const ev: NoteEvent[] = this.cur !== null ? [{ type: 'off', midi: this.cur, t }] : [];
     this.cur = null; this.onsetAt = null; this.pluckedAt = null; this.cand = null; this.lostSince = null; this.lastRise = -1e9; this.tune = []; this.sq = []; this.levels = [];
-    this.win.fill(0); this.filled = 0; this.hopAt = 0; this.hopSq = 0;
+    this.win.fill(0); this.filled = 0; this.hopAt = 0; this.hopSq = 0; this.onsetPos = null; this.last = null;
     return ev;
   }
 
-  private read(): PitchRead | null {
-    const d = this.dec, n = Math.floor(this.win.length / d);
+  /** Where the samples written so far end in the window. */
+  private get head(): number { return this.win.length - HOP + this.hopAt; }
+
+  /** Samples since the last pluck (its scrape left out) that the window holds; the whole window if none or more. */
+  private span0(): number {
+    if (this.onsetPos === null) return this.head;
+    return Math.min(this.head, this.pos - this.onsetPos - Math.round((PICK_MS / 1000) * this.sr));
+  }
+
+  /** YIN over the window's last `len` samples (all it holds, by default). */
+  private read(len = this.span0()): PitchRead | null {
+    const d = this.dec, n = Math.floor(len / d), from = this.head - n * d;
+    if (n < 8) return null;
     const buf = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       let s = 0;
-      for (let k = 0; k < d; k++) s += this.win[i * d + k];
+      for (let k = 0; k < d; k++) s += this.win[from + i * d + k];
       buf[i] = s / d;
     }
     return yin(buf, this.sr / d, this.minHz, this.maxHz);
+  }
+
+  /** The note a reading is, if it's clear enough and the instrument can play it. */
+  private noteOf(r: PitchRead | null): number | null {
+    if (!r || r.clarity < MIN_CLARITY) return null;
+    const m = Math.round(midiOfHz(r.hz));
+    return m >= this.lo - 1 && m <= this.hi + 1 ? m : null;
+  }
+
+  /**
+   * One reading of a pluck not yet decided: two alike in a row start the note, at the pluck's time. Read from a window
+   * still short of half the full one, only a very clear reading counts.
+   */
+  private pluckRead(r: PitchRead | null, level: number): NoteEvent[] {
+    const m = this.noteOf(r);
+    const early = this.span0() < this.win.length * 0.55;
+    if (m === null || (early && r!.clarity < EARLY_CLARITY)) { this.cand = null; return []; }
+    this.cand = this.cand && this.cand.m === m ? { ...this.cand, n: this.cand.n + 1 } : { m, n: 1, t: this.onsetAt! };
+    if (this.cand.n < AFTER_ONSET || level <= this.gate) return [];
+    const ev: NoteEvent[] = [];
+    if (this.cur !== null) ev.push({ type: 'off', midi: this.cur, t: this.onsetAt! });
+    const vel = Math.round(30 + Math.max(0, Math.min(1, (this.peak - this.gate) / 40)) * 90);
+    ev.push({ type: 'on', midi: m, vel, t: this.onsetAt! });
+    this.cur = m;
+    this.lostSince = null;
+    this.pluckedAt = this.onsetAt;
+    this.onsetAt = null;
+    this.cand = null;
+    return ev;
+  }
+
+  /** A read between hops, while a pluck is undecided. */
+  private between(t: number): NoteEvent[] {
+    if (this.onsetAt === null || t - this.onsetAt > ONSET_WAIT_MS) return [];
+    if (this.span0() < (MIN_READ_MS / 1000) * this.sr) return [];
+    return this.pluckRead(this.read(), this.last!.level);
+  }
+
+  /** At a rising hop: the sample in it where the pluck came (the first stretch clearly louder than the hop before). */
+  private findOnset(prevSq: number): number {
+    const B = 32, base = this.win.length - HOP;
+    const e: number[] = [];
+    for (let k = 0; k < HOP; k += B) { let s = 0; for (let j = 0; j < B; j++) s += this.win[base + k + j] ** 2; e.push(s / B); }
+    const peak = Math.max(...e), thr = Math.min(peak, Math.max(2 * prevSq, 0.25 * peak));
+    const k = e.findIndex((x) => x >= thr);
+    return this.pos - HOP + k * B;
   }
 
   private frame(t: number): PitchFrame {
@@ -236,15 +318,22 @@ export class PitchTracker {
     }
     const rise = level > this.gate && level > quiet + RISE_DB;
     // a rise lasts a few hops (the quietest hop before it stays in view): only its first is the onset
-    if (rise && t - this.lastRise > REFRACTORY_MS) { this.onsetAt = t - hopMs / 2; this.cand = null; this.peak = level; }
+    if (rise && t - this.lastRise > REFRACTORY_MS) {
+      this.onsetPos = this.findOnset(this.sq.length > 1 ? this.sq[this.sq.length - 2] : 0);
+      this.onsetAt = t - ((this.pos - 1 - this.onsetPos) / this.sr) * 1000;
+      this.cand = null; this.peak = level;
+    }
     if (rise) { this.lastRise = t; this.peak = Math.max(this.peak, level); }
     else if (this.onsetAt !== null || this.cur !== null) this.peak = Math.max(this.peak, level);
     if (this.onsetAt !== null && t - this.onsetAt > ONSET_WAIT_MS) this.onsetAt = null;
 
-    const r = level > this.gate - RELEASE_DB && this.filled >= this.win.length * 0.5 ? this.read() : null;
+    // the window: what came since the last pluck, once there's enough of it; else the whole of it once half full
+    if (this.onsetPos !== null && this.pos - this.onsetPos >= this.win.length) this.onsetPos = null;
+    const len = this.span0();
+    const enough = this.onsetPos !== null ? len >= (MIN_READ_MS / 1000) * this.sr : this.filled >= this.win.length * 0.5;
+    const r = level > this.gate - RELEASE_DB && enough ? this.read(len) : null;
     const ok = r && r.clarity >= MIN_CLARITY ? r : null;
-    const m = ok ? Math.round(midiOfHz(ok.hz)) : null;
-    const usable = m !== null && m >= this.lo - 1 && m <= this.hi + 1 ? m : null;
+    const usable = this.noteOf(r);
 
     if (usable === null) {
       if (this.cur !== null && level > this.gate - RELEASE_DB) {
@@ -254,11 +343,8 @@ export class PitchTracker {
     } else {
       this.lostSince = null;
       if (this.onsetAt !== null) {
-        // a pluck: read the pitch once the window holds mostly the new note
-        if (t - this.onsetAt >= this.windowMs * 0.55) {
-          this.cand = this.cand && this.cand.m === usable ? { ...this.cand, n: this.cand.n + 1 } : { m: usable, n: 1, t: this.onsetAt };
-          if (this.cand.n >= AFTER_ONSET && level > this.gate) { start(usable, this.onsetAt); this.pluckedAt = this.onsetAt; this.onsetAt = null; this.cand = null; }
-        }
+        // a pluck: the window holds only it, read every STEP samples till it's known (between hops too)
+        events.push(...this.pluckRead(r, level));
       } else if (usable !== this.cur && (this.cur === null || (ok!.clarity >= LEGATO_CLARITY && level > this.peak - TAIL_DB))) {
         // no pluck: a slide or a hammer-on, or a note that crept in softly; the wider the leap, the longer it must
         // hold (a misreading flickers for a hop or two), YIN's slips longest

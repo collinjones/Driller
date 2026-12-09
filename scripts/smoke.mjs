@@ -4416,6 +4416,37 @@ try {
       app.stepBy(1); out.dm7 = view();
       app.stepBy(1); out.g7 = view();
       bar.querySelector('[data-wscale=neck]').click(); out.neck = view();
+      // Notes: Phrase: only the phrase's own notes, over the neck; an approach off the scale dashed, by its degree
+      bar.querySelector('[data-wnotes=phrase]').click();
+      const pcsOn = () => [...new Set([...fret.querySelectorAll('.sp.sc')].map((d) => +d.dataset.m % 12))].sort((a, b) => a - b).join();
+      const tabAt = new Set(app.scoreStep.map((k) => app.walkTabbed?.spots[k]).filter(Boolean).map((sp) => sp.string + ':' + sp.fret));
+      const shownAt = [...fret.querySelectorAll('.sp.sc')].map((d) => d.dataset.s + ':' + d.dataset.f);
+      out.phrase = { ...view(), pcs: pcsOn(), saved: app.settings.walkNotes, on: bar.querySelector('[data-wnotes][aria-checked=true]')?.dataset.wnotes, exact: shownAt.length === tabAt.size && shownAt.every((x) => tabAt.has(x)), shownAt: shownAt.join(' '), tabAt: [...tabAt].join(' ') };
+      out.xo = [];
+      for (let i = 0; i < 8 && !out.xo.length; i++) {
+        app.stepBy(1);
+        out.xo = [...fret.querySelectorAll('.sp.sc.xo')].map((d) => d.textContent + '/' + getComputedStyle(d).outlineStyle);
+      }
+      // Box with Phrase: the box is the hand, where the tab has it at the note (four frets, never stretched down to
+      // the nut for an open string); every note of the phrase shows, in the box or not
+      bar.querySelector('[data-wscale=box]').click();
+      out.inBox = { stops: 0, opens: 0, missed: [], off: [] };
+      const fw = (100 - parseFloat(fret.querySelector('.nut').style.left)) / app.keyboard.inst.frets, nut = parseFloat(fret.querySelector('.nut').style.left);
+      for (let i = 0; i < 8; i++) {
+        app.stepBy(1); await sleep(5);
+        for (const k of app.scoreStep) {
+          const sp = app.walkTabbed?.spots[k];
+          if (!sp) continue;
+          if (sp.fret === 0) out.inBox.opens++;
+          const el = fret.querySelector('.sp[data-s="' + sp.string + '"][data-f="' + sp.fret + '"]');
+          if (!el?.classList.contains('sc')) out.inBox.missed.push(sp.string + ':' + sp.fret);
+        }
+        const k0 = app.scoreStep[0], pos = Math.max(1, app.walkTabbed.pos[k0]), bx = fret.querySelector('.fbox');
+        const lo = Math.round((parseFloat(bx.style.left) - nut) / fw) + 1, wide = Math.round(parseFloat(bx.style.width) / fw);
+        if (bx.hidden || lo !== pos || wide < 4 || wide > 5) out.inBox.off.push(k0 + ': box ' + lo + '+' + wide + ', hand ' + pos);
+        out.inBox.stops++;
+      }
+      bar.querySelector('[data-wnotes=all]').click();
       bar.querySelector('[data-wscale=off]').click();
       const a = fret.querySelector('.sp.ahead'), cs = a && getComputedStyle(a);
       out.alone = a ? { w: cs.width, bg: cs.backgroundColor, border: cs.borderTopStyle, label: getComputedStyle(a.firstElementChild).display } : null;
@@ -4467,6 +4498,9 @@ try {
     check(r.dm7.root === '2' && r.dm7.box && r.dm7.sc > 0 && r.dm7.out > 0 && /:1$|:0:$/.test(r.dm7.ahead), `walkneck: on Dm7, D Dorian in a box, the next note (the root) ringed: ${JSON.stringify(r.dm7)}`);
     check(r.g7.root === '7' && r.g7.box && /:1$|:0:$/.test(r.g7.ahead), `walkneck: on G7, its scale's box and next note: ${JSON.stringify(r.g7)}`);
     check(r.neck.sc > r.g7.sc && !r.neck.box && r.neck.out === 0, `walkneck: Neck: the scale over the whole neck: ${JSON.stringify(r.neck)}`);
+    check(r.phrase.sc > 0 && r.phrase.exact && r.phrase.saved === 'phrase' && r.phrase.on === 'phrase', `walkneck: Notes: Phrase shows only the phrase's notes, at the tab's frets: ${JSON.stringify(r.phrase)}`);
+    check(r.inBox.stops === 8 && r.inBox.opens > 0 && !r.inBox.missed.length && !r.inBox.off.length, `walkneck: Box is the hand's four frets where the tab has it, whatever open strings the phrase has; the whole phrase shows: ${JSON.stringify(r.inBox)}`);
+    check(r.xo.length > 0 && r.xo.every((x) => /^[♭♯]?\d\/dashed$/.test(x)), `walkneck: a phrase's outside note is dashed, named by its degree: ${JSON.stringify(r.xo)}`);
     check(r.alone && r.alone.w === '16px' && /rgba\(0, 0, 0, 0\)|transparent/.test(r.alone.bg) && r.alone.border === 'dotted' && r.alone.label === 'none',
       `walkneck: the next note alone is a small dotted outline, unfilled, unlabelled: ${JSON.stringify(r.alone)}`);
     check(r.off.sc === 0 && !r.off.ahead && r.saved === 'off,false', `walkneck: both off: ${JSON.stringify(r.off)} ${r.saved}`);

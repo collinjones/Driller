@@ -11,9 +11,16 @@ type SpotEl = HTMLDivElement & { _t?: ReturnType<typeof setTimeout>; _fade?: Ret
 export const FADE_MS = 700;
 /** As heard: how much of each new reading the position takes (about 90 readings a second: settles in ~50 ms). */
 const GLIDE_EASE = 0.2;
+/** The box sliding to the hand's next position (ms), and how far toward it it stretches first (of the way). */
+const BOX_SLIDE_MS = 160;
+const REACH = 0.4;
 
-/** A scale to show: its tonic (pitch class), semitones and degree labels; in a box, or (null) over the whole neck. */
-export interface ScaleShow { tonic: number; semis: readonly number[]; labels: readonly string[]; box: Box | null }
+/**
+ * A scale to show: its tonic (pitch class), semitones and degree labels; in a box, or (null) over the whole neck.
+ * `only`: just these pitch classes of it; `outside`: notes off the scale shown too (marked apart), each with its label;
+ * `at`: only at these places (`string:fret`); `loose`: the box is drawn but hides nothing outside it.
+ */
+export interface ScaleShow { tonic: number; semis: readonly number[]; labels: readonly string[]; box: Box | null; only?: ReadonlySet<number>; outside?: ReadonlyMap<number, string>; at?: ReadonlySet<string>; loose?: boolean }
 
 /** The open strings' column, in % of the neck's width; the frets share the rest equally (easier to read than to scale). */
 const NUT = 3.6;
@@ -29,6 +36,9 @@ export class FretboardView implements InstrumentView {
   private byMidi = new Map<number, SpotEl[]>();
   private spots: { el: SpotEl; string: number; fret: number; midi: number }[] = [];
   private boxEl: HTMLDivElement | null = null;
+  /** The box shown (frets), and the one it is reaching toward (`lo:hi`), if any. */
+  private boxAt: Box | null = null;
+  private reaching: string | null = null;
   private rings = new Map<number, Ring>(); // by string: a string sounds one note at a time
   private raf = 0;
   /** Where the fretting hand is, from the notes played (`core/fretboard` `Hand`): the next note goes where it moves least. */
@@ -234,27 +244,56 @@ export class FretboardView implements InstrumentView {
   /** A scale over the neck, each note labelled with its degree: the tonic filled, its 3rd, 5th and 7th ringed; null clears it. */
   showScale(sc: ScaleShow | null): void {
     const deg = new Map(sc ? sc.semis.map((s, i) => [(sc.tonic + s) % 12, i]) : []);
-    const seven = sc?.semis.length === 7;
-    for (const { el, fret, midi } of this.spots) {
-      const d = deg.get(midi % 12);
-      const out = !!sc?.box && (fret < sc.box.lo || fret > sc.box.hi);
-      const on = d !== undefined && !out;
+    for (const { el, string, fret, midi } of this.spots) {
+      const there = !sc?.at || sc.at.has(string + ':' + fret);
+      const pc = midi % 12, d = !there || (sc?.only && !sc.only.has(pc)) ? undefined : deg.get(pc);
+      const xo = there ? sc?.outside?.get(pc) : undefined;
+      const out = !!sc?.box && !sc.loose && (fret < sc.box.lo || fret > sc.box.hi);
+      const on = (d !== undefined || xo !== undefined) && !out;
       el.classList.toggle('sc', on);
+      el.classList.toggle('xo', on && d === undefined);
       el.classList.toggle('root', on && d === 0);
-      el.classList.toggle('ct', on && seven && (d === 2 || d === 4 || d === 6));
+      // the chord's 3rd, 5th and 7th, in any scale: by the degree's number (b3, #5, bb7…)
+      el.classList.toggle('ct', on && d !== undefined && d > 0 && /^[b#]*[357]$/.test(sc!.labels[d]));
       el.classList.toggle('out', out);
-      el.firstElementChild!.textContent = on ? pretty(sc!.labels[d!]) : '';
+      el.firstElementChild!.textContent = !on ? '' : pretty(d !== undefined ? sc!.labels[d] : xo!);
     }
     // the box moved under notes held: which of their places step back may have changed
     for (const m of new Set(this.spots.filter((sp) => sp.el.classList.contains('down') || sp.el.classList.contains('lh')).map((sp) => sp.midi))) this.aside(m);
     const box = this.boxEl;
     if (!box || !this.inst) return;
+    const was = box.hidden ? null : this.boxAt;
     box.hidden = !sc?.box;
-    if (sc?.box) {
-      const fw = (100 - NUT) / this.inst.frets;
-      const a = sc.box.lo === 0 ? 0 : NUT + (sc.box.lo - 1) * fw, b = NUT + sc.box.hi * fw;
-      Object.assign(box.style, { left: a + '%', width: b - a + '%' });
-    }
+    this.boxAt = sc?.box ?? null;
+    // the same box again (another redraw) while it reaches: it keeps reaching
+    if (was && sc?.box && was.lo === sc.box.lo && was.hi === sc.box.hi && this.reaching) return;
+    this.reaching = null;
+    // shown afresh: in place at once; moved: it slides there (and from a reach, settles back to its frets)
+    if (sc?.box) this.drawBox(sc.box.lo, sc.box.hi, was ? BOX_SLIDE_MS : 0, 'ease-out');
+  }
+
+  /**
+   * The hand getting ready to shift: just before the next note, which the hand plays in box `next`, the box shown
+   * stretches part way toward it over `ms` (then `showScale` slides it there). Nothing if it stays put.
+   */
+  reachBox(next: Box, ms: number): void {
+    const cur = this.boxAt, box = this.boxEl;
+    if (!cur || !box || box.hidden) return;
+    const key = next.lo + ':' + next.hi;
+    if (this.reaching === key || (next.lo === cur.lo && next.hi === cur.hi)) return;
+    this.reaching = key;
+    let { lo, hi } = cur;
+    if (next.hi > cur.hi) hi += Math.max(0.6, (next.hi - cur.hi) * REACH);
+    if (next.lo < cur.lo) lo -= Math.max(0.6, (cur.lo - next.lo) * REACH);
+    this.drawBox(Math.max(0, lo), Math.min(this.inst!.frets, hi), ms, 'ease-in');
+  }
+
+  /** The box from fret `lo` to `hi` (fractional: a reach), moving there over `ms`. */
+  private drawBox(lo: number, hi: number, ms: number, ease: string): void {
+    const box = this.boxEl!, fw = (100 - NUT) / this.inst!.frets;
+    const a = lo >= 1 ? NUT + (lo - 1) * fw : Math.max(0, lo) * NUT, b = NUT + hi * fw; // below fret 1: into the open strings' column
+    box.style.transition = ms > 0 ? `left ${ms}ms ${ease}, width ${ms}ms ${ease}` : 'none';
+    Object.assign(box.style, { left: a + '%', width: b - a + '%' });
   }
 
   /** A note played on the neck: one string rings, the one a hand would likely use (`pick`; the spot lit, with One), as a faint blur from its fret to the bridge that dies away, longer on a bass; `damp` stops it. */

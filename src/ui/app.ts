@@ -53,8 +53,11 @@ import { gradedBody, gradedRules, gradedStripHtml, type GradedInput } from './gr
 import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules';
 import { handHandles, handZones, type Handle } from './handsZones';
 import { KeyboardView, type InstrumentView } from './keyboardView';
-import { FretboardView } from './fretboardView';
-import { BOX_MAX, BOX_MIN, boxNear, neckBoxes, rootFingering, scaleBoxes, tabLine, type Box, type Spot } from '../core/fretboard';
+import { FretboardView, type ScaleShow } from './fretboardView';
+
+/** A note off the chord's scale, named by its distance over the root (Walking's Notes: Phrase). */
+const OUTSIDE_DEGREES = ['1', 'b2', '2', 'b3', '3', '4', 'b5', '5', 'b6', '6', 'b7', '7'];
+import { BOX_MAX, BOX_MIN, HAND_FRETS, boxNear, neckBoxes, rootFingering, scaleBoxes, tabHand, type Box, type Spot } from '../core/fretboard';
 import { fretDiagram } from './fretDiagram';
 import { keyScale } from '../core/keyScales';
 import { ChordMonitor, degreeStrip } from './monitor';
@@ -81,6 +84,8 @@ import { soloHintHtml, soloMessage, soloStatBlocks } from './soloMessages';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 /** Comping's Stop & go help (as index.html has it); Walking's says its own. */
 const STOP_GO_HELP = 'The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.';
+/** Walking, Scale in a box: how long before the next note (at most, ms) the box starts stretching toward its position. */
+const WALK_REACH_MS = 240;
 const VOLUME_BUS: Record<string, Bus> = { vBass: 'bass', vComp: 'comp', vDrums: 'drums', vMe: 'me' };
 
 /** A key for a picker: "B♭", "G minor". */
@@ -553,6 +558,7 @@ export class App {
       if (at !== this.scoreNow) { this.scoreNow = at; this.lightScore(); this.showWalkNeck(); }
       // Stop & go: the next note is the one the band waits for, which moves on when it's played right
       else if (s.lineWaitBeat() !== this.aheadWait) this.showWalkNeck();
+      if (this.settings.mode === 'walking') this.reachWalkBox();
     }
 
     this.showWaiting(s);
@@ -2238,10 +2244,12 @@ export class App {
       }
       const ws = (e.target as HTMLElement).closest<HTMLElement>('[data-wscale]');
       const wa = (e.target as HTMLElement).closest<HTMLElement>('[data-wahead]');
-      if (ws || wa) {
-        (ws ?? wa)!.blur();
+      const wn = (e.target as HTMLElement).closest<HTMLElement>('[data-wnotes]');
+      if (ws || wa || wn) {
+        (ws ?? wa ?? wn)!.blur();
         if (ws) s.walkScale = ws.dataset.wscale as Settings['walkScale'];
         if (wa) s.walkAhead = wa.dataset.wahead === 'on';
+        if (wn) s.walkNotes = wn.dataset.wnotes as Settings['walkNotes'];
         saveSettings(s);
         this.showFretPitch();
         return;
@@ -2299,6 +2307,7 @@ export class App {
     if (this.settings.mode !== 'monitor') this.fretboard.showScale(null); // the Monitor's key scale stays on the Monitor
     if (walk) this.showWalkNeck(); else this.fretboard.showAhead(null);
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wscale]')) b.setAttribute('aria-checked', String(b.dataset.wscale === this.settings.walkScale));
+    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wnotes]')) b.setAttribute('aria-checked', String(b.dataset.wnotes === this.settings.walkNotes));
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wahead]')) b.setAttribute('aria-checked', String((b.dataset.wahead === 'on') === this.settings.walkAhead));
     this.fretboard.setGlide(this.settings.fretPitch === 'heard');
   }
@@ -3843,7 +3852,6 @@ export class App {
     const shown = this.walkToShow(chart), solo = shown.solo, T = chart.totalBeats;
     this.walkTab(chart);
     const spots = this.walkTabbed?.spots ?? [];
-    const inst = getInstrument(s.instrument);
     // the chord: the note's (before the first note, the first one's)
     const cur = Math.max(0, k);
     if (cur >= shown.total) { fb.showScale(null); fb.showAhead(null); return; }
@@ -3854,22 +3862,29 @@ export class App {
       const sc = this.scaleChoices(chart)[seg.index];
       if (sc) {
         let box: Box | null = null;
-        if (s.walkScale === 'box') {
-          // the position holding most of the line's notes over this chord (ties: nearest the first of them)
-          const from = beat - mod(beat, T) + seg.startBeat, to = from + seg.beats;
-          const frets: number[] = [];
-          for (let j = Math.max(0, cur - 12); j < Math.min(shown.total, cur + 12); j++) {
-            const n = solo.note(j), sp = spots[j];
-            if (n.beat >= from - 1e-6 && n.beat < to - 1e-6 && sp && sp.fret > 0) frets.push(sp.fret);
-          }
-          const boxes = neckBoxes(inst, seg.chord.root.pc, sc.scale.rels);
-          const held = (b: Box) => frets.filter((f) => f >= b.lo && f <= b.hi).length;
-          box = boxes.reduce((a, b) => {
-            const d = held(b) - held(a);
-            return d > 0 || (d === 0 && frets.length && Math.abs(b.lo + 1 - frets[0]) < Math.abs(a.lo + 1 - frets[0])) ? b : a;
-          });
+        // the phrase: this chord within this bar (as the Phrases ribbon cuts it), its notes and where the tab plays them
+        const bar = chart.barAt(mod(beat, T)).bar, base = beat - mod(beat, T);
+        const from = base + Math.max(seg.startBeat, bar.startBeat), to = base + Math.min(seg.startBeat + seg.beats, bar.startBeat + bar.beats);
+        const pcs = new Set<number>(), places = new Set<string>();
+        for (let j = Math.max(0, cur - 12); j < Math.min(shown.total, cur + 12); j++) {
+          const n = solo.note(j), sp = spots[j];
+          if (n.beat < from - 1e-6 || n.beat >= to - 1e-6) continue;
+          pcs.add(mod(n.midi, 12));
+          if (sp) places.add(sp.string + ':' + sp.fret);
         }
-        fb.showScale({ tonic: seg.chord.root.pc, semis: sc.scale.rels, labels: scaleLabels(sc.scale), box });
+        if (s.walkScale === 'box') {
+          box = this.walkBox(cur);
+        }
+        const show: ScaleShow = { tonic: seg.chord.root.pc, semis: sc.scale.rels, labels: scaleLabels(sc.scale), box };
+        if (s.walkNotes === 'phrase') {
+          // only the phrase's notes; those off the scale (approaches) by their degree over the chord
+          const inScale = new Set(sc.scale.rels.map((r) => mod(seg.chord.root.pc + r, 12)));
+          show.only = pcs;
+          show.at = places; // where the tab plays them, nowhere else
+          show.loose = true; // all of them, the ones the hand isn't over yet too
+          show.outside = new Map([...pcs].filter((pc) => !inScale.has(pc)).map((pc) => [pc, OUTSIDE_DEGREES[mod(pc - seg.chord.root.pc, 12)]]));
+        }
+        fb.showScale(show);
       }
     }
     // the next note: after the one being played (stepping: the stop's first note, the one to play); Stop & go: the
@@ -3881,6 +3896,31 @@ export class App {
     // (counting in, the line's first note, where the tab has it, whatever's heard)
     const sp = !s.walkAhead || next >= shown.total ? null : this.session && k >= 0 ? fb.aheadOf(next) : spots[next];
     fb.showAhead(sp ? { string: sp.string, fret: sp.fret } : null);
+  }
+
+  /**
+   * Walking, Scale in a box: the box is the hand: where the tab has it at note `j`, its four frets (and the fret a
+   * stretch reaches); an open string leaves it where it is.
+   */
+  private walkBox(j: number): Box {
+    const inst = getInstrument(this.settings.instrument);
+    const lo = Math.max(1, this.walkTabbed?.pos[j] ?? 1), at = this.walkTabbed?.spots[j]?.fret ?? 0;
+    return { lo, hi: Math.min(inst.frets, Math.max(lo + HAND_FRETS - 1, at)), deg: 0 };
+  }
+
+  /**
+   * Walking, Scale in a box, playing: in the last moment before the next note, if the hand shifts for it, the box
+   * stretches toward where it's going (then slides there on the note).
+   */
+  private reachWalkBox(): void {
+    const s = this.session, solo = this.walkShown?.solo;
+    if (!s || !solo || s.paused || this.settings.walkScale !== 'box' || this.keyboard !== this.fretboard || this.scoreNow < 0) return;
+    const next = this.scoreNow + 1;
+    if (next >= (this.walkShown?.total ?? 0) || !this.walkTabbed) return;
+    const at = s.tempoMap.beatToTime(solo.note(next).beat), ms = (at - this.audio.heardNow()) * 1000;
+    // the lead: a share of the gap between the notes, so at any tempo it's the end of the note, not all of it
+    const lead = Math.min(WALK_REACH_MS, 0.4 * (at - s.tempoMap.beatToTime(solo.note(this.scoreNow).beat)) * 1000);
+    if (ms > 0 && ms <= lead) this.fretboard.reachBox(this.walkBox(next), ms);
   }
 
   /** Walking on a neck: the line to be played, fingered as the tab has it, sounding (null on other tabs or a piano). */
@@ -3901,12 +3941,15 @@ export class App {
         const b = mod(shown.solo.note(k).beat, T);
         return at(b - chart.segAt(b).startBeat) || at(b - chart.barAt(b).bar.startBeat);
       });
-      const spots = tabLine(inst, midis, changes);
-      this.walkTabbed = { id: shown.id, inst: inst.id, spots, tab: { strings: inst.strings, at: (k) => spots[k] } };
+      const hand = tabHand(inst, midis, changes), spots = hand.map((x) => x?.sp ?? null);
+      // the hand's place at each note (before it's placed, an open string first: where it goes next)
+      const pos = hand.map((x) => x?.pos ?? 0);
+      for (let k = pos.length - 2; k >= 0; k--) if (!pos[k]) pos[k] = pos[k + 1];
+      this.walkTabbed = { id: shown.id, inst: inst.id, spots, pos, tab: { strings: inst.strings, at: (k) => spots[k] } };
     }
     return this.walkTabbed.tab;
   }
-  private walkTabbed: { id: string; inst: string; spots: (Spot | null)[]; tab: NonNullable<ScoreLayout['tab']> } | null = null;
+  private walkTabbed: { id: string; inst: string; spots: (Spot | null)[]; pos: number[]; tab: NonNullable<ScoreLayout['tab']> } | null = null;
 
   /** Light the note being played and those played right on the staff (Walking: and those played wrong, or missed). */
   private lightScore(): void {
