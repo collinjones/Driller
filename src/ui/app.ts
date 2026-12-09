@@ -545,6 +545,8 @@ export class App {
     if (this.scoreSolo && (s.grading.mode === 'solo' || this.settings.mode === 'walking')) {
       const at = this.scoreSolo.indexAt(s.heardBeat() + 0.02);
       if (at !== this.scoreNow) { this.scoreNow = at; this.lightScore(); this.showWalkNeck(); }
+      // Stop & go: the next note is the one the band waits for, which moves on when it's played right
+      else if (s.lineWaitBeat() !== this.aheadWait) this.showWalkNeck();
     }
 
     this.showWaiting(s);
@@ -3820,6 +3822,8 @@ export class App {
    * Walking on a neck, as the line goes (or the stop stepped on): the chord's scale by degree (Scale: in a box where
    * the line is played over that chord, or over the neck), and the line's next note, a dotted outline where the tab has it.
    */
+  /** Stop & go: the waited beat the Next note was last drawn for. */
+  private aheadWait: number | null = null;
   private showWalkNeck(): void {
     const s = this.settings, fb = this.fretboard;
     const chart = this.session?.cfg.chart ?? this.chart;
@@ -3859,8 +3863,11 @@ export class App {
         fb.showScale({ tonic: seg.chord.root.pc, semis: sc.scale.rels, labels: scaleLabels(sc.scale), box });
       }
     }
-    // the next note: after the one being played (stepping: the stop's first note, the one to play)
-    const next = this.session ? k + 1 : cur;
+    // the next note: after the one being played (stepping: the stop's first note, the one to play); Stop & go: the
+    // one the band waits for (or will), not yet played right
+    const wb = this.aheadWait = this.session?.lineWaitBeat() ?? null;
+    let next = this.session ? k + 1 : cur;
+    if (wb !== null) for (let j = Math.max(0, cur - 2); j < Math.min(shown.total, cur + 8); j++) if (Math.abs(solo.note(j).beat - wb) < 1e-6) { next = j; break; }
     const sp = s.walkAhead && next < shown.total ? spots[next] : null;
     fb.showAhead(sp ? { string: sp.string, fret: sp.fret } : null);
   }

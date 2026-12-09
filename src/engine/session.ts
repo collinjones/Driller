@@ -316,6 +316,9 @@ export class PracticeSession {
     this.lineWait = this.holdLine(g);
   }
 
+  /** Stop & go on Walking: the beat of the line's next note to play right (where the clock waits, or will), else null. */
+  lineWaitBeat(): number | null { return this.stopGo ? this.lineWait : null; }
+
   /** Stop & go: what the clock is stopped at, waiting for a voicing or a note (null while it's running). */
   waiting(): Waiting | null {
     if (this.paused || !this.stopGo) return null;

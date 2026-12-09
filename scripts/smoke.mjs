@@ -653,28 +653,33 @@ try {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
       const T = window.__driller, app = T.app, out = {};
-      app.setInstrument('bass4'); $('tabWalking').click(); set('exercise', 'walk-roots'); set('tempo', 160);
+      app.setInstrument('bass4'); $('tabWalking').click(); set('exercise', 'walk-1357'); set('tempo', 160);
       out.row = { shown: $('stopGoRow').offsetParent !== null, help: $('stopGoHelp').textContent};
       if (!$('stopGo').checked) $('stopGo').click();
+      app.settings.walkAhead = true; // Next note: the one the band waits for
       $('startBtn').click();
       const S = T.session;
+      const ahead = () => { const a = $('fret').querySelector('.sp.ahead'); return a ? a.dataset.s + ':' + a.dataset.f : ''; };
+      const tabAt = (i) => { const sp = app.walkTabbed?.spots[i]; return sp ? sp.string + ':' + sp.fret : '?'; };
       const waitKey = async (k) => { for (let i = 0; i < 400 && S.waiting()?.key !== k; i++) await sleep(10); return S.waiting(); };
       const play = async (m) => { app.noteOn(m, 90, performance.now()); await sleep(80); app.noteOff(m); };
-      const root = (w) => 36 + ((w.chord.root.pc + 12 - 0) % 12); // in the bass's range
+      const note = (i) => app.walkTabbed.spots[i].midi; // the line's i-th note, as the tab plays it
       const w0 = await waitKey(0);
       await sleep(900); // well past the beat: still there
       out.first = { key: w0?.key, want: w0?.want, sign: $('countin').textContent, prompt: $('fbSub').innerText, beat: S.heardBeat() };
-      await play(root(w0) + 1); await sleep(300); // a half step off: wrong
+      out.ahead = { at0: ahead(), want0: tabAt(0) };
+      await play(note(0) + 1); await sleep(300); // a half step off: wrong
       out.afterWrong = S.waiting()?.key;
-      await play(root(w0)); // right: on to the next beat, where it waits again
+      await play(note(0)); // right: on to the next beat, where it waits again
       const w1 = await waitKey(1);
       out.next = w1?.key;
-      await play(root(w1));
+      await sleep(100); out.ahead.at1 = ahead(); out.ahead.want1 = tabAt(1);
+      await play(note(1));
       const w2 = await waitKey(2);
       out.third = w2?.key;
       out.log = [...document.querySelectorAll('#log div')].reverse().map((d) => d.className + ': ' + d.innerText.replace(/\\s+/g, ' '));
       app.stop(false); await sleep(100);
-      $('stopGo').click();
+      $('stopGo').click(); app.settings.walkAhead = false;
       app.setInstrument('piano'); $('tabComping').click(); await sleep(50);
       out.helpComping = $('stopGoHelp').textContent;
       return out;
@@ -683,6 +688,7 @@ try {
     check(r.first.key === 0 && r.first.sign === '⏸' && /Waiting on .*: play the root/.test(r.first.prompt) && r.first.beat < 0.5, `walkstop: waits on the first beat for its note: ${JSON.stringify(r.first)}`);
     check(r.afterWrong === 0 && r.log.some((l) => l.startsWith('bad')), `walkstop: a wrong note is graded and it keeps waiting: ${r.afterWrong} / ${r.log.join(' / ')}`);
     check(r.next === 1 && r.third === 2 && !r.log.some((l) => l.startsWith('miss')), `walkstop: the right note goes on, to wait at the next: ${JSON.stringify({ next: r.next, third: r.third, log: r.log })}`);
+    check(r.ahead.at0 && r.ahead.at0 === r.ahead.want0 && r.ahead.at1 === r.ahead.want1, `walkstop: Next note is the note the band waits for: ${JSON.stringify(r.ahead)}`);
     check(/new chord/.test(r.helpComping), `walkstop: Comping keeps its own help: ${r.helpComping}`);
   });
 
