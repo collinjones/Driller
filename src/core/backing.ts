@@ -1,7 +1,7 @@
 // Backing-track generation as pure data: note events in beats.
 // The engine decides how to sound them (built-in synth today; samples or MIDI out later).
 import type { Chart, Segment } from './chart';
-import type { Chord } from './chords';
+import { bassPc, type Chord } from './chords';
 import { mod } from './notes';
 
 export type Instrument = 'bass' | 'comp' | 'ride' | 'hat' | 'kick' | 'rim' | 'click';
@@ -60,9 +60,14 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
   const ev: BackingEvent[] = [];
   const c = seg.chord;
   const n = seg.beats;
-  const root = fitRange(c.root.pc, 33);
-  const fifth = root + (c.fifths[0] ?? 7);
-  const nextRoot = fitRange(chart.segAt(g + n).chord.root.pc, 33);
+  // a slash chord's bass (Emaj7/D#: D#) stands in for the root, and the line walks up the chord from it
+  const root = fitRange(bassPc(c), 33);
+  // the next of the chord's root, 3rd and 5th more than a whole step above `m` (D# G# B on Emaj7/D#; E G C on C/E)
+  const above = (m: number) => Math.min(...[0, c.third, ...c.fifths].map((r) => m + 3 + mod(c.root.pc + r - m - 3, 12)));
+  // the half-note partner: the chord's 5th, or its root where the bass is the 5th (C/G: G, C)
+  const slashFifth = (): number => { const f = root + mod(c.root.pc + (c.fifths[0] ?? 7) - root, 12); return f === root ? root + mod(c.root.pc - root, 12) : f; };
+  const fifth = c.bass ? slashFifth() : root + (c.fifths[0] ?? 7);
+  const nextRoot = fitRange(bassPc(chart.segAt(g + n).chord), 33);
   const bass = (off: number, midi: number, dur: number) => withBass && ev.push({ beat: g + off, dur, instrument: 'bass', midi, vel: 1 });
 
   if (feel === 'brazilian') {
@@ -73,7 +78,10 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
   } else if (walking) {
     const approach = (from: number) => (Math.abs(nextRoot + 1 - from) < Math.abs(nextRoot - 1 - from) ? nextRoot + 1 : nextRoot - 1);
     let line: number[];
-    if (n >= 4) line = [root, root + c.third, fifth, approach(fifth), ...Array(n - 4).fill(fifth)];
+    if (n >= 4) {
+      const second = c.bass ? above(root) : root + c.third, third = c.bass ? above(second) : fifth;
+      line = [root, second, third, approach(third), ...Array(n - 4).fill(third)];
+    }
     else if (n === 3) line = [root, fifth, approach(fifth)];
     else if (n === 2) line = [root, approach(root)];
     else line = [root];

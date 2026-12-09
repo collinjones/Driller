@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allSpots, BOX_FRETS, boxNear, fretMarker, neckBoxes, rootFingering, scaleBoxes, scaleSpots, spotsOf, tabLine } from './fretboard';
+import { allSpots, BOX_FRETS, boxNear, fretMarker, handStep, neckBoxes, placeNote, rootFingering, scaleBoxes, scaleSpots, spotsOf, tabLine, type Hand } from './fretboard';
 import { getInstrument, INSTRUMENTS } from './instrument';
 import { keyScale } from './keyScales';
 
@@ -105,5 +105,63 @@ describe('fretboard', () => {
     // a 5-string: the same, its low B left out (all under the root)
     expect(rootFingering(bass5, 0, major).spots.every((s) => s.string >= 1)).toBe(true);
     expect(rootFingering(bass, 4, major).box).toEqual({ lo: 0, hi: 4, deg: 0 }); // E: open position
+  });
+  describe('the hand', () => {
+    const bass = getInstrument('bass4');
+    // play a line live, one note at a time from a hand (or none), as the neck does: [string, fret] of each
+    const live = (midis: number[], from: Hand | null = null) => {
+      let hand = from;
+      return midis.map((m) => { const p = placeNote(bass, m, hand)!; hand = p.hand; return [p.spot.string, p.spot.fret]; });
+    };
+    const at = (string: number, fret: number) => handStep(null, { string, fret, midi: bass.strings[string] + fret }).hand;
+    it('reaches four frets without moving', () => {
+      const h = at(0, 8); // C on the E string's 8th
+      expect([h.lo, h.hi]).toEqual([5, 8]); // index anywhere from 5 (pinky on the 8th) to 8
+      // G next: the A string's 10th (in reach, the next string), not the D string's 5th (in reach, a string skipped)
+      expect(live([43], h)).toEqual([[1, 10]]);
+      expect(handStep(h, { string: 2, fret: 5, midi: 43 }).cost).toBeLessThan(1); // also in reach: no shift (a shift costs more than 1)
+      expect(handStep(h, { string: 1, fret: 12, midi: 45 }).cost).toBeGreaterThan(1); // a fret past the pinky: a shift
+      expect(handStep(h, { string: 1, fret: 13, midi: 46 }).cost).toBeGreaterThan(handStep(h, { string: 1, fret: 12, midi: 45 }).cost); // further: a bigger one
+    });
+    it('an open string leaves the hand where it is', () => {
+      // at the 7th fret, an open A, then E: the A string's 7th (where the hand is), not the D string's 2nd
+      expect(live([33, 40], at(1, 9))).toEqual([[1, 0], [1, 7]]);
+    });
+    it('narrows where the hand can be, and shifts the least it must', () => {
+      const h = handStep(at(0, 5), { string: 1, fret: 5, midi: 38 }).hand; // A then D, both on the 5th
+      expect(handStep(h, { string: 0, fret: 8, midi: 36 }).cost).toBeLessThan(1); // C on the 8th: index on 5, pinky on 8
+      expect(handStep(h, { string: 0, fret: 9, midi: 37 }).cost).toBeGreaterThan(0.5); // C♯ on the 9th: a shift
+      // the further, the dearer
+      expect(handStep(h, { string: 0, fret: 12, midi: 40 }).cost).toBeGreaterThan(handStep(h, { string: 0, fret: 10, midi: 38 }).cost);
+    });
+    it('a walking line stays in one position till it must move, and live play agrees with the tab', () => {
+      // Dm7 G7: D F A C | G B, all in reach from the A string's 5th; then D3 is out of that position's reach
+      const line = [38, 41, 45, 48, 43, 47, 50, 53, 48];
+      const got = live(line);
+      const first = got.slice(0, 6).map(([, f]) => f).filter((f) => f > 0);
+      expect(Math.max(...first) - Math.min(...first)).toBeLessThan(4);
+      // the tab, planned over the whole line, moves the hand no more than playing it note by note does
+      const shifts = (ps: number[][]) => ps.reduce((n, [, f], i) => n + (i && f > 0 && Math.abs(f - (ps[i - 1][1] || f)) > 3 ? 1 : 0), 0);
+      expect(shifts(tabLine(bass, line).map((sp) => [sp!.string, sp!.fret]))).toBeLessThanOrEqual(shifts(got));
+    });
+  });
+  it('a walking line crosses to the next string rather than leap along one (ii–V–I, 1 3 5 + approach)', () => {
+    const bass = getInstrument('bass4'), S = 'EADG';
+    // D2 F2 A2 A♭2 | G2 B2 D3 D♭3 | C3 ...: G7's 1 3 5 is the open G, G4, G7 (the hand moves up while the open G
+    // sounds), not a shift from the 1st fret to D5, and never D5 D9 G7
+    const line = [38, 41, 45, 44, 43, 47, 50, 49, 48];
+    const tab = tabLine(bass, line).map((sp) => S[sp!.string] + sp!.fret);
+    expect(tab.slice(2, 7)).toEqual(['G2', 'G1', 'G0', 'G4', 'G7']);
+    // and no fret-at-a-time creep: the G7 bar stays in one position
+    const frets = tabLine(bass, line).slice(4).map((sp) => sp!.fret).filter((f) => f > 0);
+    expect(Math.max(...frets) - Math.min(...frets)).toBeLessThan(4);
+  });
+  it('a fret past the reach is a shift, not a cheap stretch', () => {
+    const h = handStep(null, { string: 2, fret: 5, midi: 43 }).hand; // index anywhere 2–5
+    const past = handStep(h, { string: 2, fret: 9, midi: 47 }); // a fret past the pinky: B2 on the D string
+    const over = handStep(h, { string: 3, fret: 4, midi: 47 }); // the same B2 on the next string, in reach
+    expect(past.cost).toBeGreaterThan(over.cost + 1);
+    // the next string over beats a leap along the same one, both in reach
+    expect(handStep(h, { string: 3, fret: 4, midi: 47 }).cost).toBeLessThan(handStep(h, { string: 2, fret: 8, midi: 46 }).cost + 0.3);
   });
 });

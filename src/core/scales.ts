@@ -97,8 +97,19 @@ const isMinorish = (c: Chord) => MINOR.has(c.type) || c.type === 'm7b5' || c.typ
  * - maj7 / 6: Ionian; Lydian as IV of a major key or bVI of a minor one, or with a #11.
  * - dominant: Mixolydian; into a minor chord, Phrygian dominant; down a half step (a tritone sub), Lydian dominant;
  *   b9 with a natural 13 half-whole; alt / #9 altered; #11 Lydian dominant; #5 whole tone.
+ * - a slash chord whose bass the scale lacks: the first scale that fits the chord and holds it (seven notes first).
  */
 export function recommendScale(c: Chord, ctx: { next?: Chord; key?: KeyContext } = {}): string {
+  const id = qualityScale(c, ctx);
+  // a slash chord's bass is in its scale: Emaj7/D# keeps Ionian, D/C turns Mixolydian, C/F# Lydian
+  if (!c.bass) return id;
+  const b = mod(c.bass.pc - c.root.pc, 12);
+  if (getScale(id).rels.includes(b)) return id;
+  return scalesFor(c, id).find((s) => s.rels.length === 7 && s.rels.includes(b))?.id
+    ?? scalesFor(c, id).find((s) => s.rels.includes(b))?.id ?? id;
+}
+
+function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string {
   const { next, key } = ctx;
   const rel = key ? mod(c.root.pc - key.tonic, 12) : -1;
   const f = c.flags;

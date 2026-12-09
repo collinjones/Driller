@@ -3,7 +3,7 @@
 // triplet or pickup between them), so the Lines grader can grade a walking line note by note. A chord is walked bar
 // by bar: a chord held over two bars is two units, each starting on its root. Pure: no DOM.
 import type { Chart } from './chart';
-import { describe, type Chord } from './chords';
+import { bassPc, describe, type Chord } from './chords';
 import type { Exercise } from './exercises';
 import type { WordSpan } from './notation';
 import { mod } from './notes';
@@ -511,10 +511,13 @@ export interface WalkTarget {
 }
 
 const pcOf = (c: Chord, semis: number) => mod(c.root.pc + semis, 12);
-const rootName = (c: Chord) => describe(c.root.pc, c).name;
-/** The chord's scale, as the chart would suggest it, with its chord tones (always). */
+/** The note the bass lands on for a chord: its root, or a slash chord's bass (Emaj7/D#: D#), spelled as written. */
+const rootName = (c: Chord) => c.bass?.name ?? describe(c.root.pc, c).name;
+/** "the root (E)", or on a slash chord "the bass note (D#)". */
+const rootWords = (c: Chord) => `${c.bass ? 'the bass note' : 'the root'} (${rootName(c)})`;
+/** The chord's scale, as the chart would suggest it (a slash chord's holding its bass), with its chord tones and bass (always). */
 export const walkScalePcs = (c: Chord, next?: Chord): number[] =>
-  [...new Set([...scalePcs(getScale(recommendScale(c, { next })), c), ...c.tonePcs])];
+  [...new Set([...scalePcs(getScale(recommendScale(c, { next })), c), ...c.tonePcs, bassPc(c)])];
 
 const ALL = Array.from({ length: 12 }, (_, i) => i);
 /** Roles that lead into the next chord: the note after one, at the next unit's start, resolves into the root. */
@@ -523,11 +526,11 @@ const LEADS: ReadonlySet<Role> = new Set(['chrom', 'c2', 'c3', 'dom', 'lead', 'e
 /** What the role asks of a slot. */
 export function walkTarget(role: Role, ctx: Pick<WalkCtx, 'chord' | 'next'>): WalkTarget {
   const { chord: c, next } = ctx;
-  const nr = next.root.pc;
-  const into = `${next.sym}'s root (${rootName(next)})`;
+  const nr = bassPc(next);
+  const into = `${next.sym}'s ${next.bass ? 'bass note' : 'root'} (${rootName(next)})`;
   const around = (...ds: number[]) => [...new Set(ds.flatMap((x) => [mod(nr - x, 12), mod(nr + x, 12)]))];
   switch (role) {
-    case 'R': return { role, pcs: [c.root.pc], want: `the root (${rootName(c)})` };
+    case 'R': return { role, pcs: [bassPc(c)], want: rootWords(c) };
     case '3': return { role, pcs: [pcOf(c, c.third)], want: c.third === 5 ? 'the 4th' : 'the 3rd' };
     case '4': return { role, pcs: [pcOf(c, 5)], want: 'the 4th' };
     case '5': return { role, pcs: c.fifths.map((f) => pcOf(c, f)), want: 'the 5th' };
@@ -536,15 +539,15 @@ export function walkTarget(role: Role, ctx: Pick<WalkCtx, 'chord' | 'next'>): Wa
       return { role, pcs: [pcOf(c, sc.includes(pcOf(c, 9)) ? 9 : 8)], want: 'the 6th' };
     }
     case '7': return { role, pcs: [pcOf(c, c.seventh)], want: c.isSixth ? 'the 6th' : 'the 7th' };
-    case '8': return { role, pcs: [c.root.pc], want: `the root (${rootName(c)}) an octave from the last`, move: 'octave' };
+    case '8': return { role, pcs: [bassPc(c)], want: `${rootWords(c)} an octave from the last`, move: 'octave' };
     case '9': return { role, pcs: [pcOf(c, c.ninth)], want: 'the 9th (the 2nd)' };
-    case 'chord': return { role, pcs: c.tonePcs, want: 'a chord tone' };
+    case 'chord': return { role, pcs: [...new Set([...c.tonePcs, bassPc(c)])], want: 'a chord tone' };
     case 'scale': return { role, pcs: walkScalePcs(c, next), want: 'a tone of its scale' };
     case 'step': return { role, pcs: walkScalePcs(c, next), want: 'a scale tone a step from the last note', move: 'step' };
     case 'drop': return { role, pcs: ALL, want: 'the note before, an octave down', move: 'drop' };
     case 'again': return { role, pcs: ALL, want: 'the note before, again', move: 'same' };
     case 'oct': return { role, pcs: ALL, want: 'the note before, an octave up or down', move: 'octave' };
-    case 'between': return { role, pcs: c.tonePcs, want: 'a chord tone, between the note before and its octave' };
+    case 'between': return { role, pcs: [...new Set([...c.tonePcs, bassPc(c)])], want: 'a chord tone, between the note before and its octave' };
     case 'oct2': return { role, pcs: ALL, want: 'the note two before, an octave away', move: 'oct2' };
     case 'chrom': return { role, next, pcs: around(1), want: `a half step above or below ${into}` };
     case 'c2': return { role, next, pcs: around(2), want: `a whole step above or below ${into}` };
@@ -558,7 +561,7 @@ export function walkTarget(role: Role, ctx: Pick<WalkCtx, 'chord' | 'next'>): Wa
 
 /** An approach note in words, from where it leads (ASCII accidentals): "a half step below G (G7)", "the 5th of G7". */
 export function approachWords(midi: number, next: Chord): string {
-  const up = mod(next.root.pc - midi, 12); // semitones up to the root
+  const up = mod(bassPc(next) - midi, 12); // semitones up to the root (a slash chord's bass)
   const root = `${rootName(next)} (${next.sym})`;
   if (up === 5) return `the 5th of ${next.sym}`;
   const side = up <= 6 ? 'below' : 'above', d = Math.min(up, 12 - up);

@@ -62,6 +62,12 @@ export interface GraderOptions {
   choruses?: number;
   /** Chart-local beat the session starts at: nothing before it is graded. Default 0. */
   startBeat?: number;
+  /**
+   * Stop & go: the clock waits at each note until it is played right (stopping once its timing window has passed).
+   * A note after the beat counts for it (past the window, on time: it was waited for); a wrong one is graded and the beat stays open for another try; it is never
+   * missed. `waitBeat()` says where the clock should wait.
+   */
+  stopGo?: boolean;
 }
 
 export interface Hint {
@@ -80,6 +86,8 @@ export interface Grader {
   readonly stats: GraderStats;
   readonly step: number;
   readonly endBeat: number;
+  /** Stop & go: the global beat of the first note not yet played right (where the clock waits), null when none is left. */
+  waitBeat(): number | null;
 }
 
 export function createGrader(opts: GraderOptions): Grader {
@@ -99,6 +107,8 @@ export function createGrader(opts: GraderOptions): Grader {
   /** The first slot graded: the first at or after the start beat. */
   const first = Math.max(0, slotBeats.findIndex((b) => b >= (opts.startBeat ?? 0) - 1e-9));
   let nextToFinalize = first;
+  /** Stop & go: the slot the clock waits at (the first not yet played right). */
+  let waitS = first;
   const stats: GraderStats = {
     slots: 0, played: 0, correct: 0, wrongPitch: 0, vlChecked: 0, vlOk: 0,
     missed: 0, extras: 0, offbeat: 0, timing: [], byChord: {},
@@ -140,10 +150,15 @@ export function createGrader(opts: GraderOptions): Grader {
 
   const chordStat = (sym: string) => (stats.byChord[sym] ??= { attempts: 0, errors: 0 });
 
+  /** Stop & go: the clock has reached the slot it waits at (by time `t`): what's played now is for it. */
+  const waitedAt = (t: number) => !!opts.stopGo && inRange(waitS) && t >= slotTime(waitS);
+
   function noteOn(midi: number, t: number): GradeEvent | null {
-    const s = nearestSlot(t);
+    const waited = waitedAt(t);
+    const s = waited ? waitS : nearestSlot(t);
     if (!inRange(s)) return null;
-    const dev = t - slotTime(s);
+    // waited for (past its window: the clock stopped there): on time
+    const dev = waited && t - slotTime(s) > tolAt(s) ? 0 : t - slotTime(s);
     const sl = getSlot(s);
     if (Math.abs(dev) > tolAt(s)) {
       stats.offbeat++;
@@ -179,6 +194,10 @@ export function createGrader(opts: GraderOptions): Grader {
       vl = { ok: moved === near.distance, prev, nearest: near.notes, distance: near.distance, moved };
     }
     const verdict: Verdict = !okPitch ? 'wrong' : vl && !vl.ok ? 'vl' : 'good';
+    // Stop & go: only the right note fills the beat (and lets the clock go on); a wrong one leaves it open to try again
+    const fills = !opts.stopGo || verdict === 'good';
+    if (!fills) sl.note = null;
+    else if (opts.stopGo && s === waitS) waitS++;
 
     stats.played++;
     stats.timing.push(dev);
@@ -200,7 +219,7 @@ export function createGrader(opts: GraderOptions): Grader {
 
   function tick(now: number): GradeEvent[] {
     const out: GradeEvent[] = [];
-    while (inRange(nextToFinalize) && slotTime(nextToFinalize) + tolAt(nextToFinalize) + 0.03 < now) {
+    while (inRange(nextToFinalize) && !(opts.stopGo && nextToFinalize >= waitS) && slotTime(nextToFinalize) + tolAt(nextToFinalize) + 0.03 < now) {
       const sl = getSlot(nextToFinalize);
       sl.finalized = true;
       stats.slots++;
@@ -217,7 +236,7 @@ export function createGrader(opts: GraderOptions): Grader {
   }
 
   function hintFor(t: number): Hint {
-    let s = Math.max(first, nearestSlot(t));
+    let s = waitedAt(t) ? waitS : Math.max(first, nearestSlot(t));
     if (getSlot(s).note !== null) s++;
     const sl = getSlot(s);
     const walk = ex.targetsAt?.(chart, sl.chartBeat);
@@ -252,5 +271,6 @@ export function createGrader(opts: GraderOptions): Grader {
     noteOn, tick, hintFor, summary,
     done: () => nextToFinalize >= totalSlots,
     stats, step: ex.step, endBeat,
+    waitBeat: () => (opts.stopGo && inRange(waitS) ? slotBeat(waitS) : null),
   };
 }

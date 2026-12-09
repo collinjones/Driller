@@ -79,50 +79,108 @@ export function fretMarker(fret: number): 0 | 1 | 2 {
   return fret % 12 === 0 && fret > 0 ? 2 : [3, 5, 7, 9].includes(f) ? 1 : 0;
 }
 
+/** The fretting hand covers this many frets in one position: a finger per fret. */
+export const HAND_FRETS = 4;
+
 /**
- * Where each note of a line is played, for tab: the fingering that moves the hand least. A fretted note's cost is how
- * far the hand shifts from the last fretted note (free within a 4-fret reach, dearer past it), a little for skipping
- * strings, a little for going up the neck (dearer past the 12th); an open string leaves the hand where it was.
- * Chosen over the whole line at once (Viterbi), so a position is kept when it pays later. A note off the neck: null,
- * and the line starts afresh after it.
+ * Where the hand is: the frets its index finger could be on, given every note fretted since it last moved (`lo`–`hi`;
+ * a note at fret 7 alone leaves it anywhere from 4 to 7, a 5 after it narrows that to 4–5), and the string last played.
+ * Null: no note yet.
+ */
+export interface Hand {
+  lo: number;
+  hi: number;
+  string: number;
+  /** The fret of the last note fretted (0: none yet): the fingers travel from there. */
+  fret: number;
+}
+
+/**
+ * What a move costs: leaving the hand's reach, a shift, by how far the hand moves (one fret past it is a shift too:
+ * creeping up a fret at a time is never cheaper than moving once); the fingers' travel from the last note fretted,
+ * by the fret (so the next string over beats a leap along the same one); an open string, a little; each string
+ * skipped, a little.
+ */
+const MAX_FRET = 24;
+const SHIFT = 0.6, PER_FRET = 0.5, TRAVEL = 0.1, OPEN = 0.15, SKIP = 0.25;
+/** Higher up the neck costs a little, more past the 12th: of two equal places, the lower is played. */
+const height = (fret: number) => fret * 0.03 + Math.max(0, fret - 12) * 0.2;
+
+/**
+ * Playing a spot from a hand: what it costs and where the hand is after. An open string leaves the hand where it
+ * was; a fret it reaches narrows where it can be; a fret out of reach moves it (the frets it must travel).
+ */
+export function handStep(hand: Hand | null, sp: Spot): { hand: Hand; cost: number } {
+  const skip = hand ? Math.max(0, Math.abs(sp.string - hand.string) - 1) * SKIP : 0;
+  // an open string frees the fretting hand: while it sounds the hand can move to any position, so the next
+  // fretted note costs no shift (only the travel from the last fretted note)
+  if (sp.fret === 0) return { hand: { lo: 1, hi: MAX_FRET, string: sp.string, fret: hand?.fret ?? 0 }, cost: OPEN + skip };
+  const lo = Math.max(1, sp.fret - HAND_FRETS + 1), hi = sp.fret;
+  const travel = hand?.fret ? Math.abs(sp.fret - hand.fret) * TRAVEL : 0;
+  const cost = skip + travel + height(sp.fret);
+  if (!hand) return { hand: { lo, hi, string: sp.string, fret: sp.fret }, cost };
+  const a = Math.max(hand.lo, lo), b = Math.min(hand.hi, hi);
+  if (a <= b) return { hand: { lo: a, hi: b, string: sp.string, fret: sp.fret }, cost };
+  return { hand: { lo, hi, string: sp.string, fret: sp.fret }, cost: cost + SHIFT + (a - b) * PER_FRET };
+}
+
+/** A note played live: of the places it can be played (`among`, else all), the one that moves the hand least now. */
+export function placeNote(inst: Pick<Instrument, 'strings' | 'frets'>, midi: number, hand: Hand | null, among?: readonly Spot[]): { spot: Spot; hand: Hand } | null {
+  const cands = among?.length ? among : spotsOf(inst, midi);
+  let best: { spot: Spot; hand: Hand; cost: number } | null = null;
+  for (const spot of cands) {
+    const st = handStep(hand, spot);
+    if (!best || st.cost < best.cost) best = { spot, ...st };
+  }
+  return best && { spot: best.spot, hand: best.hand };
+}
+
+/**
+ * Where each note of a line is played, for tab: the fingering that moves the hand least, by the same hand as
+ * `placeNote` (`handStep`), chosen over the whole line at once (Viterbi), so a position is kept when it pays later.
+ * A note's states are its places with each place the hand can be in there (not only the cheapest way to each place:
+ * the same fret reached with the hand lower or higher leads on differently). A note off the neck: null, and the line
+ * starts afresh after it.
  */
 export function tabLine(inst: Pick<Instrument, 'strings' | 'frets'>, midis: readonly number[]): (Spot | null)[] {
   const out: (Spot | null)[] = new Array(midis.length).fill(null);
-  const height = (sp: Spot) => sp.fret * 0.04 + Math.max(0, sp.fret - 12) * 0.3;
-  // the hand's position after a spot: its fret, or (an open string) where it was
-  type State = { sp: Spot; hand: number; cost: number; back: number };
+  type State = { sp: Spot; hand: Hand; cost: number; back: number };
   let prev: State[] = [], layers: State[][] = [], start = 0;
   const flush = (end: number) => {
     if (!prev.length) return;
     let k = prev.reduce((b, s, i) => (s.cost < prev[b].cost ? i : b), 0);
     for (let i = end - 1; i >= start; i--) {
-      const layer = layers[i - start];
-      out[i] = layer[k].sp;
-      k = layer[k].back;
+      out[i] = layers[i - start][k].sp;
+      k = layers[i - start][k].back;
     }
   };
   midis.forEach((midi, i) => {
     const spots = spotsOf(inst, midi);
     if (!spots.length) { flush(i); prev = []; layers = []; start = i + 1; return; }
-    const cur = spots.map((sp): State => {
-      if (!prev.length) return { sp, hand: sp.fret || -1, cost: height(sp), back: -1 };
-      let best: State | null = null;
-      prev.forEach((p, j) => {
-        let move = 0;
-        if (sp.fret > 0 && p.hand >= 0) { const d = Math.abs(sp.fret - p.hand); move = d <= 3 ? d * 0.15 : 0.45 + (d - 3) * 0.8; }
-        else if (sp.fret > 0) move = 0.3;
-        const skip = Math.max(0, Math.abs(sp.string - p.sp.string) - 1) * 0.25;
-        const cost = p.cost + move + skip + height(sp);
-        if (!best || cost < best.cost) best = { sp, hand: sp.fret > 0 ? sp.fret : p.hand, cost, back: j };
-      });
-      return best!;
-    });
+    // the best way to each (place, hand position)
+    const best = new Map<string, State>();
+    for (const sp of spots) {
+      const from = prev.length ? prev.map((p, j) => ({ p, j })) : [null];
+      for (const f of from) {
+        const st = handStep(f ? f.p.hand : null, sp);
+        const cost = (f ? f.p.cost : 0) + st.cost;
+        const key = `${sp.string}:${st.hand.lo}-${st.hand.hi}`;
+        const was = best.get(key);
+        if (!was || cost < was.cost) best.set(key, { sp, hand: st.hand, cost, back: f ? f.j : -1 });
+      }
+    }
+    // far costlier ways are never worth keeping
+    const floor = Math.min(...[...best.values()].map((x) => x.cost));
+    const cur = [...best.values()].filter((x) => x.cost <= floor + PRUNE);
     layers.push(cur);
     prev = cur;
   });
   flush(midis.length);
   return out;
 }
+
+/** A way through a line this much costlier than the best so far is dropped (a few shifts' worth). */
+const PRUNE = 6;
 
 /** A scale's fingering from its root: the box and its notes, each marked if it sounds below the root it starts on. */
 export interface RootFingering { box: Box; root: Spot; spots: (ScaleSpot & { low: boolean })[] }

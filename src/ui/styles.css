@@ -1180,6 +1180,22 @@ button:disabled { opacity: .4; cursor: default; }
 .lesson-result.pass { border-left-color: var(--good); }
 
 /* ---------------------------------------------------------------- header: MIDI status, tools, transport */
+/* the header's Tuner: opens the Input & tuner card; a red dot while it listens */
+header .tuner-pill { display: inline-flex; align-items: center; gap: 7px; flex: none; max-width: none; padding: 5px 11px; }
+.tuner-pill .hs-ico { display: inline-flex; color: var(--dim); }
+.tuner-pill .hs-ico svg { width: 15px; height: 15px; }
+.tuner-pill .rec { display: none; width: 8px; height: 8px; border-radius: 50%; background: #e5484d; flex: none;
+  box-shadow: 0 0 0 3px rgba(229, 72, 77, .25); animation: rec-pulse 1.6s ease-in-out infinite; }
+.tuner-pill.on .rec { display: inline-block; }
+.tuner-pill.on { color: var(--text); }
+.tuner-pill:hover, .tuner-pill[aria-expanded=true] { color: var(--text); border-color: var(--accent); }
+@keyframes rec-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .tuner-pill .rec { animation: none; } }
+body.inst-piano .tuner-wrap, body.monitor .tuner-wrap { display: none; } /* the Monitor has its own Input & tuner card */
+.tuner-wrap { position: relative; flex: none; }
+.tuner-pop { width: 300px; padding: 0; }
+.tuner-pop .tuner-panel { margin: 0; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+@media (max-width: 560px) { .tuner-pill .tuner-name { display: none; } }
 header .midi-pill { display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 64px; max-width: 200px; padding: 5px 11px; }
 .midi-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
 .midi-pill.ok .dot { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent); }
@@ -1770,7 +1786,10 @@ body:not(.inst-piano) #lessonsBtn, body:not(.inst-piano) #wizardBtn, body:not(.i
 
 /* ---------------------------------------------------------------- the fretboard (bass, guitar) */
 body.inst-piano .fret, body.inst-piano .fret-bar, body:not(.inst-piano) #kbd, body:not(.inst-piano) #pianoBar, body:not(.inst-piano) #monRootlessRow { display: none !important; }
-body:not(.monitor) .fret-bar { display: none; }
+body:not(.monitor):not(.walking) .fret-bar { display: none; }
+body.walking .fret-bar > :not(.fret-same):not(.fret-walk) { display: none !important; } /* Walking: Scale, Next note, Same note */
+body:not(.walking) .fret-bar > .fret-walk { display: none; }
+body.walking .fret-bar .fret-same { margin-left: 0; }
 .fret-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 8px; min-height: 30px; }
 .fret-bar .seg { margin: 0; flex: none; }
 .fret-bar .seg button { flex: none; padding: 3px 12px; }
@@ -1816,9 +1835,9 @@ body:not(.monitor) .fret-bar { display: none; }
 /* the header's controls, one family: the same height, corners, fill, border and type */
 header { --hh: 34px; --hr: 9px; }
 header .inst-btn, header .hdr-tools, header > .tabs, header .now-song .hs-song, header .now-song .hs-bpm,
-header .midi-pill, header .hdr-transport button {
+header .midi-pill, header .tuner-pill, header .hdr-transport button {
   box-sizing: border-box; height: var(--hh); border-radius: var(--hr); font-size: 13px; padding-block: 0; }
-header .inst-btn, header .hdr-tools, header > .tabs, header .now-song .hs-song, header .now-song .hs-bpm, header .midi-pill {
+header .inst-btn, header .hdr-tools, header > .tabs, header .now-song .hs-song, header .now-song .hs-bpm, header .midi-pill, header .tuner-pill {
   background: var(--panel); border: 1px solid var(--line); }
 header .inst-btn { padding-inline: 11px; font-weight: 600; }
 header .midi-pill { padding-inline: 12px; font-weight: 500; }
@@ -1992,3 +2011,12 @@ svg.fd .dot.low { opacity: .3; }
 .cs-name small { color: var(--accent); font-weight: 600; }
 .cs-name i { font-style: normal; color: var(--dim); }
 .cs-notes { justify-self: end; letter-spacing: .02em; }
+/* Walking: Auto-play's line is the band's bass, never an octave up */
+body.walking #autoOctaveRow { display: none; }
+
+/* Walking: the next note, only a dotted outline where the tab has it: smaller than a note, never filled (the note
+   being played is the filled one); on a scale dot, a dotted ring around it */
+.fret .sp.ahead:not(.sc):not(.down) { opacity: 1; width: 16px; height: 16px; margin: -8px 0 0 -8px; background: transparent; box-shadow: none;
+  border: 2px dotted #fff; z-index: 1; }
+.fret .sp.ahead:not(.sc):not(.down) > * { display: none; }
+.fret .sp.ahead.sc:not(.down) { outline: 2px dotted #fff; outline-offset: 5px; z-index: 1; }

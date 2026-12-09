@@ -18,7 +18,7 @@ import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
 import { chartScales, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
-import { describe, parseChord, spellIn, type Chord } from '../core/chords';
+import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod, simpleName } from '../core/notes';
 import { explainSuggestion, suggestedVoicings } from '../core/autoComp';
 import { applyFormPicks, pickForm, writtenIndexes } from '../core/formPicks';
@@ -54,7 +54,7 @@ import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules'
 import { handHandles, handZones, type Handle } from './handsZones';
 import { KeyboardView, type InstrumentView } from './keyboardView';
 import { FretboardView } from './fretboardView';
-import { BOX_MAX, BOX_MIN, boxNear, neckBoxes, rootFingering, scaleBoxes, tabLine, type Box } from '../core/fretboard';
+import { BOX_MAX, BOX_MIN, boxNear, neckBoxes, rootFingering, scaleBoxes, tabLine, type Box, type Spot } from '../core/fretboard';
 import { fretDiagram } from './fretDiagram';
 import { keyScale } from '../core/keyScales';
 import { ChordMonitor, degreeStrip } from './monitor';
@@ -79,6 +79,8 @@ import { lhStatBlocks, runMessage, runStatBlocks, scaleSpelling, scaleTitle, tog
 import { soloHintHtml, soloMessage, soloStatBlocks } from './soloMessages';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+/** Comping's Stop & go help (as index.html has it); Walking's says its own. */
+const STOP_GO_HELP = 'The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.';
 const VOLUME_BUS: Record<string, Bus> = { vBass: 'bass', vComp: 'comp', vDrums: 'drums', vMe: 'me' };
 
 /** A key for a picker: "B♭", "G minor". */
@@ -397,7 +399,7 @@ export class App {
     this.session = new PracticeSession(this.audio, {
       chart, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, choruses: chorusCount(s),
       toleranceMs: s.tol, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
-      stopGo: s.mode === 'comping' && s.stopGo,
+      stopGo: (s.mode === 'comping' || s.mode === 'walking') && s.stopGo,
       autoPlay: autoOn(s), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
       autoRhythm: () => this.currentRhythm(),
       autoShift: () => (this.settings.autoOctave ? 12 : 0),
@@ -420,6 +422,7 @@ export class App {
       run: s.mode !== 'lines' || !runsOn(s) ? undefined : this.runConfig(chart),
     });
     this.session.start();
+    this.fretboard.setPlan(this.walkPlan(chart)); // Walking on a neck: the notes played go where the tab has them
     this.sessionStartedAt = performance.now();
     this.scoreHits.clear();
     this.scoreMarks.clear();
@@ -454,6 +457,8 @@ export class App {
     if (!s) return;
     s.stop();
     this.session = null;
+    this.fretboard.setPlan(null);
+    this.showWalkNeck();
     $('startBtn').textContent = 'Start';
     $('startBtn').classList.remove('stop');
     $<HTMLButtonElement>('pauseBtn').disabled = true; // stays in place, greyed, while stopped
@@ -539,7 +544,7 @@ export class App {
     for (const r of s.tick()) this.handleResult(r);
     if (this.scoreSolo && (s.grading.mode === 'solo' || this.settings.mode === 'walking')) {
       const at = this.scoreSolo.indexAt(s.heardBeat() + 0.02);
-      if (at !== this.scoreNow) { this.scoreNow = at; this.lightScore(); }
+      if (at !== this.scoreNow) { this.scoreNow = at; this.lightScore(); this.showWalkNeck(); }
     }
 
     this.showWaiting(s);
@@ -591,16 +596,18 @@ export class App {
     requestAnimationFrame(() => this.frame());
   }
 
-  /** Stop & go: while the band waits for a chord, say so (once per stop). */
+  /** Stop & go: while the band waits for a chord (Comping) or a note (Walking), say so (once per stop). */
   private waitingFor: number | null = null;
   private showWaiting(s: PracticeSession): void {
     const w = s.waiting();
     $('countin').classList.toggle('wait', !!w);
     if (w) $('countin').textContent = '⏸';
-    if ((w?.c ?? null) === this.waitingFor) return;
-    this.waitingFor = w?.c ?? null;
+    if ((w?.key ?? null) === this.waitingFor) return;
+    this.waitingFor = w?.key ?? null;
     if (!w) { $('countin').textContent = ''; return; }
-    $('fbSub').innerHTML = `Waiting for <b>${pretty(w.chord.sym)}</b>: play the voicing to go on.`;
+    $('fbSub').innerHTML = w.want
+      ? `Waiting on <b>${pretty(w.chord.sym)}</b>: play ${pretty(w.want)} to go on.`
+      : `Waiting for <b>${pretty(w.chord.sym)}</b>: play the voicing to go on.`;
   }
 
   // ---------------------------------------------------------------- input
@@ -1090,6 +1097,7 @@ export class App {
     const notes = this.stepHints(chart, stops, i);
     if (sound) this.soundStep(notes);
     if ((soloOn(this.settings) && isSoloDrill(this.settings.exercise)) || this.settings.mode === 'walking') this.updateScore(); // the score scrubs to the stop
+    if (this.settings.mode === 'walking') this.showWalkNeck();
   }
 
   /** Stepping (band stopped) over a solo: the stop's span, chart beats [from, to) (null: not stepping). */
@@ -1148,11 +1156,11 @@ export class App {
       return [];
     }
     if (s.mode === 'walking') {
-      // Walking: each stop's root, where a bass walks (G1–F♯2)
-      const n = WALK_LO + mod(chord.root.pc - WALK_LO, 12);
+      // Walking: each stop's root (a slash chord's bass), where a bass walks (G1–F♯2)
+      const n = WALK_LO + mod(bassPc(chord) - WALK_LO, 12);
       if (show) {
-        this.keyboard.showHints({ targets: [chord.root.pc], notes: [n], label });
-        $('targets').innerHTML = `${pretty(chord.sym)}: walk from the root, <b>${spelled([n])}</b>`;
+        this.keyboard.showHints({ targets: [bassPc(chord)], notes: [n], label });
+        $('targets').innerHTML = `${pretty(chord.sym)}: walk from the ${chord.bass ? 'bass note' : 'root'}, <b>${spelled([n])}</b>`;
       }
       return [n];
     }
@@ -1199,6 +1207,7 @@ export class App {
     $('targets').innerHTML = '';
     this.chartView.clearHighlight();
     if (!this.session && (soloOn(this.settings) || this.settings.mode === 'walking')) this.updateScore(); // the score back to the top
+    if (this.settings.mode === 'walking') this.showWalkNeck(); // nothing being played: the neck clears
   }
 
   // ---------------------------------------------------------------- now panel + hints
@@ -2210,7 +2219,18 @@ export class App {
       const sb = (e.target as HTMLElement).closest<HTMLElement>('[data-fsame]');
       if (sb) {
         sb.blur();
-        s.fretSame = sb.dataset.fsame as Settings['fretSame'];
+        if (s.mode === 'walking') s.walkSame = sb.dataset.fsame as Settings['walkSame'];
+        else s.fretSame = sb.dataset.fsame as Settings['fretSame'];
+        saveSettings(s);
+        this.showFretPitch();
+        return;
+      }
+      const ws = (e.target as HTMLElement).closest<HTMLElement>('[data-wscale]');
+      const wa = (e.target as HTMLElement).closest<HTMLElement>('[data-wahead]');
+      if (ws || wa) {
+        (ws ?? wa)!.blur();
+        if (ws) s.walkScale = ws.dataset.wscale as Settings['walkScale'];
+        if (wa) s.walkAhead = wa.dataset.wahead === 'on';
         saveSettings(s);
         this.showFretPitch();
         return;
@@ -2254,11 +2274,21 @@ export class App {
     this.showFretPitch();
   }
 
-  /** A note played on the neck: at every place it's played or one; snapped to the fret, or where it's heard. */
+  /**
+   * A note played on the neck: at every place it's played or one; snapped to the fret, or where it's heard. Walking
+   * shows only the note being played, one dot where a hand would likely play it: no scale box, no targets.
+   */
   private showFretPitch(): void {
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fpitch]')) b.setAttribute('aria-checked', String(b.dataset.fpitch === this.settings.fretPitch));
-    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fsame]')) b.setAttribute('aria-checked', String(b.dataset.fsame === this.settings.fretSame));
-    this.fretboard.setOneSpot(this.settings.fretSame === 'one');
+    const walk = this.settings.mode === 'walking';
+    const same = walk ? this.settings.walkSame : this.settings.fretSame; // Walking keeps its own
+    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fsame]')) b.setAttribute('aria-checked', String(b.dataset.fsame === same));
+    this.fretboard.setOneSpot(same === 'one', !walk);
+    this.fretboard.setQuiet(walk);
+    if (this.settings.mode !== 'monitor') this.fretboard.showScale(null); // the Monitor's key scale stays on the Monitor
+    if (walk) this.showWalkNeck(); else this.fretboard.showAhead(null);
+    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wscale]')) b.setAttribute('aria-checked', String(b.dataset.wscale === this.settings.walkScale));
+    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wahead]')) b.setAttribute('aria-checked', String((b.dataset.wahead === 'on') === this.settings.walkAhead));
     this.fretboard.setGlide(this.settings.fretPitch === 'heard');
   }
 
@@ -2803,7 +2833,9 @@ export class App {
     const s = this.settings;
     mode = toolFor(s.instrument, mode); // a tab this instrument lacks (a lesson, the wizard): its home instead
     if (s.mode === 'monitor' && mode !== 'monitor') { this.monitor.reset(); this.keyboard.clearHints(); }
+    if (mode === 'monitor') this.tuner?.closePopover(); // the Monitor has the card itself, and no header Tuner
     s.mode = mode;
+    this.showFretPitch(); // what the neck shows depends on the tab
     const comping = mode === 'comping';
     const together = mode === 'together';
     const runs = runsOn(s); // Lines · Runs or Hands together
@@ -2830,8 +2862,11 @@ export class App {
     $('walkingRow').style.display = mode === 'walking' ? 'none' : ''; // you are the walking bass
     $('tolRow').style.display = comping ? 'none' : ''; // comping rhythm is free
     $('suggestRow').style.display = comping || together ? '' : 'none';
-    $('stopGoRow').style.display = comping ? '' : 'none';
-    $('stopGoHelp').style.display = comping ? '' : 'none';
+    $('stopGoRow').style.display = comping || mode === 'walking' ? '' : 'none';
+    $('stopGoHelp').style.display = comping || mode === 'walking' ? '' : 'none';
+    $('stopGoHelp').textContent = mode === 'walking'
+      ? 'The band waits on each beat until you play its note. Play it right (by MIDI, or with Listen on) and the line goes on; play it in time and the band never stops. A wrong note is graded, then it keeps waiting.'
+      : STOP_GO_HELP;
     $('secTension').style.display = comping ? '' : 'none';
     $('approachRow').style.display = comping ? '' : 'none';
     $('vCompRow').title = comping || together ? 'No backing piano here: you are the piano' : '';
@@ -3070,7 +3105,7 @@ export class App {
       ? 'the run through each chord\'s scale (from where the hint says to start) and the left hand\'s suggested voicings, in the rhythm below'
       : 'on every chord, the voicing it suggests (as set under Playing › Suggest), in the rhythm below';
     $('autoPlayHelp').textContent = s.mode === 'walking'
-      ? `Listen instead of playing: the app plays ${what}, lit on the neck and every note explained. What you play isn't graded and there's no summary. Its volume is the Bass slider.`
+      ? `Listen instead of playing: the app plays ${what}, lit on the neck and every note explained. What you play isn't graded and there's no summary. Its volume is the Bass slider. Stop & go is off while it's on.`
       : `Listen instead of playing: the app plays ${what}, with the keys lit and every note explained. `
       + 'Your own keys aren\'t graded and there\'s no summary. Its volume is the Comping piano slider'
       + (s.mode === 'comping' ? '. Stop & go is off while it\'s on.' : '.');
@@ -3781,17 +3816,73 @@ export class App {
     return this.walkShown;
   }
 
+  /**
+   * Walking on a neck, as the line goes (or the stop stepped on): the chord's scale by degree (Scale: in a box where
+   * the line is played over that chord, or over the neck), and the line's next note, a dotted outline where the tab has it.
+   */
+  private showWalkNeck(): void {
+    const s = this.settings, fb = this.fretboard;
+    const chart = this.session?.cfg.chart ?? this.chart;
+    const on = s.mode === 'walking' && this.keyboard === fb && !!chart;
+    // the note being played: in a session, the one under the beat; stepping, the stop's first; else none
+    const k = !on ? -2 : this.session ? this.scoreNow : this.step !== null && this.scoreStep.length ? this.scoreStep[0] : -2;
+    if (k === -2 || !chart) { fb.showScale(null); fb.showAhead(null); return; }
+    const shown = this.walkToShow(chart), solo = shown.solo, T = chart.totalBeats;
+    this.walkTab(chart);
+    const spots = this.walkTabbed?.spots ?? [];
+    const inst = getInstrument(s.instrument);
+    // the chord: the note's (before the first note, the first one's)
+    const cur = Math.max(0, k);
+    if (cur >= shown.total) { fb.showScale(null); fb.showAhead(null); return; }
+    const beat = solo.note(cur).beat;
+    const seg = chart.segAt(mod(beat, T));
+    if (s.walkScale === 'off') fb.showScale(null);
+    else {
+      const sc = this.scaleChoices(chart)[seg.index];
+      if (sc) {
+        let box: Box | null = null;
+        if (s.walkScale === 'box') {
+          // the position holding most of the line's notes over this chord (ties: nearest the first of them)
+          const from = beat - mod(beat, T) + seg.startBeat, to = from + seg.beats;
+          const frets: number[] = [];
+          for (let j = Math.max(0, cur - 12); j < Math.min(shown.total, cur + 12); j++) {
+            const n = solo.note(j), sp = spots[j];
+            if (n.beat >= from - 1e-6 && n.beat < to - 1e-6 && sp && sp.fret > 0) frets.push(sp.fret);
+          }
+          const boxes = neckBoxes(inst, seg.chord.root.pc, sc.scale.rels);
+          const held = (b: Box) => frets.filter((f) => f >= b.lo && f <= b.hi).length;
+          box = boxes.reduce((a, b) => {
+            const d = held(b) - held(a);
+            return d > 0 || (d === 0 && frets.length && Math.abs(b.lo + 1 - frets[0]) < Math.abs(a.lo + 1 - frets[0])) ? b : a;
+          });
+        }
+        fb.showScale({ tonic: seg.chord.root.pc, semis: sc.scale.rels, labels: scaleLabels(sc.scale), box });
+      }
+    }
+    // the next note: after the one being played (stepping: the stop's first note, the one to play)
+    const next = this.session ? k + 1 : cur;
+    const sp = s.walkAhead && next < shown.total ? spots[next] : null;
+    fb.showAhead(sp ? { string: sp.string, fret: sp.fret } : null);
+  }
+
+  /** Walking on a neck: the line to be played, fingered as the tab has it, sounding (null on other tabs or a piano). */
+  private walkPlan(chart: Chart): (Spot | null)[] | null {
+    if (this.settings.mode !== 'walking' || this.keyboard !== this.fretboard) return null;
+    this.walkTab(chart);
+    return this.walkTabbed?.spots ?? null;
+  }
+
   /** Walking as tab: where each note of the line shown is played on the neck (`tabLine`, over the whole line at once). */
   private walkTab(chart: Chart): NonNullable<ScoreLayout['tab']> {
     const shown = this.walkToShow(chart), inst = getInstrument(this.settings.instrument);
     if (this.walkTabbed?.id !== shown.id || this.walkTabbed.inst !== inst.id) {
       const midis = Array.from({ length: shown.total }, (_, k) => shown.solo.note(k).midi - inst.writtenUp);
       const spots = tabLine(inst, midis);
-      this.walkTabbed = { id: shown.id, inst: inst.id, tab: { strings: inst.strings, at: (k) => spots[k] } };
+      this.walkTabbed = { id: shown.id, inst: inst.id, spots, tab: { strings: inst.strings, at: (k) => spots[k] } };
     }
     return this.walkTabbed.tab;
   }
-  private walkTabbed: { id: string; inst: string; tab: NonNullable<ScoreLayout['tab']> } | null = null;
+  private walkTabbed: { id: string; inst: string; spots: (Spot | null)[]; tab: NonNullable<ScoreLayout['tab']> } | null = null;
 
   /** Light the note being played and those played right on the staff (Walking: and those played wrong, or missed). */
   private lightScore(): void {

@@ -1,6 +1,6 @@
 // On-screen fretboard: the neck of a bass or guitar, the notes you play, and a scale's notes in a box or over the
 // whole neck. The same face to the app as the piano (InstrumentView); ranges and handles are the piano's alone.
-import { allSpots, fretMarker, type Box } from '../core/fretboard';
+import { allSpots, fretMarker, handStep, placeNote, type Box, type Hand, type Spot } from '../core/fretboard';
 import type { Instrument } from '../core/instrument';
 import { pretty } from './format';
 import type { Flash, Hints, InstrumentView, KeyState } from './keyboardView';
@@ -21,6 +21,8 @@ const NUT = 3.6;
 /** A string ringing after a pluck: its blur (a lens from the stopping fret to the bridge), how hard and how long it rings. */
 interface Ring { svg: SVGSVGElement; path: SVGPathElement; midi: number; amp: number; tau: number; t0: number; w: number; damped: number }
 const SVGNS = 'http://www.w3.org/2000/svg';
+/** A note played is looked for this far ahead in the line being followed (past a slip or a missed note). */
+const PLAN_AHEAD = 6;
 
 export class FretboardView implements InstrumentView {
   private inst: Instrument | null = null;
@@ -29,7 +31,12 @@ export class FretboardView implements InstrumentView {
   private boxEl: HTMLDivElement | null = null;
   private rings = new Map<number, Ring>(); // by string: a string sounds one note at a time
   private raf = 0;
-  private lastFret: number | null = null;
+  /** Where the fretting hand is, from the notes played (`core/fretboard` `Hand`): the next note goes where it moves least. */
+  private hand: Hand | null = null;
+  /** The line being played, fingered over the whole of it (Walking: the tab's), and how far through it the player is. */
+  private plan: (Spot | null)[] | null = null;
+  private planAt = 0;
+  private planHit = false;
   /** A spot's left edge, in % of the neck, for a (fractional) fret. */
   private xAt: (f: number) => number = () => 0;
   private glideOn = false;
@@ -37,6 +44,10 @@ export class FretboardView implements InstrumentView {
   private glided = new Set<SpotEl>();
   /** One spot per note played (the one a hand would likely use), not every place it can be played. */
   private oneSpot = false;
+  /** With one spot: the same note's other places ringed (the Monitor), or not shown at all (Walking). */
+  private altRing = true;
+  /** No targets drawn (Walking: the neck shows only the notes played). */
+  private quiet = false;
   private chosen = new Map<number, SpotEl>();
 
   constructor(private el: HTMLElement) {}
@@ -108,13 +119,13 @@ export class FretboardView implements InstrumentView {
       }
     }
     if (this.oneSpot && played && on) {
-      const d = this.chosen.get(m) ?? this.pick(m)?.el;
+      const d = this.chosen.get(m) ?? this.play(m)?.el;
       if (d) { this.chosen.set(m, d); d.classList.add(state); }
       // the same note's other places: shown apart, not lit
-      for (const o of this.byMidi.get(m) ?? []) if (o !== d) o.classList.add('alt');
+      if (this.altRing) for (const o of this.byMidi.get(m) ?? []) if (o !== d) o.classList.add('alt');
     } else {
       // All: every place lights; the likeliest is remembered, so the others can step back and its string rings
-      if (played && on && !this.chosen.has(m)) { const d = this.pick(m)?.el; if (d) this.chosen.set(m, d); }
+      if (played && on && !this.chosen.has(m)) { const d = this.play(m)?.el; if (d) this.chosen.set(m, d); }
       for (const d of this.byMidi.get(m) ?? []) { d.classList.toggle(state, on); if (played && !on) d.classList.remove('alt'); }
       if (played && !on) this.chosen.delete(m);
     }
@@ -138,9 +149,13 @@ export class FretboardView implements InstrumentView {
     this.place();
   }
 
-  /** Show a played note at one spot (the one a hand would likely use) or at every place it can be played. */
-  setOneSpot(on: boolean): void {
+  /**
+   * Show a played note at one spot (the one a hand would likely use) or at every place it can be played; with one
+   * spot, `altRing` rings its other places (else they show nothing).
+   */
+  setOneSpot(on: boolean, altRing = true): void {
     this.oneSpot = on;
+    this.altRing = altRing;
     for (const sp of this.spots) sp.el.classList.remove('alt');
     this.chosen.clear();
   }
@@ -171,8 +186,10 @@ export class FretboardView implements InstrumentView {
     this.glided = now;
   }
 
+  /** A graded note's verdict, briefly: at every place it's played, or (One) only where it was played. */
   flash(m: number, cls: Flash): void {
-    for (const d of this.byMidi.get(m) ?? []) {
+    const one = this.oneSpot ? this.chosen.get(m) ?? this.pick(m)?.el : null;
+    for (const d of one ? [one] : this.byMidi.get(m) ?? []) {
       d.classList.remove('good', 'bad', 'warn');
       d.classList.add(cls);
       clearTimeout(d._t);
@@ -185,8 +202,15 @@ export class FretboardView implements InstrumentView {
     this.addHints(h);
   }
 
+  /** Quiet: no targets on the neck, only the notes played (hints asked for are dropped). */
+  setQuiet(on: boolean): void {
+    this.quiet = on;
+    if (on) this.clearHints();
+  }
+
   /** Targets: a small dot on every spot of an allowed pitch class (in `range`); the suggestion filled and labelled. */
   addHints({ targets, notes, label = () => '', range }: Hints): void {
+    if (this.quiet) return;
     for (const { el, midi } of this.spots) {
       if (notes.includes(midi)) { el.classList.add('sug'); el.firstElementChild!.textContent = label(midi); }
       else if (targets.includes(midi % 12) && (!range || (midi >= range.lo && midi <= range.hi))) el.classList.add('tgt');
@@ -195,6 +219,13 @@ export class FretboardView implements InstrumentView {
 
   clearHints(): void {
     for (const { el } of this.spots) { el.classList.remove('tgt', 'sug'); if (!el.classList.contains('sc')) el.firstElementChild!.textContent = ''; }
+  }
+
+  /** The next note to play (Walking's Next note): a dotted outline at one spot; null clears it. */
+  showAhead(at: { string: number; fret: number } | null): void {
+    const now = at ? this.spots.find((sp) => sp.string === at.string && sp.fret === at.fret) : undefined;
+    for (const sp of this.spots) if (sp !== now) sp.el.classList.remove('ahead');
+    now?.el.classList.add('ahead');
   }
 
   /** A scale over the neck, each note labelled with its degree: the tonic filled, its 3rd, 5th and 7th ringed; null clears it. */
@@ -252,14 +283,48 @@ export class FretboardView implements InstrumentView {
   }
 
   /** Where a hand would likely play a note: in the box shown, else nearest the last note's fret. */
+  /**
+   * Where a note would be played now: in the box shown if it's there, else anywhere; of those, the place that moves
+   * the hand least (`placeNote`: a 4-fret reach, open strings free, a shift costing by how far). Doesn't move the hand.
+   */
   private pick(m: number): { el: SpotEl; string: number; fret: number; midi: number } | undefined {
     let cands = this.spots.filter((sp) => sp.midi === m);
     const inBox = cands.filter((sp) => !this.boxEl!.hidden && !sp.el.classList.contains('out'));
     if (inBox.length) cands = inBox;
-    if (!cands.length) return undefined;
-    const ref = this.lastFret ?? 0;
-    const sp = cands.reduce((a, b) => (Math.abs(b.fret - ref) < Math.abs(a.fret - ref) ? b : a));
-    this.lastFret = sp.fret;
+    const at = this.inst && placeNote(this.inst, m, this.hand, cands);
+    return at ? cands.find((c) => c.string === at.spot.string && c.fret === at.spot.fret) : undefined;
+  }
+
+  /**
+   * The line the player is following, fingered over the whole of it (null: none). A note played is its next note
+   * with that pitch (a few ahead, past a slip or a miss) is played where the plan has it; anything else, by the hand.
+   */
+  setPlan(spots: (Spot | null)[] | null): void {
+    this.plan = spots;
+    this.planAt = 0;
+    this.planHit = false;
+  }
+
+  private planned(m: number): ReturnType<FretboardView['pick']> {
+    const plan = this.plan;
+    if (!plan) return undefined;
+    const end = this.planHit ? Math.min(plan.length, this.planAt + PLAN_AHEAD) : plan.length; // the first note: anywhere (a start part way in)
+    for (let k = this.planAt; k < end; k++) {
+      const p = plan[k];
+      if (p?.midi !== m) continue;
+      const sp = this.spots.find((x) => x.string === p.string && x.fret === p.fret);
+      if (!sp) return undefined;
+      this.planAt = k + 1;
+      this.planHit = true;
+      return sp;
+    }
+    return undefined;
+  }
+
+  /** A note played: where the plan has it, else its place by the hand (`pick`); the hand moves there. */
+  private play(m: number): ReturnType<FretboardView['pick']> {
+    const sp = this.planned(m) ?? this.pick(m);
+    if (sp && this.inst) this.hand = handStep(this.hand, sp).hand;
     return sp;
   }
 
@@ -290,7 +355,7 @@ export class FretboardView implements InstrumentView {
     this.raf = 0;
     for (const r of this.rings.values()) r.svg.remove();
     this.rings.clear();
-    this.lastFret = null;
+    this.hand = null;
   }
 
   // the piano's alone: no split, range or handles on the neck (yet)

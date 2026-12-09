@@ -76,8 +76,38 @@ export class Tuner {
       const resume = () => { document.removeEventListener('pointerdown', resume, true); if (this.wanted() && !input.on) void this.turnOn(); };
       document.addEventListener('pointerdown', resume, true);
     }
+    this.initPopover();
     this.show(null);
   }
+
+  /**
+   * The header's Tuner button: opens the Input & tuner card under it, from any tab (the card itself, moved there
+   * while open and back to the Monitor after). Closed by the button again, Escape or a click elsewhere.
+   */
+  private initPopover(): void {
+    const btn = $('tunerBtn'), pop = $('tunerPop'), panel = $('tunerPanel');
+    const home = panel.parentElement!, after = panel.nextSibling;
+    const close = () => {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+      home.insertBefore(panel, after);
+    };
+    btn.addEventListener('click', () => {
+      if (!pop.hidden) { close(); return; }
+      pop.appendChild(panel);
+      pop.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      btn.blur();
+    });
+    // pressing the button (or inside the card) mustn't count as a click elsewhere
+    for (const el of [btn, pop]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    this.closePopover = close;
+  }
+  /** Close the header's tuner (a piano has none). */
+  closePopover = (): void => {};
 
   /** The instrument has a tuner (bass and guitar), and the player left it on. */
   private wanted(): boolean { return this.host.settings.audioIn && this.host.instrument().family !== 'piano'; }
@@ -86,7 +116,7 @@ export class Tuner {
   instrumentChanged(): void {
     const inst = this.host.instrument();
     this.input.setRange(inst.lo, inst.hi);
-    if (inst.family === 'piano') { if (this.input.on) this.input.stop(); this.show(null); return; }
+    if (inst.family === 'piano') { this.closePopover(); if (this.input.on) this.input.stop(); this.show(null); return; }
     void this.listDevices();
     // (only after a gesture: on load, the first click starts it)
     if (this.wanted() && !this.input.on && (navigator.userActivation?.hasBeenActive ?? false)) void this.turnOn();
@@ -143,6 +173,7 @@ export class Tuner {
     $('audioOn').classList.toggle('primary', !on);
     const panel = $('tunerPanel');
     panel.classList.toggle('on', on);
+    $('tunerBtn').classList.toggle('on', on); // the red dot: listening, seen from every tab
     panel.dataset.state = w.state;
     $('tbNote').textContent = w.note;
     $('tbSub').textContent = w.sub;

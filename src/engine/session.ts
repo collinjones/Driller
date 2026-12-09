@@ -5,6 +5,7 @@ import { createAutoLines, createAutoRun, createAutoSolo, createAutoWalk } from '
 import { backingEvents, SWING, type Feel } from '../core/backing';
 import type { Rhythm } from '../core/compRhythms';
 import type { Chart } from '../core/chart';
+import type { Chord } from '../core/chords';
 import { createGrader, type GradeEvent, type Grader } from '../core/grader';
 import { createRunGrader, type RunEvent, type RunGrader } from '../core/runGrader';
 import type { Dir, Turn } from '../core/runs';
@@ -35,7 +36,7 @@ export interface SessionConfig {
   feel?: Feel;
   /** Register for voicing drills. */
   voicingRange: Range;
-  /** Comping only: stop at each new chord until it's voiced (overrides `tempoMap`). */
+  /** Comping: stop at each new chord until it's voiced; Walking: at each note until it's played right (overrides `tempoMap`). */
   stopGo?: boolean;
   /**
    * The app plays the drill itself (the player listens): Comping's suggested voicings, Lines' line, or Hands
@@ -121,6 +122,15 @@ interface AutoLane {
   bass?: boolean;
 }
 
+/** Stop & go: what the clock is stopped for: a chord to voice (Comping), or a note to play (Walking). */
+export interface Waiting {
+  /** Which stop: a change (Comping) or a beat (Walking). */
+  key: number;
+  chord: Chord;
+  /** Walking: what the beat asks for (e.g. "the 3rd"). */
+  want?: string;
+}
+
 export class PracticeSession {
   /** The clock: the chosen map (constant, aligned, Stop & go) with any pauses in it. */
   readonly tempoMap: PausableTempoMap;
@@ -135,6 +145,8 @@ export class PracticeSession {
   /** Stop & go: the map that waits, and the change it waits at. */
   private stopGo: StopGoTempoMap | null = null;
   private waitFor: Change | null = null;
+  /** Stop & go on Walking: the beat the clock waits at for the line's next note. */
+  private lineWait: number | null = null;
   /** After a resume: the beat the band comes back in on, until it has been scheduled. */
   private resumeFrom: number | null = null;
   private recountSpb = 0.5;
@@ -148,10 +160,11 @@ export class PracticeSession {
     const spb = 60 / cfg.bpm;
     const startTime = ctx.currentTime + 0.2 + this.countInBeats * spb;
     const voicing = isVoicingDrill(cfg.exerciseId);
+    const stops = (voicing || isWalkDrill(cfg.exerciseId)) && cfg.stopGo && !cfg.autoPlay;
     // the map runs on the scheduling clock: what's scheduled at t is heard when heardNow() reaches t
     // Stop & go's own clock stands still while paused
     const makeMap = (t0: number): TempoMap =>
-      voicing && cfg.stopGo && !cfg.autoPlay ? (this.stopGo = new StopGoTempoMap(t0, cfg.bpm, () => this.tempoMap.toInner(audio.ctx.currentTime)))
+      stops ? (this.stopGo = new StopGoTempoMap(t0, cfg.bpm, () => this.tempoMap.toInner(audio.ctx.currentTime)))
       : cfg.tempoMap ? cfg.tempoMap(t0) : new ConstantTempoMap(t0, cfg.bpm);
     let inner = makeMap(startTime);
     // starting mid-chart: shift the map so the start beat (not beat 0) sounds after the count-in
@@ -200,12 +213,13 @@ export class PracticeSession {
         mode: 'line', lh,
         grader: createGrader({
           chart: cfg.chart, exerciseId: cfg.exerciseId, tempoMap: this.tempoMap,
-          tolerance: cfg.toleranceMs / 1000, choruses: cfg.choruses, startBeat: this.startBeat,
+          tolerance: cfg.toleranceMs / 1000, choruses: cfg.choruses, startBeat: this.startBeat, stopGo: !!this.stopGo,
         }),
       };
     this.out = audio.createSessionOutput();
     if (cfg.autoPlay) this.lanes = this.autoLanes();
     if (this.stopGo && this.grading.mode === 'voicing') this.waitAt(this.grading.grader.nextStop(null));
+    if (this.stopGo && this.grading.mode === 'line') this.lineWait = this.holdLine(this.grading.grader);
   }
 
   /** Auto-play's hands: voicings in the left, a line in the right, each fed to the grader that grades it. */
@@ -285,10 +299,31 @@ export class PracticeSession {
     return events;
   }
 
-  /** Stop & go: the change the clock is stopped at, waiting for a voicing (null while it's running). */
-  waiting(): Change | null {
-    if (this.paused || !this.stopGo || !this.waitFor) return null;
-    return this.stopGo.stoppedAt(this.tempoMap.toInner(this.audio.heardNow())) ? this.waitFor : null;
+  /**
+   * Stop & go on Walking: hold the clock at the line's next note, once its timing window has passed (a note in time
+   * never stops the band); returns its beat.
+   */
+  private holdLine(g: Grader): number | null {
+    const b = g.waitBeat();
+    if (b !== null) this.stopGo!.hold(b + Math.min(this.cfg.toleranceMs / 1000 / this.stopGo!.spb, 0.45 * g.step));
+    return b;
+  }
+
+  /** Stop & go on Walking: a note played right lets the clock go on, to wait at the next. */
+  private watchLine(g: Grader): void {
+    if (!this.stopGo || g.waitBeat() === this.lineWait) return;
+    this.stopGo.release();
+    this.lineWait = this.holdLine(g);
+  }
+
+  /** Stop & go: what the clock is stopped at, waiting for a voicing or a note (null while it's running). */
+  waiting(): Waiting | null {
+    if (this.paused || !this.stopGo) return null;
+    if (!this.stopGo.stoppedAt(this.tempoMap.toInner(this.audio.heardNow()))) return null;
+    if (this.waitFor) return { key: this.waitFor.c, chord: this.waitFor.chord };
+    if (this.lineWait === null || this.grading.mode !== 'line') return null;
+    const h = this.grading.grader.hintFor(this.hintTime());
+    return { key: this.lineWait, chord: h.chord, want: h.want };
   }
 
   start(): void {
@@ -363,7 +398,8 @@ export class PracticeSession {
     for (const v of lane.between(from, to)) {
       if (lane.queue.some((q) => q.key === v.key)) continue;
       sound(v, v.beat);
-      lane.queue.push({ ...v, down: false, shift });
+      // a walking line sounds as written on the band's bass (no octave up): it lights where it's heard, too
+      lane.queue.push({ ...v, down: false, shift: lane.bass ? 0 : shift });
     }
   }
   private autoResume: number | null = null;
@@ -454,6 +490,7 @@ export class PracticeSession {
     if ((this.grading.mode === 'line' || this.grading.mode === 'solo') && this.grading.lh && midi < this.cfg.lh!.split) return this.grading.lh.noteOn(midi, t);
     if (this.grading.mode === 'run' && midi < this.cfg.run!.split) return []; // the left hand: free to comp
     const r = this.grading.grader.noteOn(midi, t);
+    if (this.grading.mode === 'line') this.watchLine(this.grading.grader);
     return r ? [r] : [];
   }
 

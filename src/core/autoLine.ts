@@ -4,6 +4,7 @@
 // it from its suggested starting note. An invented solo (core/solo): its notes as written, swung, with a bebop
 // player's accents (the off-beats and each phrase's high point a little louder).
 import type { Chart, Segment } from './chart';
+import { bassPc } from './chords';
 import { getExercise, nearestTargets } from './exercises';
 import { mod } from './notes';
 import { getRunDrill, nextRun, runStartNote, startNote, startRun, type Dir, type RunState, type Turn } from './runs';
@@ -161,7 +162,7 @@ export function createAutoWalk(o: { chart: Chart; drillId: string; choruses: num
     }
     const floor = t.then === 'drop' ? WALK_LO + 12 : t.then === '7' ? WALK_LO + 10 : WALK_LO;
     // an approach note goes where its resolution fits on the instrument (not a half step above its lowest note's root)
-    const into = t.next?.root.pc;
+    const into = t.next && bassPc(t.next);
     const resolves = (m: number) => {
       if (into === undefined) return true;
       for (let x = 28 + mod(into - 28, 12); x <= 55; x += 12) if (checkMove('resolve', m, x, [into]).ok) return true;

@@ -6,7 +6,7 @@ import { createGrader, type GradeEvent } from './grader';
 import { allKeysText } from './keys';
 import { mod } from './notes';
 import { notateSolo } from './notation';
-import { ConstantTempoMap } from './tempoMap';
+import { ConstantTempoMap, StopGoTempoMap } from './tempoMap';
 import { checkMove, getWalkDrill, isWalkDrill, mixId, parseMixId, parseSkipId, skipId, walkCtx, walkPhrases, walkSlots, walkTargetAt, walkWordSpans, WALK_DRILLS } from './walking';
 
 const C251 = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
@@ -327,5 +327,53 @@ suite('walking: the line as phrases', () => {
     expect(ps.map((p) => p.last - p.first + 1).reduce((a, b) => a + b)).toBe(walkSlots(SPLIT, getWalkDrill('walk-135a')).length);
     const c = walkPhrases(C251, getWalkDrill('walk-135a'))[0];
     expect([c.first, c.last, c.words.map((w) => w.word)]).toEqual([0, 3, ['arpeggio', 'chromatic']]);
+  });
+});
+
+suite('walking: stop & go', () => {
+  /** walk-roots on C251 at 60 bpm (1 beat = 1 s), the clock waiting at each beat as the session would hold it. */
+  function setup() {
+    const clock = { t: 0 };
+    const map = new StopGoTempoMap(0, 60, () => clock.t, 0);
+    const g = createGrader({ chart: C251, exerciseId: 'walk-roots', tempoMap: map, tolerance: 0.08, stopGo: true });
+    let wait = g.waitBeat();
+    const TOL = 0.08; // the session holds once the beat's window has passed
+    map.hold(wait! + TOL);
+    /** play at time t, then release and re-hold as the session does when the waited beat moves on */
+    const play = (midi: number, t: number) => {
+      clock.t = t;
+      const r = g.noteOn(midi, t);
+      if (g.waitBeat() !== wait) { map.release(); wait = g.waitBeat(); if (wait !== null) map.hold(wait + TOL); }
+      return r;
+    };
+    return { clock, map, g, play, waitBeat: () => wait };
+  }
+
+  it('waits on a beat till its note is played right: a late note is on time, a wrong one is graded and it waits on', () => {
+    const { map, g, play, waitBeat } = setup();
+    expect(waitBeat()).toBe(0);
+    expect(map.stoppedAt(5)).toBe(true);
+    const wrong = play(41, 5); // F over Dm7: not the root
+    expect(wrong?.kind === 'note' && wrong.verdict).toBe('wrong');
+    expect(waitBeat()).toBe(0); // still waiting
+    expect(g.tick(20)).toEqual([]); // never missed
+    const right = play(38, 7); // D, long after the beat: it was waited for
+    expect(right?.kind === 'note' && [right.verdict, right.dev, right.slot.beat]).toEqual(['good', 0, 0]);
+    expect(waitBeat()).toBe(1);
+    expect(map.stoppedAt(7.5)).toBe(false); // the band goes on from the note
+    expect(map.stoppedAt(8)).toBe(true); // and waits again at beat 1
+  });
+
+  it('never stops when each note is played in time', () => {
+    const { map, play } = setup();
+    for (let b = 0; b < 4; b++) expect(play(38, b + 0.05)).toMatchObject({ kind: 'note', verdict: 'good', dev: expect.closeTo(0.05) }); // a little late
+    expect(map.beatToTime(4)).toBe(4); // no time lost
+  });
+
+  it('is done (no wait) after the last note', () => {
+    const { play, waitBeat } = setup();
+    const roots = [38, 38, 38, 38, 43, 43, 43, 43, 36, 36, 36, 36, 36, 36, 36, 36];
+    roots.forEach((m, i) => play(m, i + 0.01));
+    expect(waitBeat()).toBeNull();
   });
 });

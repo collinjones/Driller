@@ -33,13 +33,24 @@ export interface Chord {
    * 7th; B, the 7th under the 3rd. Suggestions keep to it and grading asks for it, where the drill has that form.
    */
   form?: 'A' | 'B';
+  /**
+   * The note written after a slash (Emaj7/D#: D#), when it isn't the root. The bass plays it in the root's place,
+   * and a voicing that holds the root holds it instead, at the bottom (`bassPc`, `slashShape` in voicings).
+   */
+  bass?: SpelledNote;
 }
+
+/** The note a bass plays for a chord: its slash bass (Emaj7/D#: D#), else its root. */
+export const bassPc = (c: Chord): number => c.bass?.pc ?? c.root.pc;
+/** The slash bass as semitones above the root (0: no slash, or one naming the root). */
+export const bassRel = (c: Chord): number => mod(bassPc(c) - c.root.pc, 12);
 
 export function parseChord(sym: string): Chord {
   const raw = sym.trim();
   const m = /^([A-G])(b|#)?([^/]*)(?:\/([A-G](?:b|#)?))?$/.exec(raw);
   if (!m) throw new Error(`Can't read chord "${sym}"`);
   const root = parseNote(m[1] + (m[2] ?? ''));
+  const bass = m[4] ? parseNote(m[4]) : null;
   const q = (m[3] ?? '').replace(/[()]/g, '');
   const has = (s: string) => q.includes(s);
 
@@ -111,6 +122,7 @@ export function parseChord(sym: string): Chord {
     guide,
     guidePcs: guide.map((g) => mod(root.pc + g.semis, 12)),
     tonePcs: members.map((mb) => mod(root.pc + mb.semis, 12)),
+    ...(bass && bass.pc !== root.pc ? { bass } : {}),
   };
 }
 

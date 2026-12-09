@@ -5,7 +5,7 @@
 // One predicate decides: `setsFor` (which notes, per chord) and `spacingFault` (how they're stacked). The drill
 // suggests from a vocabulary of the best-sounding stackings (capped, so plans stay fast) and accepts any voicing
 // the predicate passes, in the vocabulary or not. Pure.
-import type { Chord } from './chords';
+import { bassRel, type Chord } from './chords';
 import { mod } from './notes';
 import { cleanName } from './progressions';
 import { chordScale, closeShapes, fallbackShapes, plainDominant, resolvesTo, type Shape } from './voicingShapes';
@@ -415,8 +415,25 @@ export const specIdOf = (drillId: string): string | null => (isMyDrillId(drillId
 
 // ---------------------------------------------------------------- the rules, per chord
 
-/** A tone's role in a chord (rels are semitones above the root). */
+/**
+ * A slash chord read with its bass as the root (`slashRead`: the bass, semitones above the root). The bass takes the
+ * root's role, and the chord's own root the role the bass had: on Emaj7/D# the D# is the root and the E the 7th, so
+ * "root on the bottom, 3rd, 7th" is D# G# E, as the built-in shells play it.
+ */
+type SlashRead = Chord & { slashRead?: number };
+const slashRead = (c: Chord): SlashRead => ({ ...c, slashRead: bassRel(c) });
+
+/** A tone's role in a chord (rels are semitones above the root; on a slash chord read from its bass, see `SlashRead`). */
 export function roleOf(rel: number, c: Chord): Role {
+  const b = (c as SlashRead).slashRead;
+  if (b !== undefined) {
+    if (rel === b) return 'R';
+    if (rel === 0) return plainRole(b, c);
+  }
+  return plainRole(rel, c);
+}
+
+function plainRole(rel: number, c: Chord): Role {
   if (rel === 0) return 'R';
   if (rel === c.third) return '3';
   if (rel === c.seventh) return '7';
@@ -473,7 +490,8 @@ interface NoteSet {
 function setsAt(spec: VoicingSpec, c: Chord, next: Chord | undefined, size: number): NoteSet[] {
   const { tones, odd } = chordScale(c);
   const oddOk = !(plainDominant(c) && spec.dominants === 'natural');
-  const palette = [...new Set([0, c.third, c.seventh, ...c.fifths, ...tones, ...(oddOk ? odd : [])])]
+  const bass = (c as SlashRead).slashRead;
+  const palette = [...new Set([0, c.third, c.seventh, ...c.fifths, ...tones, ...(oddOk ? odd : []), ...(bass !== undefined ? [bass] : [])])]
     .filter((r) => needOf(spec, roleOf(r, c), c) !== 'never').sort((a, b) => a - b);
   const musts = ROLES.filter((r) => needOf(spec, r, c) === 'must' && palette.some((x) => roleOf(x, c) === r));
   const guides = guidesOf(spec, c);
@@ -490,7 +508,7 @@ function setsAt(spec: VoicingSpec, c: Chord, next: Chord | undefined, size: numb
       const has = new Set(rels.map((x) => roleOf(x, c)));
       if (apart.some((k) => apartRoles(k).every((r) => has.has(r)))) continue;
     }
-    if ((rels.includes(c.third) ? 1 : 0) + (rels.includes(c.seventh) ? 1 : 0) < guides) continue;
+    if ((rels.some((x) => roleOf(x, c) === '3') ? 1 : 0) + (rels.some((x) => roleOf(x, c) === '7') ? 1 : 0) < guides) continue;
     const rank = 2 * want.filter((r) => rels.includes(r)).length + (alter && rels.some((r) => ALTERATIONS.includes(r)) ? 1 : 0);
     sets.push({ rels, odd: rels.filter((r) => odd.includes(r) && !tones.includes(r)).length, rank });
   }
@@ -644,11 +662,15 @@ export function turnForm(spec: VoicingSpec, c: Chord, v: number[], rootPc = c.ro
   return formOf(c, out, rootPc) === (f === 'A' ? 'B' : 'A') ? out : null;
 }
 
-/** A voicing's other form (A ↔ B): A turns up into B; B turns down into A (up, when down won't go). */
+/** A voicing's other form (A ↔ B): A turns up into B; B turns down into A (up, when down won't go or loses the bottom note's rule). */
 export function otherForm(spec: VoicingSpec, c: Chord, v: number[], rootPc = c.root.pc): { notes: number[]; form: 'A' | 'B' } | null {
   const f = formOf(c, v, rootPc);
   if (!f) return null;
-  const notes = f === 'A' ? turnForm(spec, c, v, rootPc) : turnForm(spec, c, v, rootPc, true) ?? turnForm(spec, c, v, rootPc);
+  // B turns down, unless that loses the bottom note the rules ask for (a root on the bottom), where it turns up
+  const { bottom } = ends(spec, kindOf(c));
+  const keeps = (o: number[] | null) => !!o && (!bottom || endOk(bottom, roleOf(mod(o[0] - rootPc, 12), c), c));
+  const down = f === 'B' ? turnForm(spec, c, v, rootPc, true) : null;
+  const notes = f === 'A' ? turnForm(spec, c, v, rootPc) : keeps(down) ? down : turnForm(spec, c, v, rootPc) ?? down;
   return notes ? { notes, form: f === 'A' ? 'B' : 'A' } : null;
 }
 
@@ -870,17 +892,49 @@ function gapsOf(sorted: number[]): number[] {
 export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): VoicingDrill {
   const cache = new Map<string, ChordTable>();
   const table = (c: Chord, next?: Chord): ChordTable => {
-    const key = c.sym + (spec.dominants === 'alter' && plainDominant(c) && resolvesTo(c, next) ? '|alt' : '');
+    const key = c.sym + ((c as SlashRead).slashRead !== undefined ? '|slash' : '') + (spec.dominants === 'alter' && plainDominant(c) && resolvesTo(c, next) ? '|alt' : '');
     let t = cache.get(key);
     if (!t) { t = chordTable(spec, c, next); cache.set(key, t); }
     return t;
   };
-  const required = (c: Chord, next?: Chord) => {
-    const t = table(c, next);
-    if (t.fallback) return [...new Set(t.shapes.flatMap((sh) => sh.rels))].filter((r) => t.shapes.every((sh) => sh.rels.includes(r))).sort((a, b) => a - b);
-    const sets = [...t.sets.values()];
-    return sets.length ? sets[0].rels.filter((r) => sets.every((s) => s.rels.includes(r))) : [];
+  /**
+   * How a chord's voicings are read. A slash chord where the root is played is read from its bass (`SlashRead`); where
+   * the root is optional, a voicing without its bass is read as the chord itself, so long as it leaves the root out
+   * too (rootless Emaj7/D#: G# B D# F#, the D# its 7th). Rootless specs ignore the slash.
+   */
+  const reads = (c: Chord): { chord: Chord; keep: (rels: number[]) => boolean }[] => {
+    const need = needOf(spec, 'R', c);
+    if (!c.bass || need === 'never') return [{ chord: c, keep: () => true }];
+    const b = bassRel(c), view = slashRead(c);
+    if (need === 'must') return [{ chord: view, keep: (rels) => rels.includes(b) }];
+    return [{ chord: view, keep: (rels) => rels.includes(b) }, { chord: c, keep: (rels) => !rels.includes(0) }];
   };
+  /** The note sets and shapes every reading of a chord allows (close position when none has any). */
+  const kept = (c: Chord, next?: Chord): { sets: NoteSet[]; shapes: Shape[]; fallback: ChordTable | null } => {
+    const rs = reads(c);
+    const sets: NoteSet[] = [], shapes: Shape[] = [];
+    for (const r of rs) {
+      const t = table(r.chord, next);
+      if (t.fallback) continue;
+      sets.push(...[...t.sets.values()].filter((x) => r.keep(x.rels)));
+      shapes.push(...t.shapes.filter((sh) => r.keep(sh.rels)));
+    }
+    return shapes.length ? { sets, shapes, fallback: null } : { sets: [], shapes: [], fallback: table(rs[0].chord, next) };
+  };
+  const required = (c: Chord, next?: Chord) => {
+    const k = kept(c, next);
+    if (k.fallback) {
+      const t = k.fallback;
+      return [...new Set(t.shapes.flatMap((sh) => sh.rels))].filter((r) => t.shapes.every((sh) => sh.rels.includes(r))).sort((a, b) => a - b);
+    }
+    return k.sets.length ? k.sets[0].rels.filter((r) => k.sets.every((s) => s.rels.includes(r))) : [];
+  };
+  /** The readings a voicing may be heard in (those whose notes it has); none: a slash chord's root without its bass. */
+  const readsOf = (sorted: number[], c: Chord): Chord[] => {
+    const rels = sorted.map((m) => mod(m - c.root.pc, 12));
+    return reads(c).filter((r) => r.keep(rels)).map((r) => r.chord);
+  };
+  const noBass = (c: Chord) => `on ${c.sym} the root is the bass, ${c.bass?.name}: play it in the root's place`;
   const reach = spec.hands === 2 ? 'wide' : 'left';
   /**
    * Whether a voicing breaking the spacing rules is exactly the other form (`otherForm`) of one that keeps them: the
@@ -905,6 +959,21 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
     const sp = spacingFault(spec, c, sorted);
     return sp && turned(sorted, c) ? null : sp;
   };
+  /** A voicing keeping the rules in one reading of its chord: the shape it is, or null. */
+  const matchIn = (sorted: number[], c: Chord, next?: Chord): Shape | null => {
+    const t = table(c, next);
+    const rels = sorted.map((m) => mod(m - c.root.pc, 12));
+    const gaps = gapsOf(sorted);
+    // close position (the fallback) takes any spacing; the player's own shapes are exact
+    const same = (sh: Shape) => sh.rels.every((r, i) => r === rels[i]) && (!sh.gaps || sh.gaps.every((g, i) => g === gaps[i]));
+    const known = t.shapes.find((sh) => sh.rels.length === rels.length && same(sh));
+    if (known || t.fallback) return known ?? null;
+    const set = t.sets.get([...rels].sort((a, b) => a - b).join());
+    if (!set) return null;
+    if (fault(sorted, c)) return null;
+    const b = spacingFault(spec, c, sorted) ? ` (${formOf(c, sorted)})` : '';
+    return { name: shapeName(rels, c) + b, rels, gaps, primary: !!set.primary, ...(set.primary ? {} : { odd: 1 + set.odd }) };
+  };
   return {
     id,
     name: spec.name,
@@ -914,29 +983,22 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
     size: spec.notes,
     required,
     colors: (c, next) => {
-      const t = table(c, next);
+      const k = kept(c, next);
       const req = new Set(required(c, next));
-      const all = t.fallback ? t.shapes.flatMap((sh) => sh.rels) : [...t.sets.values()].flatMap((s) => s.rels);
+      const all = k.fallback ? k.fallback.shapes.flatMap((sh) => sh.rels) : k.sets.flatMap((s) => s.rels);
       return [...new Set(all)].filter((r) => !req.has(r)).sort((a, b) => a - b);
     },
-    shapes: (c, next) => table(c, next).shapes,
-    match: (sorted, c, next) => {
-      const t = table(c, next);
-      const rels = sorted.map((m) => mod(m - c.root.pc, 12));
-      const gaps = gapsOf(sorted);
-      // close position (the fallback) takes any spacing; the player's own shapes are exact
-      const same = (sh: Shape) => sh.rels.every((r, i) => r === rels[i]) && (!sh.gaps || sh.gaps.every((g, i) => g === gaps[i]));
-      const known = t.shapes.find((sh) => sh.rels.length === rels.length && same(sh));
-      if (known || t.fallback) return known ?? null;
-      const set = t.sets.get([...rels].sort((a, b) => a - b).join());
-      if (!set) return null;
-      if (fault(sorted, c)) return null;
-      const b = spacingFault(spec, c, sorted) ? ` (${formOf(c, sorted)})` : '';
-      return { name: shapeName(rels, c) + b, rels, gaps, primary: !!set.primary, ...(set.primary ? {} : { odd: 1 + set.odd }) };
+    shapes: (c, next) => { const k = kept(c, next); return k.fallback ? k.fallback.shapes : k.shapes; },
+    match: (sorted, c0, next) => {
+      for (const c of readsOf(sorted, c0)) { const m = matchIn(sorted, c, next); if (m) return m; }
+      return null;
     },
-    formOf: (sorted, c) => formOf(c, sorted),
+    formOf: (sorted, c) => formOf(readsOf(sorted, c)[0] ?? c, sorted),
     whyNot: (sorted, c) => {
-      return fault(sorted, c);
+      const rs = readsOf(sorted, c);
+      if (!rs.length) return noBass(c);
+      const why = rs.map((r) => fault(sorted, r));
+      return why.includes(null) ? null : why[0];
     },
     alterResolving: spec.dominants === 'alter',
     // a B form spans at most the A's width or an octave less a step

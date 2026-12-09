@@ -1,6 +1,6 @@
 // Voicing drills: what counts as a valid voicing over a chord, how far a hand moves between voicings, and
 // which valid voicing to suggest. Intervals are "rels": semitones above the chord root (0..11).
-import { parseChord, type Chord } from './chords';
+import { bassRel, parseChord, type Chord } from './chords';
 import { mod } from './notes';
 import {
   bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, neoSoulShapes, neoSoulWideShapes, QUARTAL_3, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
@@ -211,11 +211,39 @@ function withWritten(all: Shape[], c: Chord): Shape[] {
   return kept.map((sh) => ((sh.odd ?? 1) === least ? { ...sh, primary: true, odd: undefined } : sh));
 }
 
+/**
+ * A slash chord's bass in a shape that plays the root (Emaj7/D#: D#): the root's note is the bass, at the bottom.
+ * A bass already in the shape trades places with a root on the bottom (shell R·3·7: D# G# E), or moves under a root
+ * higher up; one that isn't in the shape takes the root's place (D/C's R·3·6: C F# B). Exact spacing (`gaps`) stays only where the bass simply replaces a
+ * root that was already on the bottom. Shapes without the root (rootless) are left alone.
+ */
+export function slashShape(sh: Shape, c: Chord): Shape {
+  const b = bassRel(c);
+  if (!b || !sh.rels.includes(0) || sh.rels[0] === b) return sh;
+  const had = sh.rels.includes(b);
+  // a root on the bottom trades places with the bass (R·3·7 → D# G# E); a root higher up stays, the bass moving under it
+  const rels = had && sh.rels[0] === 0 ? sh.rels.map((r) => (r === 0 ? b : r === b ? 0 : r))
+    : [b, ...sh.rels.filter((r) => r !== (had ? b : 0))];
+  const keepGaps = !had && sh.rels[0] === 0;
+  const { gaps, ...rest } = sh;
+  return { ...rest, rels, ...(keepGaps && gaps ? { gaps } : {}) };
+}
+
+/** A drill's shapes over a slash chord: each with the bass in the root's place (`slashShape`), duplicates dropped. */
+function slashShapes(all: Shape[], c: Chord): Shape[] {
+  if (!bassRel(c)) return all;
+  const seen = new Set<string>();
+  return all.map((sh) => slashShape(sh, c)).filter((sh) => {
+    const k = sh.rels.join() + '|' + (sh.gaps?.join() ?? '');
+    return !seen.has(k) && !!seen.add(k);
+  });
+}
+
 /** A drill defined by its shapes: required = the rels every shape has, colours = the rest. */
 function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'taste'> & { leeway?: number; taste?: Partial<Taste> }): VoicingDrill {
   const own = d.shapes!;
   // the rules list only shapes the drill's width can hold: a wider stacking is never suggested or accepted
-  const fits = (c: Chord) => { const all = own(c); const ok = all.filter((sh) => shapeSpan(sh) <= d.maxSpan); return ok.length ? ok : all; };
+  const fits = (c: Chord) => { const all = slashShapes(own(c), c); const ok = all.filter((sh) => shapeSpan(sh) <= d.maxSpan); return ok.length ? ok : all; };
   const shapes = (c: Chord, next?: Chord): Shape[] => {
     const all = fits(c);
     if (!plainDominant(c)) return withWritten(all, c);
@@ -658,9 +686,10 @@ function withRoot(d: VoicingDrill): VoicingDrill {
     const seen = new Set(all.map((sh) => sh.rels.join()));
     const add = (sh: Shape, rels: number[]) => {
       if (altered && !rels.some((x) => ALTERATIONS.includes(x))) return;
-      const k = rels.join();
+      // over a slash chord the root given room is its bass, on the bottom
+      const v: Shape = slashShape({ name: sh.name ? `${sh.name} + R` : '+ R', rels, primary: false, odd: (sh.primary ? 0 : sh.odd ?? 1) + 1, ...(sh.gaps ? { gaps: sh.gaps } : {}) }, c);
+      const k = v.rels.join();
       if (seen.has(k)) return;
-      const v: Shape = { name: sh.name ? `${sh.name} + R` : '+ R', rels, primary: false, odd: (sh.primary ? 0 : sh.odd ?? 1) + 1, ...(sh.gaps ? { gaps: sh.gaps } : {}) };
       if (shapeSpan(v) > d.maxSpan) return;
       seen.add(k);
       out.push(v);

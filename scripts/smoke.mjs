@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'ireal', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab'];
+const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'ireal', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -378,7 +378,7 @@ try {
     const joined = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id);
       $('chartText').value = '| C7 | % | F7 | % | % | Bb7 |'; $('chartText').dispatchEvent(new Event('input'));
-      const tiles = [...document.querySelectorAll('#chart .bar')].map((b) => b.querySelector('.chords').innerText.replace(/\\s+/g, ' ') + '/' + (b.style.gridColumn || '1'));
+      const tiles = [...document.querySelectorAll('#chart .bar')].map((b) => [...b.querySelector('.chords').children].map((sp) => sp.firstChild.textContent).join(' ') + '/' + (b.style.gridColumn || '1')); // the chords, not their scales
       const marks = document.querySelectorAll('#chart .marks i').length;
       return { tiles, marks };
     })()`);
@@ -529,7 +529,7 @@ try {
     const keys = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id);
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-      const tiles = () => [...document.querySelectorAll('#chart .bar .chords')].map((b) => b.innerText.replace(/\\s+/g, ' ')).join('|');
+      const tiles = () => [...document.querySelectorAll('#chart .bar .chords')].map((b) => [...b.children].map((sp) => sp.firstChild.textContent).join(' ')).join('|'); // the chords, not their scales
       $('chartText').value = '| Gm7 C7 | Fmaj7 |'; $('chartText').dispatchEvent(new Event('input'));
       const r = { shown: !$('writtenRow').hidden, guess: $('writtenKey').value, asWritten: $('key').selectedOptions[0].textContent };
       set('writtenKey', 'Dm'); r.minorKeys = [...$('key').options].some((o) => o.value === 'Bbm');
@@ -645,6 +645,45 @@ try {
     check(sg.stops.join() === 'Dm7,G7,Cmaj7' && sg.heldBeat === 0 && sg.sign === '⏸' && sg.prompt.includes('Waiting for Dm7'), `stop & go waits: ${JSON.stringify({ ...sg, log: undefined })}`);
     check(sg.stillWaiting === 'G7', `stop & go keeps waiting after a wrong voicing: ${sg.stillWaiting}`);
     check(sg.dialogOpen && !sg.log.some((l) => l.startsWith('miss')), `stop & go finishes with no misses: ${sg.log.join(' / ')}`);
+  });
+
+  // Stop & go on Walking: the band waits on each beat until its note is played right (by MIDI or the mic's Listen)
+  await section('walkstop', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const T = window.__driller, app = T.app, out = {};
+      app.setInstrument('bass4'); $('tabWalking').click(); set('exercise', 'walk-roots'); set('tempo', 160);
+      out.row = { shown: $('stopGoRow').offsetParent !== null, help: $('stopGoHelp').textContent};
+      if (!$('stopGo').checked) $('stopGo').click();
+      $('startBtn').click();
+      const S = T.session;
+      const waitKey = async (k) => { for (let i = 0; i < 400 && S.waiting()?.key !== k; i++) await sleep(10); return S.waiting(); };
+      const play = async (m) => { app.noteOn(m, 90, performance.now()); await sleep(80); app.noteOff(m); };
+      const root = (w) => 36 + ((w.chord.root.pc + 12 - 0) % 12); // in the bass's range
+      const w0 = await waitKey(0);
+      await sleep(900); // well past the beat: still there
+      out.first = { key: w0?.key, want: w0?.want, sign: $('countin').textContent, prompt: $('fbSub').innerText, beat: S.heardBeat() };
+      await play(root(w0) + 1); await sleep(300); // a half step off: wrong
+      out.afterWrong = S.waiting()?.key;
+      await play(root(w0)); // right: on to the next beat, where it waits again
+      const w1 = await waitKey(1);
+      out.next = w1?.key;
+      await play(root(w1));
+      const w2 = await waitKey(2);
+      out.third = w2?.key;
+      out.log = [...document.querySelectorAll('#log div')].reverse().map((d) => d.className + ': ' + d.innerText.replace(/\\s+/g, ' '));
+      app.stop(false); await sleep(100);
+      $('stopGo').click();
+      app.setInstrument('piano'); $('tabComping').click(); await sleep(50);
+      out.helpComping = $('stopGoHelp').textContent;
+      return out;
+    })()`);
+    check(r.row.shown && /each beat/.test(r.row.help), `walkstop: Stop & go is on Walking, with its own help: ${JSON.stringify(r.row)}`);
+    check(r.first.key === 0 && r.first.sign === '⏸' && /Waiting on .*: play the root/.test(r.first.prompt) && r.first.beat < 0.5, `walkstop: waits on the first beat for its note: ${JSON.stringify(r.first)}`);
+    check(r.afterWrong === 0 && r.log.some((l) => l.startsWith('bad')), `walkstop: a wrong note is graded and it keeps waiting: ${r.afterWrong} / ${r.log.join(' / ')}`);
+    check(r.next === 1 && r.third === 2 && !r.log.some((l) => l.startsWith('miss')), `walkstop: the right note goes on, to wait at the next: ${JSON.stringify({ next: r.next, third: r.third, log: r.log })}`);
+    check(/new chord/.test(r.helpComping), `walkstop: Comping keeps its own help: ${r.helpComping}`);
   });
 
   // Auto-play: the app plays the suggested voicing on each chord (Stop & go on, but auto-play turns it off);
@@ -3776,10 +3815,30 @@ try {
       out.off = { lit: $('fret').querySelectorAll('.sp.down').length, big: $('tbNote').textContent };
       app.tuner.turnOff(); osc.stop();
       out.stopped = { btn: $('audioOn').textContent, on: $('tunerPanel').classList.contains('on'), saved: app.settings.audioIn };
+      // the header's Tuner: from any tab, the same card under it; a red dot whenever it listens
+      const rec = () => getComputedStyle($('tunerBtn').querySelector('.rec')).display !== 'none';
+      app.setMode('walking'); await sleep(50);
+      out.hdr = { shown: shown('tunerBtn'), recOff: rec() };
+      $('tunerBtn').click(); await sleep(50);
+      out.hdr.open = !$('tunerPop').hidden && $('tunerPop').contains($('tunerPanel')) && shown('tunerPanel');
+      const osc2 = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 }); osc2.start();
+      await app.tuner.input.startFrom(osc2); await sleep(100);
+      out.hdr.recOn = rec(); out.hdr.btn = $('audioOn').textContent;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await sleep(50);
+      out.hdr.closed = $('tunerPop').hidden && $('monTop').contains($('tunerPanel'));
+      out.hdr.recStill = rec(); // still listening with the card closed
+      app.tuner.turnOff(); osc2.stop();
+      out.hdr.recGone = !rec();
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      app.setInstrument('bass4'); app.setMode('walking'); $('tunerBtn').click(); await sleep(30);
+      app.setMode('monitor'); await sleep(30);
+      out.hdr.monitor = !shown('tunerBtn') && $('tunerPop').hidden && $('monTop').contains($('tunerPanel')) && shown('tunerPanel');
       app.setInstrument('piano');
+      out.hdr.piano = !shown('tunerBtn');
       return out;
     })()`);
+    check(r.hdr.shown && !r.hdr.recOff && r.hdr.open && r.hdr.recOn && r.hdr.btn === 'Stop listening' && r.hdr.closed && r.hdr.recStill && r.hdr.recGone && r.hdr.piano && r.hdr.monitor,
+      `tuner: the header's Tuner opens the card from any tab but the Monitor (its own card there), a red dot while listening, none on a piano: ${JSON.stringify(r.hdr)}`);
     // a look at it listening: A1 a little flat
     await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), app = window.__driller.app, ctx = app.audio.ensure();
@@ -3790,6 +3849,8 @@ try {
       await new Promise((r) => setTimeout(r, 500));
     })()`);
     await shot('tuner');
+    await evaluate(`(async () => { window.__driller.app.setMode('walking'); document.getElementById('tunerBtn').click(); await new Promise((r) => setTimeout(r, 300)); })()`);
+    await shot('tuner-header'); // the header's Tuner open on Walking, listening: the red dot
     await evaluate(`(() => { const app = window.__driller.app; app.tuner.turnOff(); window.__tunerOsc.stop(); document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); app.setInstrument('piano'); })()`);
     check(!r.piano && r.bass.shown && r.bass.right && r.bass.btn === 'Listen', 'tuner: a card of its own right of Notes, only on bass/guitar, Listen till it listens: ' + JSON.stringify([r.piano, r.bass]));
     check(r.on.big === 'A' && /A string/.test(r.on.sub) && /^\+1[0-4] ¢$/.test(r.on.cents) && r.on.state === 'sharp' && r.on.btn === 'Stop listening',
@@ -4255,6 +4316,101 @@ try {
     check(r.played === 'Cmaj7', `chordscales: the chord played fills it in: ${r.played}`);
     check(r.bass.shown && r.bass.svg && r.bass.head === 'D Dorian' && /fret 10: frets 9–13/.test(r.bass.cap) && r.bass.root >= 1 && r.bass.dots >= 10 && r.bass.labels > 0,
       `chordscales: on bass, hovering a chord shows its scale fingered from the root: ${JSON.stringify(r.bass)}`);
+  });
+
+  // Walking on a neck: only the note being played, one dot; no scale box carried over from the Monitor, no targets
+  await section('walkneck', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__driller.app, fret = $('fret'), out = {};
+      const n = (sel) => fret.querySelectorAll(sel).length;
+      app.setInstrument('bass4');
+      $('tabMonitor').click();
+      app.monitor.setScale('dorian'); $('monKey').value = '2'; $('monKey').dispatchEvent(new Event('change'));
+      out.monitor = { scale: n('.sp.sc'), box: !fret.querySelector('.fbox').hidden };
+      $('tabWalking').click();
+      out.walk = { scale: n('.sp.sc'), box: !fret.querySelector('.fbox').hidden };
+      app.stepBy(1); // the stepper's root: no target on the neck
+      out.step = n('.sp.tgt') + n('.sp.sug');
+      app.endStep?.();
+      app.noteOn(40, 90, performance.now()); // E2: E string 12, A 7, D 2
+      app.keyboard.flash(40, 'good'); // graded right: the verdict flashes where it was played, nowhere else
+      out.played = { down: n('.sp.down'), alt: n('.sp.alt'), good: n('.sp.good'), same: !!fret.querySelector('.sp.down.good') };
+      app.noteOff(40);
+      const vis = (el) => !!el && getComputedStyle(el).display !== 'none';
+      out.bar = { same: vis(fret.parentElement.querySelector('.fret-same')), show: vis(fret.parentElement.querySelector('.fret-show').closest('.fret-grp')), on: fret.parentElement.querySelector('[data-fsame][aria-checked=true]')?.dataset.fsame };
+      fret.parentElement.querySelector('[data-fsame=all]').click();
+      app.noteOn(40, 90, performance.now());
+      out.all = { down: n('.sp.down'), saved: app.settings.walkSame, monitorKept: app.settings.fretSame };
+      app.noteOff(40);
+      fret.parentElement.querySelector('[data-fsame=one]').click();
+      await sleep(10);
+      // following a line (a session's plan): A♭2 where the plan has it (the D string's 6th), not where a fresh hand
+      // would go (the G string's 1st); a note off the plan, by the hand
+      const lit = () => [...fret.querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join();
+      app.fretboard.setPlan([{ string: 2, fret: 5, midi: 43 }, { string: 2, fret: 6, midi: 44 }]);
+      app.noteOn(43, 90, performance.now()); out.plan1 = lit(); app.noteOff(43);
+      app.noteOn(44, 90, performance.now()); out.plan2 = lit(); app.noteOff(44);
+      app.noteOn(45, 90, performance.now()); out.plan3 = lit(); app.noteOff(45); // A2: off the plan, one place, by the hand
+      app.fretboard.setPlan(null);
+      await sleep(10);
+      // Scale (Box) and Next note: stepping through the chords, the chord's scale in a box where the line is, its next note ringed
+      for (const [id, v] of [['preset', '251-long'], ['key', 'C']]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); }
+      const bar = fret.parentElement;
+      bar.querySelector('[data-wscale=box]').click(); bar.querySelector('[data-wahead=on]').click();
+      const view = () => {
+        const roots = [...fret.querySelectorAll('.sp.sc.root')].map((d) => +d.dataset.m % 12);
+        const ahead = fret.querySelector('.sp.ahead');
+        const box = fret.querySelector('.fbox');
+        return { sc: n('.sp.sc'), root: [...new Set(roots)].join(), box: !box.hidden, out: n('.sp.out'), ahead: ahead ? ahead.dataset.s + ':' + ahead.dataset.f + ':' + ahead.textContent : '' };
+      };
+      out.walkBar = { scale: vis(bar.querySelector('[data-wscale]')?.closest('.fret-grp')), ahead: vis(bar.querySelector('[data-wahead]')?.closest('.fret-grp')) };
+      out.idle = view();
+      app.stepBy(1); out.dm7 = view();
+      app.stepBy(1); out.g7 = view();
+      bar.querySelector('[data-wscale=neck]').click(); out.neck = view();
+      bar.querySelector('[data-wscale=off]').click();
+      const a = fret.querySelector('.sp.ahead'), cs = a && getComputedStyle(a);
+      out.alone = a ? { w: cs.width, bg: cs.backgroundColor, border: cs.borderTopStyle, label: getComputedStyle(a.firstElementChild).display } : null;
+      bar.querySelector('[data-wahead=off]').click(); out.off = view();
+      app.endStep();
+      out.saved = [app.settings.walkScale, app.settings.walkAhead].join();
+      // Auto-play walks on the band's bass at its own pitch: the neck lights what's heard, even with Up an octave on
+      const S = app.settings, set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      if (!$('autoOctave').checked) $('autoOctave').click();
+      S.autoWalk = true; set('tempo', 240);
+      const heard = [], litAuto = [], fb = app.fretboard, au = app.audio, set0 = fb.set, bass0 = au.bass;
+      fb.set = function (m, st, on) { if (on && st === 'down') litAuto.push(m); return set0.call(this, m, st, on); };
+      au.bass = function (t, m, ...rest) { heard.push(m); return bass0.call(this, t, m, ...rest); };
+      $('startBtn').click();
+      await sleep(2600);
+      app.stop(false);
+      fb.set = set0; au.bass = bass0;
+      S.autoWalk = false; $('autoOctave').click(); set('tempo', 120);
+      out.auto = { lit: litAuto.length, offHeard: litAuto.filter((m) => !heard.includes(m)), hidden: getComputedStyle($('autoOctaveRow')).display === 'none' };
+      $('tabMonitor').click();
+      out.back = { scale: n('.sp.sc') };
+      $('monKey').value = '-1'; $('monKey').dispatchEvent(new Event('change')); app.monitor.setScale('major');
+      return out;
+    })()`);
+    await evaluate(`window.__driller.app.setInstrument('piano')`);
+    check(r.monitor.scale > 0 && r.monitor.box, `walkneck: the Monitor shows its key's scale in a box: ${JSON.stringify(r.monitor)}`);
+    check(r.walk.scale === 0 && !r.walk.box, `walkneck: Walking shows no scale and no box: ${JSON.stringify(r.walk)}`);
+    check(r.step === 0, `walkneck: no targets on the neck: ${r.step}`);
+    check(r.played.down === 1 && r.played.alt === 0 && r.played.good === 1 && r.played.same, `walkneck: a note played is one dot, its other places not shown: ${JSON.stringify(r.played)}`);
+    check(r.bar.same && !r.bar.show && r.bar.on === 'one', `walkneck: Walking's neck has only the Same note switch, on One: ${JSON.stringify(r.bar)}`);
+    check(r.all.down === 3 && r.all.saved === 'all' && r.all.monitorKept === 'all', `walkneck: All lights every place, saved for Walking alone: ${JSON.stringify(r.all)}`);
+    check(r.plan1 === '2:5' && r.plan2 === '2:6' && /^\d:\d+$/.test(r.plan3), `walkneck: following a line, notes go where its tab has them; others by the hand: ${[r.plan1, r.plan2, r.plan3].join(' ')}`);
+    check(r.walkBar.scale && r.walkBar.ahead, `walkneck: Scale and Next note on Walking's neck bar: ${JSON.stringify(r.walkBar)}`);
+    check(r.idle.sc === 0 && !r.idle.ahead, `walkneck: nothing being played, nothing shown: ${JSON.stringify(r.idle)}`);
+    check(r.dm7.root === '2' && r.dm7.box && r.dm7.sc > 0 && r.dm7.out > 0 && /:1$/.test(r.dm7.ahead), `walkneck: on Dm7, D Dorian in a box, the next note (the root) ringed: ${JSON.stringify(r.dm7)}`);
+    check(r.g7.root === '7' && r.g7.box && /:1$|^3:0:/.test(r.g7.ahead), `walkneck: on G7, its scale's box and next note: ${JSON.stringify(r.g7)}`);
+    check(r.neck.sc > r.g7.sc && !r.neck.box && r.neck.out === 0, `walkneck: Neck: the scale over the whole neck: ${JSON.stringify(r.neck)}`);
+    check(r.alone && r.alone.w === '16px' && /rgba\(0, 0, 0, 0\)|transparent/.test(r.alone.bg) && r.alone.border === 'dotted' && r.alone.label === 'none',
+      `walkneck: the next note alone is a small dotted outline, unfilled, unlabelled: ${JSON.stringify(r.alone)}`);
+    check(r.off.sc === 0 && !r.off.ahead && r.saved === 'off,false', `walkneck: both off: ${JSON.stringify(r.off)} ${r.saved}`);
+    check(r.auto.lit > 2 && !r.auto.offHeard.length && r.auto.hidden, `walkneck: Auto-play's bass lights the notes it sounds, Up an octave or not (and the switch is off Walking): ${JSON.stringify(r.auto)}`);
+    check(r.back.scale > 0, `walkneck: back on the Monitor, its scale again: ${JSON.stringify(r.back)}`);
   });
 
   await section('wizard', async () => {
