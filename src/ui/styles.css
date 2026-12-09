@@ -51,14 +51,15 @@
   main { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   main > .now { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-  .chordbox { display: flex; flex-direction: column; justify-content: center; min-height: 170px; position: relative; }
+  .chordbox { display: flex; flex-direction: column; justify-content: center; min-height: 170px; position: relative; container-type: inline-size; }
   .beats { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; min-height: 16px; }
   .beat-dots { display: flex; gap: 8px; }
   .bar-num { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .beats i { width: 14px; height: 14px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line); }
   .beats i.on { background: var(--accent); border-color: var(--accent); }
   .beats i.slot { border-color: var(--dim); }
-  .bigchord { font-size: 56px; font-weight: 700; letter-spacing: -1px; line-height: 1.05; }
+  /* sized to the card (cqi: its width) so a narrow card shrinks the name rather than clipping it */
+  .bigchord { font-size: min(56px, 22cqi); font-weight: 700; letter-spacing: -1px; line-height: 1.05; overflow-wrap: anywhere; }
   .nextchord { color: var(--dim); margin-top: 6px; }
   .nextchord b { color: var(--text); }
   .split-cue { margin-top: 4px; font-size: 12px; color: var(--warn); }
@@ -74,7 +75,14 @@
   .step-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 26px; font-size: 0; }
   .step-btn::before { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateX(1.5px) rotate(45deg); }
   #stepNext::before { transform: translateX(-1.5px) rotate(-135deg); }
-  .chordbox .targets { padding-right: 130px; } /* clear of the stepper */
+  .chordbox:has(.stepper:not([hidden])) .targets { padding-right: 130px; } /* clear of the stepper, while it shows */
+  /* a narrow card (the bass line beside it, a narrow window): the stepper on a row of its own under the words, so they keep the width */
+  @container (max-width: 420px) {
+    .chordbox .stepper { position: static; align-self: stretch; justify-content: space-between; margin-top: auto; padding-top: 6px; margin-bottom: -8px; } /* down by the card's bottom edge */
+    .chordbox:has(.stepper:not([hidden])) .targets { padding-right: 0; }
+    /* the count-in and the pause sign up by the card's name, clear of the beat dots and the bar number */
+    .chordbox .countin, .chordbox .countin.wait, .chordbox .countin.paused { top: 8px; right: 16px; font-size: 24px; line-height: 1; }
+  }
   .step-pos { min-width: 44px; text-align: center; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; cursor: default; }
   .targets { margin-top: 8px; color: var(--dim); font-size: 13px; line-height: 18px; height: 90px; overflow-y: auto; } /* three lines, fixed: the chord box keeps its height as the text changes */
   .targets .tg-fig { margin-top: 4px; } .targets .tg-fig svg { display: block; height: 64px; width: auto; }
@@ -803,6 +811,9 @@ body.monitor .solo-card { display: none; }
 body.walk-score .feedback .fb-sub, body.walk-score .feedback .fb-fig, body.walk-score .feedback .timing { display: none; }
 body.walk-score .feedback .fb-main { font-size: 14px; line-height: 1.3; min-height: 1.3em; margin: 2px 0 0; }
 body.walk-score main > .now { grid-template-columns: minmax(200px, .5fr) 2fr; }
+/* beside a one-line bass staff the Chord card is as short as its words: no minimum, the hint as tall as it needs */
+body.walk-score .chordbox { min-height: 0 !important; justify-content: flex-start; }
+body.walk-score .chordbox .targets { height: auto; min-height: 36px; overflow: visible; }
 .score .vf-stavenote.now *, .score .vf-tabnote.now :not(rect) { fill: #2f6fdb; stroke: #2f6fdb; }
 /* the Feedback card: the stitched piece being played */
 .fb-src { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--dim); }
@@ -852,7 +863,7 @@ dialog { max-width: calc(100vw - 24px); }
   header .pill { max-width: 140px; }
   header h1 { font-size: 0; gap: 0; } /* the logo alone: Start keeps its place on the first row */
   .wiz-lbl { display: none; }
-  .bigchord { font-size: 46px; }
+  .bigchord { font-size: min(46px, 22cqi); }
   .chordbox, .feedback { min-height: 150px; }
 }
 @media (max-width: 560px) {
@@ -1044,7 +1055,7 @@ body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-vis
 body[data-phase=playing] aside:not(.peek):not(:has(:focus-visible)) .aside-head { display: none; }
 body[data-phase=playing] #sideFold { display: none; }
 body[data-phase=playing] .chordbox, body[data-phase=playing] .feedback { min-height: 210px; }
-body[data-phase=playing] .bigchord { font-size: 84px; letter-spacing: -2px; }
+body[data-phase=playing] .bigchord { font-size: min(84px, 22cqi); letter-spacing: -2px; }
 body[data-phase=playing] .fb-main { font-size: 38px; }
 body[data-phase=playing] .chart { max-height: 34vh; overflow-y: auto; }
 

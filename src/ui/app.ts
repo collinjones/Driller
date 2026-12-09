@@ -2159,7 +2159,7 @@ export class App {
     $('progName').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.closeNameBox(); } });
     $('startBtn').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
-      if (this.session) this.stop(true); else this.start();
+      if (this.session) this.stop(false); else this.start(); // stopped by hand: no evaluation (it opens when the chart is played to the end)
     });
     click('pauseBtn', () => this.togglePause());
     $('calBtn').addEventListener('click', () => this.calibrate());
@@ -2179,7 +2179,7 @@ export class App {
       (document.activeElement as HTMLElement | null)?.blur?.();
       if (!this.session) this.start();
       else if (s.spaceKey === 'pause') this.togglePause();
-      else this.stop(true);
+      else this.stop(false);
     });
     window.addEventListener('keyup', (e) => { if (e.code === 'Space' && !this.isTyping(e)) e.preventDefault(); });
 
@@ -2990,7 +2990,7 @@ export class App {
       () => this.showBeatDots(4, -1),
       () => this.renderStats(),
       () => this.showSummaries(),
-      () => this.setFeedback({ tone: 'miss', main: 'Press Start', sub: 'You get one bar of count-in, then play along.', log: '' }),
+      () => this.setFeedback({ tone: 'miss', main: '', sub: 'You get one bar of count-in, then play along.', log: '' }),
       () => { if (mode === 'monitor') { this.endStep(); this.keyboard.markSplit(0); this.showMonitorScale(); } },
     ];
     for (const step of steps) {
@@ -3742,7 +3742,11 @@ export class App {
     el.classList.remove('building');
     const tab = walk && s.scoreTab ? this.walkTab(chart) : undefined;
     const n = chart.bars.length, T = chart.totalBeats;
-    const perLine = scorePerLine(el.clientWidth); // as many bars to a line as the width holds well, two lines
+    const perLine = scorePerLine(el.clientWidth); // as many bars to a line as the width holds well
+    // the solo: two lines, the one being played and the next. Walking: one line, so the row stays short; it turns
+    // a bar early (each page starts on the last bar of the one before), so a bar ahead is always in sight
+    const lines = walk ? 1 : 2;
+    const step = lines === 1 && perLine > 1 ? perLine - 1 : perLine;
     let g = 0;
     if (this.session && this.lastBeat !== null && this.lastBeat >= 0) g = Math.floor(this.lastBeat / T) * n + chart.barAt(mod(this.lastBeat, T)).bar.index;
     const span = this.stepSpan();
@@ -3750,8 +3754,8 @@ export class App {
     this.scoreStep = [];
     if (span) for (let k = 0, ns = shown.solo.chorus(0); k < ns.length; k++) if (ns[k].beat >= span.from - 1e-6 && ns[k].beat < span.to - 1e-6) this.scoreStep.push(k);
     const all = shown.choruses * n;
-    const from = Math.min(Math.floor(g / perLine) * perLine, Math.max(0, all - 1));
-    const bars = Math.max(1, Math.min(2 * perLine, all - from));
+    const from = Math.min(Math.floor(g / step) * step, Math.max(0, all - 1));
+    const bars = Math.max(1, Math.min(lines * perLine, all - from));
     const key = this.writtenKey();
     const id = JSON.stringify([shown.id, from, bars, perLine, el.clientWidth, key, s.scoreWords, tab && s.instrument]);
     this.scoreSolo = shown.solo;
@@ -3761,7 +3765,7 @@ export class App {
     let notation = main;
     // at the end, the window fills up with what comes round next (the solo again from its top, or the next chorus), so
     // the card keeps its height: those notes are counted past the solo's end, never lit as the ones being played
-    const want = 2 * perLine;
+    const want = lines * perLine;
     if (bars < want && all > want) {
       notation = [...notation, ...notateSolo({ solo: shown.solo, chart, fromBar: all, bars: want - bars, total: shown.solo.firstOf(shown.choruses + 1), key })];
     }

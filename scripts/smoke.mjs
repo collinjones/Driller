@@ -1318,7 +1318,7 @@ try {
     check(p.strip && p.before === p.after && p.before !== '|', `pausing keeps the feedback up, with a Paused strip: ${JSON.stringify(p)}`);
     check(p.paused && p.btn === 'Resume' && p.held === 2 && p.sign === '⏸', `space pauses on the next beat and holds: ${JSON.stringify(p)}`);
     check(p.recount === 0 && p.count === '1' && p.btn2 === 'Pause' && p.stripGone && Math.abs(p.lead - 2.12) < 0.05, `resume counts in a bar: ${JSON.stringify(p)}`);
-    check(p.stopped && p.dialogOpen && p.pauseOff && p.log.slice(0, 4).join() === 'good,good,good,good', `grading carries on after the pause; Space stops when set to: ${JSON.stringify(p)}`);
+    check(p.stopped && !p.dialogOpen && p.pauseOff && p.log.slice(0, 4).join() === 'good,good,good,good', `grading carries on after the pause; Space stops when set to, no evaluation when stopped by hand: ${JSON.stringify(p)}`);
   });
 
   // Comping: hovering a chord on the chart shows the suggested voicing, and after playing it, what you played
@@ -3941,7 +3941,7 @@ try {
         const target = S.tempoMap.beatToTime(s) + (s % 2 ? 0.015 : -0.01);
         while (T.heardNow() < target) await sleep(2);
         if (s === 3) out.hint = $('targets').textContent;
-        if (s === 9) out.lit = Object.fromEntries(['hit', 'bad', 'warn', 'now'].map((c) => [c, $('fbScore').querySelectorAll('.vf-stavenote.' + c).length]));
+        if (s === 7) out.lit = Object.fromEntries(['hit', 'bad', 'warn', 'now'].map((c) => [c, $('fbScore').querySelectorAll('.vf-stavenote.' + c).length]));
         if (plan[s] !== null) { app.noteOn(plan[s], 90, performance.now(), true); setTimeout(() => app.noteOff(plan[s]), 200); }
       }
       while (T.session) await sleep(50);
@@ -4009,9 +4009,9 @@ try {
     check(r.played.bass === 0 && r.played.ep > 0, 'walking: no bass in the band, the piano comps: ' + JSON.stringify({ bass: r.played.bass, ep: r.played.ep }));
     check(r.played.summary && r.played.stats.includes('steps and approaches resolved'), 'walking: the summary counts the approaches: ' + r.played.stats);
     check(/root|half step|approach/i.test(r.hint ?? ''), 'walking: the hint says what the beat asks for: ' + r.hint);
-    check(r.score.name === 'Bass line' && r.score.shown && r.score.scale === 16 && r.score.two === 8 && !r.score.words && r.score.timing && r.score.body,
+    check(r.score.name === 'Bass line' && r.score.shown && r.score.scale === 8 && r.score.two === 4 && !r.score.words && r.score.timing && r.score.body,
       'walking: the Feedback card is the line on a staff, scale walk and two-feel too: ' + JSON.stringify(r.score));
-    check(r.words.button && r.words.tags.includes('1 3 5') && r.words.tags.includes('½ approach') && r.words.red >= 3,
+    check(r.words.button && r.words.tags.includes('1 3 5') && r.words.tags.includes('½ approach') && r.words.red >= 1,
       'walking: the staff tags each bar\'s shape and approach, the notes approached red: ' + JSON.stringify(r.words));
     check(r.skip0.box && r.skip0.pressed === '2' && r.skip0.id === 'walk-leap~3' && r.skip0.saved === 3 && r.skip0.gone, 'walking: a skip drill picks the beat its skip falls on: ' + JSON.stringify(r.skip0));
     check(r.skip.bands === 'chromatic,leap' && r.skip.notes >= 10 && r.skip.pair, 'walking: an octave leap through a note, banded on the staff, its pills a pair: ' + JSON.stringify(r.skip));
@@ -4024,8 +4024,8 @@ try {
     check(r.mix.skipHidden && r.mix.skipShown && /^walk-mix~[\w.]+~\d+~1$/.test(r.mix.skipId) && r.mix.skipOwn === 2, 'walking: Mixed patterns picks where its skips fall: ' + JSON.stringify({ h: r.mix.skipHidden, s: r.mix.skipShown, id: r.mix.skipId, own: r.mix.skipOwn }));
     check(r.mix.shown && r.mix.chips === 17 && r.mix.dots && r.mix.saved === '["dbl","enc"]' && r.mix.bands === 'chromatic,enclosure' && r.mix.rolled && r.mix.all === null,
       'walking: your mix draws only on what you pick, each in its colour; the dice rolls again; All resets: ' + JSON.stringify(r.mix));
-    check(r.lit && r.lit.hit >= 5 && r.lit.bad === 1 && r.lit.warn === 1 && r.lit.now >= 1, 'walking: the staff lights the note being played, right, wrong and unresolved: ' + JSON.stringify(r.lit));
-    check(r.kept.hit === 13 && r.kept.bad === 1 && r.kept.warn === 1 && r.kept.miss === 1, 'walking: after the end the staff keeps how each note went: ' + JSON.stringify(r.kept));
+    check(r.lit && r.lit.hit >= 1 && r.lit.bad === 1 && r.lit.warn === 1 && r.lit.now >= 1, 'walking: the staff lights the note being played, right, wrong and unresolved: ' + JSON.stringify(r.lit));
+    check(r.kept.hit === 6 && r.kept.bad === 1 && r.kept.warn === 1 && r.kept.miss === 0, 'walking: after the end the staff keeps how each note went: ' + JSON.stringify(r.kept));
     check(r.auto.bass >= 16 && r.auto.correct === r.auto.slots && r.auto.slots >= 16 && r.auto.lit > 0 && r.autoHelp.includes('bass'),
       'walking: Auto-play walks mixed patterns on the bass, every note good, lit on the neck: ' + JSON.stringify(r.auto));
   });
