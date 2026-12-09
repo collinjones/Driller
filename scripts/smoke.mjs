@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'ireal', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop'];
+const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -40,6 +40,7 @@ try {
   // A driver: evaluate an expression in the page (awaiting promises), screenshots, page errors. Chrome over the
   // DevTools protocol; WebKit through Playwright (it doesn't speak that protocol).
   let evaluate, shot, closeDriver, hover; // hover(x, y): a real mouse move, so CSS :hover applies
+  let resize; // resize(w, h): the page's viewport, as a phone's; resize() puts the desktop's back
   if (ENGINE === 'chrome') {
     let page;
     for (let i = 0; i < 40 && !page; i++) {
@@ -71,6 +72,7 @@ try {
     };
     closeDriver = async () => ws.close();
     hover = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    resize = (w, h) => w ? send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: false }) : send('Emulation.clearDeviceMetricsOverride');
     await send('Runtime.enable');
     await send('Page.enable');
     await send('Page.reload');
@@ -91,6 +93,7 @@ try {
     };
     closeDriver = async () => {};
     hover = (x, y) => page.mouse.move(x, y);
+    resize = (w, h) => page.setViewportSize(w ? { width: w, height: h } : { width: 1440, height: 1000 });
   }
   await sleep(1500);
   // the sidebar eases between its folded and open widths: off here, so a section measures it settled
@@ -421,6 +424,40 @@ try {
   });
 
   // Tap tempo: four taps 400 ms apart = 150 bpm
+  // The header's metronome: Play in the tempo pill clicks on its own (no session), lit, ■ while it runs; Stop ends it;
+  // it follows the tempo; Start stops it and it's locked while the band plays
+  await section('metronome', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), app = window.__driller.app;
+      const btn = $('hdrMetro'), clicks = [], real = app.audio.click.bind(app.audio);
+      app.audio.click = (t, accent, dest) => { clicks.push([t, accent]); real(t, accent, dest); };
+      const out = { idle: [btn.getAttribute('aria-pressed'), !!btn.querySelector('.tri'), btn.getBoundingClientRect().width > 0].join() };
+      if (!$('hdrBpm').classList.contains('sliding')) $('hdrTempoMode').click();
+      out.withSlider = btn.getBoundingClientRect().width > 0;
+      $('hdrTempoMode').click();
+      btn.click(); await sleep(700);
+      out.on = [btn.getAttribute('aria-pressed'), btn.classList.contains('on'), !!btn.querySelector('.sq'), !window.__driller.session].join();
+      out.clicked = clicks.length >= 1 && clicks[0][1] === true;
+      const gaps = clicks.slice(1).map(([t], i) => +(t - clicks[i][0]).toFixed(3));
+      out.gaps = gaps.join();
+      out.beat = gaps.length === 0 || gaps.every((g) => Math.abs(g - 0.5) < 0.002); // 120 bpm
+      btn.click(); const n = clicks.length; await sleep(300);
+      out.stopped = [btn.getAttribute('aria-pressed'), !!btn.querySelector('.tri'), clicks.length === n].join();
+      // Start stops it, and it's locked while the band plays
+      btn.click(); await sleep(50);
+      $('startBtn').click(); await sleep(50);
+      out.start = [btn.getAttribute('aria-pressed'), btn.disabled].join();
+      app.stop(false); await sleep(50);
+      out.after = btn.disabled;
+      app.audio.click = real;
+      return out;
+    })()`);
+    check(r.idle === 'false,true,true' && r.withSlider, `metronome: Play ▶ in the tempo pill, with the slider open or not: ${JSON.stringify(r)}`);
+    check(r.on === 'true,true,true,true' && r.clicked && r.beat, `metronome: Play starts its clicks (no session), the first accented, a beat apart, ■ lit: ${JSON.stringify(r)}`);
+    check(r.stopped === 'false,true,true', `metronome: Stop ends the clicks: ${JSON.stringify(r)}`);
+    check(r.start === 'false,true' && r.after === false, `metronome: Start stops it, locked while the band plays: ${JSON.stringify(r)}`);
+  });
+
   await section('tap', async () => {
     const tapped = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -444,6 +481,38 @@ try {
       return r;
     })()`);
     check(typed.odd === '133/133/133' && typed.high === '260/260/260' && typed.empty === '260/260/260' && typed.sum === '260', `typed tempo: ${JSON.stringify(typed)}`);
+
+    // the header's Tap, in the tempo pill: shown while the slider is closed, gone while it's open; it counts with the Time card's
+    const hdrTap = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const shown = () => $('hdrTap').getBoundingClientRect().width > 0;
+      if ($('hdrBpm').classList.contains('sliding')) $('hdrTempoMode').click();
+      const r = { closed: shown() };
+      $('hdrTempoMode').click(); r.open = shown(); $('hdrTempoMode').click();
+      await sleep(2100); // the Time card's taps above are forgotten
+      const bg = () => getComputedStyle($('hdrTap')).backgroundColor;
+      const idleBg = bg();
+      r.widths = [$('hdrTap').offsetWidth, 0]; // 'Tap', then 'Tap 1'… 'Tap 4': never a different width
+      const t0 = performance.now();
+      for (let i = 0; i < 4; i++) {
+        while (performance.now() < t0 + i * 500);
+        $('hdrTap').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+        if (i === 3) { // lit, its words still read: no hover rule recolours a lit Tap (green on green)
+          const el = $('hdrTap'), hovers = [];
+          for (const sh of document.styleSheets) { try { for (const rule of sh.cssRules) if (rule.selectorText && rule.style.color) hovers.push(...rule.selectorText.split(',').filter((x) => x.includes(':hover'))); } catch {} }
+          r.readable = !hovers.some((x) => { try { return el.matches(x.replace(/:hover/g, '')); } catch { return false; } }); }
+        (r.widths ||= []).push($('hdrTap').offsetWidth, $('tapBtn').offsetWidth);
+        if (i === 0) { r.first = $('hdrTap').textContent; r.lit = bg() !== idleBg; r.hit = $('hdrTap').classList.contains('hit') && getComputedStyle($('hdrTap')).animationName === 'tap-hit'; }
+      }
+      r.bpm = +$('tempo').value; r.hdr = $('hdrTempo').value; r.btns = $('hdrTap').textContent + '|' + $('tapBtn').textContent;
+      const p = $('hdrBpm').getBoundingClientRect(), b = $('hdrTap').getBoundingClientRect();
+      r.inside = b.left >= p.left && b.right <= p.right && b.top >= p.top && b.bottom <= p.bottom;
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('tempo', 120);
+      return r;
+    })()`);
+    check(hdrTap.closed && !hdrTap.open && hdrTap.inside && hdrTap.lit && hdrTap.hit && hdrTap.readable && hdrTap.first === 'Tap 1' && new Set(hdrTap.widths.filter((_, i) => i % 2 === 0)).size === 1, `header Tap: in the tempo pill while the slider is closed, gone while it's open; a tap lights it and flashes: ${JSON.stringify(hdrTap)}`);
+    check(Math.abs(hdrTap.bpm - 120) <= 4 && hdrTap.hdr === String(hdrTap.bpm) && hdrTap.btns === 'Tap 4|Tap 4', `header Tap sets the tempo, counting with the Time card's: ${JSON.stringify(hdrTap)}`);
 
   });
 
@@ -522,6 +591,45 @@ try {
       && r.after.written === 'Dm' && r.after.text === '3/4 Dm7 | Em7 / A7 | Dm6' && r.after.bars === 3
       && r.kept === 'Smoke List 1 of 2 songs' && r.again.join() === 'Song B' && r.notation === '4/4 Cmaj7 | Dm7 G7',
       `iReal songs: ${JSON.stringify(r)}`);
+  });
+
+  // Getting a playlist in without a keyboard: Paste link reads the clipboard; refused, the box to paste into;
+  // a link dropped on the dialog
+  await section('irealpaste', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      localStorage.removeItem('driller-ireal');
+      const link = (name) => 'irealbook://' + encodeURIComponent('Song A=Smith John=Medium Swing=F=n=[T44F^7 |C7 Z===' + name);
+      const clip = navigator.clipboard, read = clip?.readText;
+      const stub = (fn) => Object.defineProperty(navigator, 'clipboard', { value: { readText: fn }, configurable: true });
+      const out = {};
+      $('irealBtn').click(); await sleep(30);
+      const dlg = $('irealDlg');
+      out.empty = ($('irlEmpty').hidden || !$('irlBoxRow').hidden) && !$('irlPaste').hidden; // (an earlier section's playlist may still be up)
+      stub(async () => link('Copied List'));
+      $('irlPaste').click(); await sleep(30);
+      out.pasted = $('irlName').textContent === 'Copied List' && $('irlBoxRow').hidden && $('irlErr').hidden;
+      stub(async () => { throw new DOMException('denied', 'NotAllowedError'); });
+      $('irlPaste').click(); await sleep(30);
+      out.refused = !$('irlBoxRow').hidden && !$('irlErr').hidden;
+      const box = $('irlBox');
+      box.value = 'just typing'; box.dispatchEvent(new Event('input'));
+      out.typing = box.value === 'just typing' && $('irlName').textContent === 'Copied List';
+      box.value = link('Boxed List'); box.dispatchEvent(new Event('input'));
+      out.boxed = $('irlName').textContent === 'Boxed List' && box.value === '' && $('irlBoxRow').hidden && $('irlErr').hidden;
+      const dt = new DataTransfer(); dt.setData('text/plain', link('Dropped List'));
+      dlg.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); await sleep(30);
+      out.dropped = $('irlName').textContent === 'Dropped List';
+      Object.defineProperty(navigator, 'clipboard', { value: clip, configurable: true });
+      if (clip && read) clip.readText = read;
+      $('irlClose').click();
+      localStorage.removeItem('driller-ireal');
+      return out;
+    })()`);
+    check(r.empty, `Paste link is always there, and the paste box whenever the steps are: ${JSON.stringify(r)}`);
+    check(r.pasted, `Paste link reads the copied link: ${JSON.stringify(r)}`);
+    check(r.refused && r.typing && r.boxed, `the clipboard refused: the box shows, typing in it does nothing, a link pasted in it loads: ${JSON.stringify(r)}`);
+    check(r.dropped, `a link dropped on the dialog loads: ${JSON.stringify(r)}`);
   });
 
   // Custom chart keys: an edited built-in stays written in the key it showed (C here), chosen with Written in, played in another key; the text stays as written
@@ -1081,6 +1189,95 @@ try {
     check(r.done[0] === 'done' && r.done[1] && r.done[2] > 300 && r.done[3], `done: the run's stats and log stay up: ${JSON.stringify(r)}`);
     check(r.after[0] === 'idle' && !r.after[1], `changing the settings goes back to idle: ${JSON.stringify(r)}`);
     check(r.pct === '2/2', `a joined tile draws a bar line and a % for each repeated bar: ${JSON.stringify(r)}`);
+  });
+
+  // A phone: the header one row (instrument, song, tempo, ⋯, Start), the tabs a bar along the bottom, the tools,
+  // tuner and MIDI in the ⋯ sheet (the mixer opening in it), all back in the header when the window widens
+  await section('phone', async () => {
+    await resize(390, 844);
+    await new Promise((r) => setTimeout(r, 300));
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const box = (el) => el.getBoundingClientRect();
+      const shown = (el) => el.offsetParent !== null || getComputedStyle(el).position === 'fixed';
+      const out = {};
+      const hdr = box(document.querySelector('header'));
+      const row = ['instBtn', 'hdrSong', 'hdrTempo', 'moreBtn', 'startBtn'].map((id) => box($(id)));
+      out.oneRow = hdr.height < 64 && row.every((b) => b.width > 0 && b.top >= hdr.top && b.bottom <= hdr.bottom);
+      out.inSheet = ['mixBtn', 'settingsBtn', 'midiStatus', 'tunerBtn'].every((id) => $('moreBody').contains($(id)));
+      out.pauseHidden = !shown($('pauseBtn'));
+      const tabs = box(document.querySelector('header > .tabs'));
+      out.tabsBottom = Math.abs(tabs.bottom - innerHeight) < 2 && tabs.height < 90;
+      const tabBtns = [...document.querySelectorAll('header > .tabs .tab')].filter((t) => t.offsetParent !== null).map(box);
+      out.tabsFull = tabs.width === innerWidth && tabBtns[0].left < 12 && tabBtns[tabBtns.length - 1].right > innerWidth - 12;
+      // the tempo: its slider in the header beside the song, never dropped out of it; the song's pill no wider than its words,
+      // the slider taking the room; it sets the tempo; nothing runs off the side
+      // the metronome opens and closes the slider here too
+      const sliding = () => $('hdrBpm').classList.contains('sliding');
+      if (sliding()) $('hdrTempoMode').click();
+      out.closed = box($('hdrTempoSlide')).width === 0;
+      $('hdrTempoMode').click();
+      const pill = box($('hdrBpm')), sl = $('hdrTempoSlide'), sb = box(sl), sg = box($('hdrSong'));
+      out.inline = sliding() && sb.width >= 36 && sb.top >= hdr.top && sb.bottom <= hdr.bottom && sb.left >= pill.left && sb.right <= pill.right;
+      out.side = Math.abs(sg.top - pill.top) < 2 && pill.left - sg.right < 12 && pill.left >= sg.right && sg.width >= 70;
+      sl.value = '150'; sl.dispatchEvent(new Event('input', { bubbles: true })); await sleep(50);
+      const num = $('hdrTempo'); out.numWhole = num.scrollWidth <= num.clientWidth + 1 && box(num).right <= pill.right;
+      out.slid = window.__driller.app.settings.tempo === 150 && $('hdrTempo').value === '150';
+      out.noSpill = document.documentElement.scrollWidth <= innerWidth && box($('startBtn')).right <= innerWidth;
+      $('tabComping').click(); await sleep(50);
+      out.tabWorks = document.body.classList.contains('comping') || window.__driller.app.settings.mode === 'comping';
+      $('tabLines').click();
+      $('moreBtn').click(); await sleep(50);
+      out.opened = !$('moreSheet').hidden && $('moreBtn').getAttribute('aria-expanded') === 'true';
+      $('mixBtn').click(); await sleep(50);
+      out.mixInline = !$('mixPanel').hidden && getComputedStyle($('mixPanel')).position === 'static';
+      document.querySelector('#moreSheet .more-panel').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      out.mixStays = !$('mixPanel').hidden;
+      $('moreClose').click(); await sleep(50);
+      out.closed = $('moreSheet').hidden && $('mixPanel').hidden;
+      return out;
+    })()`);
+    await shot('phone');
+    // a half-screen window or an iPad in portrait: the tabs along the bottom, the header two rows at most
+    const rows = async (w) => { await resize(w, 900); await new Promise((r) => setTimeout(r, 300));
+      return evaluate(`(() => { const hdr = document.querySelector('header'), tops = new Set();
+        // the widest it gets: the tempo's slider open, Resume and Stop for Pause and Start
+        const $ = (id) => document.getElementById(id), p = $('pauseBtn'), st = $('startBtn'), was = [p.textContent, st.textContent, p.disabled];
+        const flip = !$('hdrBpm').classList.contains('sliding'); if (flip) $('hdrTempoMode').click();
+        p.textContent = '▶ Resume'; st.textContent = '■ Stop'; p.disabled = false;
+        const lines = {};
+        for (const el of hdr.querySelectorAll(':scope > *, :scope > .hdr-transport > button, :scope > .now-song > *')) {
+          const b = el.getBoundingClientRect(), cs = getComputedStyle(el);
+          if (b.width && b.height && cs.position !== 'fixed' && cs.visibility !== 'hidden' && !el.matches('.hdr-transport, .now-song')) {
+            const t = Math.round(b.top / 20); tops.add(t); (lines[t] ||= []).push(b); } }
+        // the widest hole between two neighbours on a row
+        let gap = 0;
+        for (const bs of Object.values(lines)) { bs.sort((a, b) => a.left - b.left); for (let i = 1; i < bs.length; i++) gap = Math.max(gap, bs[i].left - bs[i - 1].right); }
+        if (flip) $('hdrTempoMode').click(); p.textContent = was[0]; st.textContent = was[1]; p.disabled = was[2];
+        return { rows: tops.size, gap: Math.round(gap), spill: document.documentElement.scrollWidth > innerWidth || [...hdr.querySelectorAll('button, input')].some((x) => x.getBoundingClientRect().right > innerWidth + 1), tabsFixed: getComputedStyle(hdr.querySelector(':scope > .tabs')).position === 'fixed' }; })()`); };
+    const mid = {};
+    for (const w of [360, 390, 480, 593, 610, 650, 740, 800, 820, 900, 960, 980, 1080, 1200, 1400, 1421, 1500, 1572, 1700, 1920]) mid[w] = await rows(w);
+    // a bass: the Tuner in the header too, and MIDI's name the widest it gets
+    await evaluate(`(() => { window.__driller.app.setInstrument('bass4'); const m = document.querySelector('#midiStatus .midi-name'); m.dataset.was = m.textContent; m.textContent = 'No Web MIDI'; })()`);
+    for (const w of [390, 593, 610, 960, 980, 1080, 1421, 1572, 690]) mid['bass' + w] = await rows(w);
+    await evaluate(`(() => { document.getElementById('hdrTempoMode').click(); scrollTo(0, 0); })()`);
+    await shot('header-bass');
+    await evaluate(`document.getElementById('hdrTempoMode').click()`);
+    await evaluate(`(() => { const m = document.querySelector('#midiStatus .midi-name'); m.textContent = m.dataset.was; window.__driller.app.setInstrument('piano'); })()`);
+    mid[680] = await rows(680);
+    await shot('header-mid');
+    await resize();
+    await new Promise((r) => setTimeout(r, 300));
+    const w = await evaluate(`(() => ({ back: !!document.querySelector('header > .hdr-tools') && !!document.querySelector('header > .tuner-wrap') && document.getElementById('midiStatus').parentElement.tagName === 'HEADER',
+      more: getComputedStyle(document.getElementById('moreBtn')).display === 'none',
+      tabs: getComputedStyle(document.querySelector('header > .tabs')).position !== 'fixed' }))()`);
+    check(r.oneRow && r.pauseHidden, `phone: the header is one row (instrument, song, tempo, ⋯, Start), no Pause till it plays: ${JSON.stringify(r)}`);
+    check(r.tabsFull, `phone: the tabs fill the bar's width: ${JSON.stringify(r)}`);
+    check(r.closed && r.inline && r.side && r.numWhole && r.slid && r.noSpill, `phone: the metronome opens and closes the tempo's slider, in the header beside the song; it sets the tempo; the number whole; nothing off the side: ${JSON.stringify(r)}`);
+    check(r.tabsBottom && r.tabWorks, `phone: the tabs are a bar along the bottom, and switch tabs: ${JSON.stringify(r)}`);
+    check(r.inSheet && r.opened && r.mixInline && r.mixStays && r.closed, `phone: ⋯ opens a sheet with the tools, tuner and MIDI; the mixer opens in it and stays while the sheet is used; Done closes both: ${JSON.stringify(r)}`);
+    check(Object.entries(mid).every(([w, m]) => { const px = +w.replace('bass', ''); return (px > 960 || px <= 600 ? m.rows <= 1 : m.rows <= 2) && !m.spill && (px > 1420 ? !m.tabsFixed : m.gap < 24 && m.tabsFixed); }), `narrow windows: the header one row down to 960px (the tabs in it above 1420px, along the bottom below), two at most below with no hole: ${JSON.stringify(mid)}`);
+    check(w.back && w.more && w.tabs, `wider again: the tools, tuner and MIDI are back in the header, no ⋯, tabs in the header: ${JSON.stringify(w)}`);
   });
 
   await section('pause', async () => {

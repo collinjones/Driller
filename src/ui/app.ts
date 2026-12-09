@@ -1,6 +1,6 @@
 // UI controller: owns settings and the DOM, wires input -> session -> views.
 import { rangeBar } from './rangeBar';
-import { parseChartText, passBeat, sliceChart, type Chart, type Segment } from '../core/chart';
+import { pageBars, parseChartText, passBeat, sliceChart, type Chart, type Segment } from '../core/chart';
 import { ALT_COLOURS, APPROACHES, reharm, SPLIT_ATS, tensionCue, tensionMatters, tensionReport, type TensionNote } from '../core/reharm';
 import { EXERCISES, getExercise } from '../core/exercises';
 import { getWalkDrill, isSkipDrill, isWalkDrill, mixHasSkip, mixId, skipId, moveWord, WALK_DRILLS, WALK_GROUPS, WALK_MOVES, WALK_WORDS, walkPhrases, walkSlots, walkWordSpans, type Token, type WalkGroup } from '../core/walking';
@@ -60,6 +60,7 @@ const OUTSIDE_DEGREES = ['1', 'b2', '2', 'b3', '3', '4', 'b5', '5', 'b6', '6', '
 import { BOX_MAX, BOX_MIN, HAND_FRETS, boxNear, neckBoxes, rootFingering, scaleBoxes, tabHand, type Box, type Spot } from '../core/fretboard';
 import { fretDiagram } from './fretDiagram';
 import { keyScale } from '../core/keyScales';
+import { initPhoneMenu } from './phoneMenu';
 import { ChordMonitor, degreeStrip } from './monitor';
 import { SetupWizard } from './wizard';
 import { LessonsPanel } from './lessons';
@@ -73,6 +74,7 @@ import { shapeKeys, shapeSpan } from './shapes';
 import { whyCard } from './why';
 import { Tuner } from './tuner';
 import { AudioIn } from '../engine/audioIn';
+import { Metronome } from '../engine/metronome';
 import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
@@ -154,6 +156,9 @@ export class App {
   private scoreSolo: Solo | null = null;
   /** A piece being heard as its player played it: which, and how to stop it. */
   private hearing: { k: number; stop(): void } | null = null;
+  /** The header's metronome (Play in the tempo pill): its own clicks, apart from any session; its output while it runs. */
+  private metro: Metronome | null = null;
+  private metroOut: { click: AudioNode; kill(): void } | null = null;
   /** Walking: the line the ribbon's phrases were drawn for (a phrase heard stops when it changes). */
   private phraseSig = '';
   private chart: Chart | null = null;
@@ -379,6 +384,7 @@ export class App {
   start(startBeat = 0): void {
     this.audio.ensure();
     this.stopHearing();
+    this.stopMetronome(); // the band counts its own
     if (this.calib || this.settings.mode === 'monitor') return; // no band on the Monitor tab
     const chart = this.readChart();
     if (!chart) return;
@@ -601,7 +607,7 @@ export class App {
         const nextBeat = pos - mod(pos, this.chart.totalBeats) + seg.startBeat + seg.beats;
         this.showChord(seg, nextBeat < s.endBeat ? this.chart.segAt(nextBeat) : null);
         const { bar, beatInBar } = this.chart.barAt(b);
-        this.showBeatDots(bar.beats, beatInBar);
+        this.showBeatDots(bar.beats, beatInBar, bar.index);
         this.chartView.highlight(b);
         const piece = this.stitchPiece?.(mod(b, this.chart.totalBeats)) ?? -1;
         this.chartView.nowStitch(piece);
@@ -1111,7 +1117,7 @@ export class App {
     const st = stops[i];
     this.showChord(st.seg, stops.length > 1 ? stops[(i + 1) % stops.length].seg : null);
     const { bar, beatInBar } = chart.barAt(st.start);
-    this.showBeatDots(bar.beats, beatInBar);
+    this.showBeatDots(bar.beats, beatInBar, bar.index);
     this.chartView.highlight(st.start);
     $('stepPos').textContent = `${i + 1} / ${stops.length}`;
     const notes = this.stepHints(chart, stops, i);
@@ -1243,13 +1249,16 @@ export class App {
     $('splitCue').hidden = !cue;
   }
 
-  private showBeatDots(beats: number, current: number): void {
-    const el = $('beats');
+  /** The beat dots, and (given a bar of the chart as played) the bar's number as written on the page, of how many. */
+  private showBeatDots(beats: number, current: number, bar?: number): void {
+    const num = $('barNum');
+    num.textContent = bar === undefined ? '' : this.barLabel(bar);
     // voicing drills have no target beats: comp in any rhythm
     const id = this.settings.exercise;
     const step = isVoicingDrill(id) ? 0 : isRunDrill(id) || isSoloDrill(id) ? 1 : getExercise(id).step;
-    if (el.children.length !== beats) el.innerHTML = '<i></i>'.repeat(beats);
-    [...el.children].forEach((d, i) => {
+    const dots = $('beatDots');
+    if (dots.children.length !== beats) dots.innerHTML = '<i></i>'.repeat(beats);
+    [...dots.children].forEach((d, i) => {
       d.classList.toggle('on', i === current);
       d.classList.toggle('slot', step > 0 && i % step === 0);
     });
@@ -1746,6 +1755,15 @@ export class App {
 
   // ---------------------------------------------------------------- runs (Lines · Runs, Hands together): chord scales
   /** Each chord's scale on this chart: suggested, or the player's pick for this progression. */
+  /** A bar of the chart being played (a loop's, if one is on) as numbered on the page: a repeat's bars keep theirs. */
+  private barLabel(index: number): string {
+    const full = this.full;
+    if (!full) return `Bar ${index + 1}`;
+    const i = (this.activeLoop()?.[0] ?? 0) + index;
+    const page = full.form ? full.form.played[i]?.written ?? i : i;
+    return `Bar ${page + 1} / ${pageBars(full).length}`;
+  }
+
   private scaleChoices(chart: Chart, s: Settings = this.settings): ScaleChoice[] {
     // Comping's practice chords (approach, 13 → alt) shift the positions picks are kept by: suggestions only
     if (chart.segments.some((sg) => sg.added)) return chartScales(chart);
@@ -1891,7 +1909,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'hdrTap', 'hdrMetro', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
@@ -2062,6 +2080,7 @@ export class App {
     this.initRules();
     this.initGraded();
     this.initTapTempo();
+    this.initMetronome();
     this.initTempoBox();
     this.initHeaderSong();
     this.initRangeCtl();
@@ -2099,6 +2118,7 @@ export class App {
     this.initInstrument();
     this.initFretBar();
     this.initMixer();
+    initPhoneMenu();
     this.initSettingsDialog();
     this.initRhythmEditor();
     this.initVoicer();
@@ -2817,10 +2837,12 @@ export class App {
     showMode();
     $('hdrSong').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
+      const sec = $<HTMLDetailsElement>('secChanges');
+      // pressed again, with the Changes card up: the sidebar folds away again
+      if (!this.session && !this.settings.sideFolded && sec.open) { $('sideFold').click(); return; }
       this.settings.sideFolded = false; // the Changes card must be in view, not just its icon
       document.body.classList.remove('side-folded');
       saveSettings(this.settings);
-      const sec = $<HTMLDetailsElement>('secChanges');
       if (!sec.open) { sec.open = true; sec.dispatchEvent(new Event('toggle')); }
       sec.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       if (!this.session) $('preset').focus({ preventScroll: true });
@@ -2829,16 +2851,21 @@ export class App {
 
   /** Tap tempo: each tap sets the slider from the taps so far; a pause of 2 s starts a new count. */
   private initTapTempo(): void {
-    const btn = $<HTMLButtonElement>('tapBtn');
+    // the Time card's Tap and the header's (in the tempo pill, while its slider is closed): one count between them
+    const btns = [$<HTMLButtonElement>('tapBtn'), $<HTMLButtonElement>('hdrTap')];
     const slider = $<HTMLInputElement>('tempo');
     let taps: number[] = [];
     let idle: ReturnType<typeof setTimeout> | undefined;
-    const tap = (t: number) => {
+    const label = (on: boolean, text: string) => { for (const b of btns) { b.classList.toggle('on', on); b.textContent = text; } };
+    const tap = (t: number, btn: HTMLElement) => {
       taps = addTap(taps, t);
-      btn.classList.add('on');
-      btn.textContent = taps.length < 2 ? 'Tap…' : `Tap ${taps.length}`;
+      // every tap answers: the key flashes and gives (the animation restarted, however fast the taps come)
+      btn.classList.remove('hit');
+      void btn.offsetWidth;
+      btn.classList.add('hit');
+      label(true, `Tap ${taps.length}`);
       clearTimeout(idle);
-      idle = setTimeout(() => { taps = []; btn.classList.remove('on'); btn.textContent = 'Tap'; }, TAP_RESET_MS);
+      idle = setTimeout(() => { taps = []; label(false, 'Tap'); }, TAP_RESET_MS);
       const bpm = tapBpm(taps, +slider.min, +slider.max, +slider.step);
       if (bpm !== null && bpm !== +slider.value) {
         slider.value = String(bpm);
@@ -2846,12 +2873,61 @@ export class App {
       }
     };
     // pointerdown, not click: a click lands when the button is released, which drifts with how long you hold it
-    btn.addEventListener('pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); tap(e.timeStamp); } });
-    btn.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.repeat) return;
-      e.preventDefault();
-      tap(e.timeStamp);
+    for (const btn of btns) {
+      btn.addEventListener('pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); tap(e.timeStamp, btn); } });
+      btn.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.repeat) return;
+        e.preventDefault();
+        tap(e.timeStamp, btn);
+      });
+    }
+  }
+
+  /** The header's metronome: Play in the tempo pill starts a click a beat at the tempo set (changes heard from the next
+   * beat), Stop ends it. Its own, apart from the transport: Start, or hearing a phrase, stops it. */
+  private initMetronome(): void {
+    const btn = $<HTMLButtonElement>('hdrMetro');
+    btn.addEventListener('click', () => { if (this.metro?.running) this.stopMetronome(); else this.startMetronome(); btn.blur(); });
+    this.showMetronome();
+  }
+
+  private startMetronome(): void {
+    if (this.session || this.metro?.running) return;
+    const ctx = this.audio.ensure();
+    const out = this.audio.createSessionOutput();
+    this.metroOut = out;
+    const btn = $('hdrMetro');
+    this.metro = new Metronome({
+      now: () => ctx.currentTime,
+      click: (t, accent) => this.audio.click(t, accent, out.click),
+      bpm: () => this.settings.tempo,
+      // the button flashes as each click is heard (the bar's first brighter)
+      beat: (t, accent) => {
+        window.setTimeout(() => {
+          if (!this.metro?.running) return;
+          btn.classList.remove('tick', 'down'); void btn.offsetWidth; btn.classList.add('tick'); btn.classList.toggle('down', accent);
+        }, Math.max(0, this.audio.heardToPerf(t) - performance.now()));
+      },
     });
+    this.metro.start();
+    this.showMetronome();
+  }
+
+  private stopMetronome(): void {
+    if (!this.metro?.running) return;
+    this.metro.stop();
+    this.metroOut?.kill();
+    this.metroOut = null;
+    this.showMetronome();
+  }
+
+  private showMetronome(): void {
+    const btn = $('hdrMetro'), on = !!this.metro?.running;
+    btn.classList.toggle('on', on);
+    btn.classList.remove('tick', 'down');
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', on ? 'Metronome: stop' : 'Metronome: play');
+    btn.innerHTML = on ? '<i class="sq"></i>' : '<i class="tri"></i>';
   }
 
   /** Switch tabs: Lines (single-note drills) or Comping (voicing drills). Each tab keeps its own drill and split. */
@@ -3293,6 +3369,18 @@ export class App {
       syncFold();
     };
     for (const el of document.querySelectorAll('details.sec')) el.addEventListener('toggle', syncFold);
+    // WebKit's multi-column sidebar (narrow screens) keeps a folded card's old height, leaving a gap the page under it
+    // never moves up into: take it out of the layout for a moment so it measures again (the scroll kept)
+    const sideEl = document.querySelector('aside')!;
+    const remeasure = (): void => {
+      if (getComputedStyle(sideEl).columnWidth === 'auto') return;
+      const y = window.scrollY;
+      sideEl.style.display = 'none';
+      void sideEl.offsetHeight;
+      sideEl.style.display = '';
+      window.scrollTo(0, y);
+    };
+    for (const el of document.querySelectorAll('details.sec')) el.addEventListener('toggle', remeasure);
     this.syncFold = syncFold; // a tab change shows other cards
     syncFold();
     foldBtn.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); toggleAll(); });
@@ -3986,6 +4074,7 @@ export class App {
   private hearPiece(k: number): void {
     const was = this.hearing?.k;
     this.stopHearing();
+    this.stopMetronome();
     if (was === k) return;
     const heard = this.real.asPlayed(k);
     if (!heard || !heard.notes.length) return;
@@ -4012,6 +4101,7 @@ export class App {
   private hearPhrase(k: number): void {
     const was = this.hearing?.k;
     this.stopHearing();
+    this.stopMetronome();
     if (was === k || this.session) return;
     const chart = this.chart;
     if (!chart) return;

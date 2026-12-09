@@ -105,6 +105,26 @@ export class IRealLibrary {
       const t = e.clipboardData?.getData('text') ?? '';
       if (/irealb(ook)?:\/\//.test(t)) { e.preventDefault(); this.load(t, 'the link pasted'); }
     });
+    // Paste link: the clipboard read in one tap (Safari asks with its Paste bubble, Chrome once for permission); where the
+    // browser won't, the box to long-press and paste into instead
+    $('irlPaste').addEventListener('click', () => void this.pasteClipboard());
+    const box = $<HTMLTextAreaElement>('irlBox');
+    box.addEventListener('input', () => {
+      const t = box.value.trim();
+      if (/irealb(ook)?:\/\//.test(t) && this.load(t, 'the text pasted')) box.value = '';
+    });
+    // dropped onto the dialog: an export file, or the link itself
+    this.dlg.addEventListener('dragover', (e) => { e.preventDefault(); this.dlg.classList.add('irl-drop'); });
+    this.dlg.addEventListener('dragleave', (e) => { if (e.target === this.dlg) this.dlg.classList.remove('irl-drop'); });
+    this.dlg.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      this.dlg.classList.remove('irl-drop');
+      const dt = e.dataTransfer;
+      const file = dt?.files?.[0];
+      if (file) { this.load(await file.text(), file.name); return; }
+      const t = dt?.getData('text/uri-list') || dt?.getData('text/plain') || '';
+      if (t) this.load(t, 'what was dropped');
+    });
     $('irlOpen').addEventListener('click', () => this.openSelected());
     $('irlClose').addEventListener('click', () => this.dlg.close());
   }
@@ -116,19 +136,44 @@ export class IRealLibrary {
     if (text) this.load(text, 'the link pasted');
     else this.render();
     if (!this.dlg.open) this.dlg.showModal();
-    $<HTMLInputElement>('irlSearch').focus();
+    // the search, once there's a list to search (focused with none, a phone's keyboard would cover the steps)
+    if (this.list) $<HTMLInputElement>('irlSearch').focus(); else $('irlPaste').focus();
   }
+
+  /** Paste link: the clipboard's link read straight in; refused or unreadable, the box to paste into by hand. */
+  private async pasteClipboard(): Promise<void> {
+    let text: string | null = null;
+    try { text = await navigator.clipboard?.readText() ?? null; } catch { /* refused: the box below */ }
+    if (text === null) {
+      this.showBox();
+      this.error('This browser won\'t let the app read what you copied: press and hold the box below, then Paste.');
+      $('irlBox').focus();
+      return;
+    }
+    if (!text.trim()) { this.error('Nothing copied yet: copy a playlist\'s irealb:// link first (press and hold it, then Copy Link).'); return; }
+    this.load(text, 'what you copied');
+  }
+
+  private error(msg: string): void {
+    const err = $('irlErr');
+    err.textContent = msg;
+    err.hidden = false;
+  }
+
+  /** The paste box: always there with no playlist yet; with one, only once Paste link couldn't read the clipboard. */
+  private boxWanted = false;
+  private showBox(): void { this.boxWanted = true; $('irlBoxRow').hidden = false; }
 
   /** Read a playlist from text (a link, or an export file around one) and keep it for next time. */
   load(text: string, from: string): boolean {
     const list = parseIReal(text);
     const err = $('irlErr');
     if (!list) {
-      err.textContent = `No iReal Pro songs in ${from}. Export a playlist from iReal Pro (Share › HTML or Copy link) and open that file or paste the link.`;
-      err.hidden = false;
+      this.error(`No iReal Pro songs in ${from}. Copy a playlist's irealb:// link (press and hold it, then Copy Link) and paste it, or open an iReal Pro HTML export.`);
       return false;
     }
     err.hidden = true;
+    this.boxWanted = false;
     this.list = list;
     try {
       localStorage.setItem(STORE, /irealb(?:ook)?:\/\/[^"'\s<>\\{}]+/.exec(text)![0]);
@@ -144,6 +189,7 @@ export class IRealLibrary {
     $('irlName').textContent = this.list?.name ?? 'iReal Pro songs';
     $('irlBody').hidden = !has;
     $('irlEmpty').hidden = has;
+    $('irlBoxRow').hidden = has && !this.boxWanted;
     this.filter();
   }
 

@@ -154,6 +154,7 @@ const ICONS = {
   sources: '<circle cx="4.2" cy="4" r="2.2"/><circle class="fill" cx="4.2" cy="4" r=".6"/><circle cx="4.2" cy="11.6" r="2.2"/><circle class="fill" cx="4.2" cy="11.6" r=".6"/>'
     + P('M8.4 3h6M8.4 5.2h4M8.4 10.6h6M8.4 12.8h4'),
   /** You: your own settings. */
+  more: '<circle class="fill" cx="3" cy="8" r="1.35"/><circle class="fill" cx="8" cy="8" r="1.35"/><circle class="fill" cx="13" cy="8" r="1.35"/>',
   user: '<circle cx="8" cy="5.2" r="2.8"/>' + P('M2.6 14.2c.6-3 2.8-4.6 5.4-4.6s4.8 1.6 5.4 4.6'),
 } as const;
 

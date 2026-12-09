@@ -60,7 +60,7 @@
   </div>
   <div class="now-song" id="nowSong">
     <button type="button" id="hdrSong" class="hs-song" data-tip="The changes and their key: click to pick others"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span></button>
-    <div class="hs-bpm" id="hdrBpm"><button type="button" id="hdrTempoMode" class="hs-ico hs-metro" data-icon="metronome" aria-pressed="false" aria-label="Tempo: slider or typing" data-tip="Tempo: click the metronome to switch between typing a number and a slider (the Time card has Tap)"></button><input id="hdrTempoSlide" type="range" min="40" max="260" step="1" aria-label="Tempo" hidden><input id="hdrTempo" type="number" min="40" max="260" step="1" inputmode="numeric" aria-label="Tempo in bpm"><span>bpm</span></div>
+    <div class="hs-bpm" id="hdrBpm"><button type="button" id="hdrTempoMode" class="hs-ico hs-metro" data-icon="metronome" aria-pressed="false" aria-label="Tempo: slider or typing" data-tip="Tempo: click the metronome to switch between typing a number and a slider (the Time card has Tap)"></button><input id="hdrTempoSlide" type="range" min="40" max="260" step="1" aria-label="Tempo" hidden><input id="hdrTempo" type="number" min="40" max="260" step="1" inputmode="numeric" aria-label="Tempo in bpm"><span>bpm</span><button type="button" id="hdrMetro" class="hs-play" aria-pressed="false" aria-label="Metronome: play" data-tip="Metronome: a click on every beat at this tempo, on its own (Start's band has its own count)"></button><button type="button" id="hdrTap" class="hs-tap" data-tip="Tap tempo: tap at least twice in time to set the tempo">Tap</button></div>
   </div>
   <div class="spacer"></div>
   <div class="popwrap tuner-wrap">
@@ -68,11 +68,19 @@
     <div id="tunerPop" class="popover tuner-pop" hidden></div>
   </div>
   <button id="midiStatus" class="pill midi-pill" title="MIDI settings"><span class="dot"></span><span class="midi-name">MIDI</span></button>
+  <button type="button" id="moreBtn" class="icon-btn more-btn" data-icon="more" aria-haspopup="dialog" aria-expanded="false" aria-label="More: mixer, lessons, settings, tuner and MIDI"><i class="more-light" aria-hidden="true"></i></button>
   <div class="hdr-transport">
     <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
     <button id="startBtn" class="primary">Start</button>
   </div>
 </header>
+<div id="moreSheet" class="more-sheet" hidden>
+  <div class="more-scrim" id="moreScrim"></div>
+  <div class="more-panel" role="dialog" aria-label="More">
+    <div class="more-head"><h3>More</h3><button type="button" id="moreClose">Done</button></div>
+    <div class="more-body" id="moreBody"></div>
+  </div>
+</div>
 <div id="lessonBar" class="lesson-bar" hidden><button type="button" id="lessonBarTitle" class="lb-title" title="Open the routine"></button><span id="lessonBarTime" class="lb-time"></span><button type="button" id="lessonBarDone" class="lb-btn" title="Tick this block off in the routine">✓ Done</button><button type="button" id="lessonBarEnd" class="lb-btn" title="Stop the timer" aria-label="Stop the timer">✕</button></div>
 
 <div class="layout">
@@ -291,7 +299,7 @@
     <div class="card named solo-card" id="soloCard" hidden aria-label="The solo"><span class="card-name">Solo</span></div>
     <div class="now">
       <div class="card chordbox named"><span class="card-name">Chord</span>
-        <div class="beats" id="beats"></div>
+        <div class="beats" id="beats"><span class="beat-dots" id="beatDots"></span><span class="bar-num" id="barNum"></span></div>
         <div class="bigchord" id="nowChord">—</div>
         <div class="nextchord" id="nextChord">&nbsp;</div>
         <div class="split-cue" id="splitCue" hidden></div>
@@ -512,11 +520,19 @@
 
 <dialog id="irealDlg" aria-label="iReal Pro songs">
   <div class="bld-head"><h2 id="irlName">iReal Pro songs</h2><span class="help" id="irlCount"></span>
-    <label class="irl-file" title="An iReal Pro export: Share › HTML (or a text file with the link)"><input type="file" id="irlFile" accept=".html,.htm,.txt,.rtf,text/*">Open a playlist file…</label></div>
+    <span class="irl-get"><button type="button" id="irlPaste" class="primary" title="Read an irealb:// link you copied">Paste link</button><label class="irl-file" title="An iReal Pro export: Share › HTML (or a text file with the link)"><input type="file" id="irlFile" accept=".html,.htm,.txt,.rtf,text/*">Open a file…</label></span></div>
   <p class="err" id="irlErr" hidden></p>
   <div id="irlEmpty" class="help irl-empty">
     <p>Charts from iReal Pro play here as they are: repeats, endings, D.C. and codas written out, each chord where it falls in the bar.</p>
-    <p>In iReal Pro, share a playlist or a song as <b>HTML</b> (or copy its link), then open the file here or paste the <code>irealb://</code> link into this window or into the chord box.</p>
+    <ol class="irl-steps">
+      <li>Find a playlist's link: on the iReal Pro forums (Jazz 1460 and the rest), or in iReal Pro, Share › Copy link.</li>
+      <li>Copy it: on a phone, press and hold the link, then Copy Link.</li>
+      <li>Come back here and tap <b>Paste link</b>.</li>
+    </ol>
+    <p>Or open an iReal Pro HTML export with <b>Open a file…</b>, or drop the file or the link onto this window. The playlist is kept for next time.</p>
+  </div>
+  <div class="irl-box" id="irlBoxRow" hidden>
+    <textarea id="irlBox" rows="2" placeholder="…or press and hold here, then Paste" aria-label="Paste an irealb:// link here" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
   </div>
   <div class="irl-body" id="irlBody" hidden>
     <div class="irl-side"><input type="search" id="irlSearch" placeholder="Search title, composer, style" autocomplete="off" aria-label="Search songs"><ul id="irlList" class="irl-list" role="listbox" aria-label="Songs"></ul></div>

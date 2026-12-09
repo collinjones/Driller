@@ -38,7 +38,7 @@
   .tempo-row > label { color: var(--dim); flex: 1; }
   .tempo-row input[type=range] { width: 100px; }
   .tempo-row .val { min-width: 54px; }
-  button.tap { padding: 3px 10px; font-size: 12px; border-radius: 6px; min-width: 44px; user-select: none; touch-action: manipulation; }
+  button.tap { padding: 3px 0; font-size: 12px; border-radius: 6px; width: 52px; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; touch-action: manipulation; } /* one width, whatever the count says */
   button.tap.on { border-color: var(--accent); color: var(--accent); }
   select, input[type=number], input[type=text], textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
   select { max-width: 190px; }
@@ -52,7 +52,9 @@
   main > .now { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .chordbox { display: flex; flex-direction: column; justify-content: center; min-height: 170px; position: relative; }
-  .beats { display: flex; gap: 8px; margin-bottom: 8px; }
+  .beats { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; min-height: 16px; }
+  .beat-dots { display: flex; gap: 8px; }
+  .bar-num { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .beats i { width: 14px; height: 14px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line); }
   .beats i.on { background: var(--accent); border-color: var(--accent); }
   .beats i.slot { border-color: var(--dim); }
@@ -68,6 +70,10 @@
   .stepper { position: absolute; right: 12px; bottom: 10px; display: flex; align-items: center; gap: 4px; }
   .stepper[hidden] { display: none; }
   .step-btn { padding: 2px 10px; font-size: 18px; line-height: 20px; background: var(--panel2); }
+  /* the arrow drawn, not a ‹ › glyph: a font sits those low and off centre */
+  .step-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 26px; font-size: 0; }
+  .step-btn::before { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateX(1.5px) rotate(45deg); }
+  #stepNext::before { transform: translateX(-1.5px) rotate(-135deg); }
   .chordbox .targets { padding-right: 130px; } /* clear of the stepper */
   .step-pos { min-width: 44px; text-align: center; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; cursor: default; }
   .targets { margin-top: 8px; color: var(--dim); font-size: 13px; line-height: 18px; height: 90px; overflow-y: auto; } /* three lines, fixed: the chord box keeps its height as the text changes */
@@ -821,8 +827,6 @@ dialog { max-width: calc(100vw - 24px); }
 @media (max-width: 1420px) {
   header { gap: 8px 10px; padding: 10px 14px; }
   header h1 span { display: none; }
-  header .tabs { order: 1; flex: 1 0 100%; } /* the tabs get a row of their own */
-  header .tabs .tab { flex: 1; }
 }
 @media (max-width: 1100px) {
   /* the sidebar keeps its full width: narrower, its segmented controls and labels are cut off (iPad landscape) */
@@ -924,11 +928,19 @@ dialog { max-width: calc(100vw - 24px); }
 .bld-foot .err { flex: 1; min-height: 0; }
 /* iReal Pro songs */
 #irealDlg { width: min(1040px, calc(100vw - 24px)); }
-.irl-file { margin-left: auto; cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; white-space: nowrap; }
+.irl-get { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.irl-get button { padding: 5px 12px; font-size: 13px; white-space: nowrap; }
+.irl-steps { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.irl-box textarea { width: 100%; box-sizing: border-box; margin-top: 6px; resize: none; font: inherit; font-size: 14px; padding: 10px 12px;
+  background: var(--panel2); color: var(--text); border: 1px dashed var(--line); border-radius: 8px; }
+.irl-box textarea:focus { outline: none; border-color: var(--accent); }
+#irealDlg.irl-drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.irl-file { cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; white-space: nowrap; }
 .irl-file:hover { background: var(--panel2); }
 .irl-file input { display: none; }
 .irl-empty { margin: 14px 0; max-width: 60ch; }
 .irl-body { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 16px; margin-top: 12px; height: min(560px, calc(100vh - 220px)); }
+.irl-body[hidden] { display: none; } /* its grid would override the attribute: no list, no search */
 .irl-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .irl-side input { width: 100%; box-sizing: border-box; }
 .irl-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; border: 1px solid var(--line); border-radius: 8px; }
@@ -1643,7 +1655,10 @@ body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 
 /* ---------------------------------------------------------------- header: the song, its key and the tempo, always in view */
 .now-song { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
-header > .now-song { flex: 10 1 0; min-width: 120px; } /* takes what's left; the song's name gives way first */
+header > .now-song { flex: 10 1 0; min-width: auto; } /* takes what's left; the song's name gives way first */
+/* but keeps enough to read: short of that the header wraps (the tempo's slider took it all, the name and its icon crushed) */
+header .now-song .hs-song { min-width: 120px; }
+header .hdr-transport { margin-left: auto; } /* wrapped to a row of its own, Start keeps to the right */
 .now-song .hs-song, .now-song .hs-bpm { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px;
   background: var(--panel2); border: 1px solid var(--line); color: var(--text); font-size: 13px; min-width: 0; }
 .now-song .hs-song { cursor: pointer; max-width: 260px; }
@@ -1664,12 +1679,37 @@ header > .now-song { flex: 10 1 0; min-width: 120px; } /* takes what's left; the
 .now-song .hs-metro:disabled { cursor: default; }
 .now-song .hs-bpm input[type=range] { width: 120px; margin: 0 4px; accent-color: var(--accent); }
 .now-song .hs-bpm input[type=range][hidden] { display: none; }
+/* the header's Tap: a small key inside the tempo pill, gone while the slider is open (one width, whatever the count says, so
+   counting never moves the pill) */
+header .now-song .hs-tap { flex: none; width: 48px; min-width: 0; min-height: 0; height: 24px; margin: 0 -4px 0 2px; padding: 0; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; border: none; border-radius: 6px;
+  background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font-size: 12px; font-weight: 600; line-height: 24px; cursor: pointer; }
+header .now-song .hs-tap:hover:not(:disabled):not(.on) { color: var(--accent); }
+header .now-song .hs-tap.on { background: var(--accent); color: #0b1320; }
+header .now-song .hs-tap:disabled { opacity: .4; cursor: default; }
+header .now-song .hs-bpm.sliding .hs-tap { display: none; }
+/* the header's metronome: Play ▶ / Stop ■ in the tempo pill, lit while it runs, flashing on each click it sounds */
+header .now-song .hs-play { flex: none; display: inline-grid; place-items: center; width: 26px; min-width: 0; min-height: 0; height: 24px; margin: 0 0 0 2px; padding: 0;
+  border: none; border-radius: 6px; background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); cursor: pointer; }
+header .now-song .hs-play:hover:not(:disabled):not(.on) { color: var(--accent); }
+header .now-song .hs-play.on { background: var(--accent); color: #0b1320; box-shadow: none; }
+header .now-song .hs-play:disabled { opacity: .4; cursor: default; }
+.hs-play .tri { width: 0; height: 0; margin-left: 2px; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent currentColor; }
+.hs-play .sq { width: 8px; height: 8px; border-radius: 1px; background: currentColor; }
+.hs-play.tick { animation: metro-tick .14s ease-out; }
+.hs-play.tick.down { animation-name: metro-down; }
+@keyframes metro-tick { 0% { filter: brightness(1.35); } }
+@keyframes metro-down { 0% { background: #fff; transform: scale(.9); } }
+@media (prefers-reduced-motion: reduce) { .hs-play.tick.down { animation-name: metro-tick; } }
+/* each tap: a flash of white and a press, on either Tap */
+.hs-tap.hit, .tap.hit { animation: tap-hit .22s ease-out; }
+@keyframes tap-hit { 0% { transform: scale(.88); background: #fff; color: #0b1320; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .hs-tap.hit, .tap.hit { animation-name: tap-flash; } @keyframes tap-flash { 0% { background: #fff; color: #0b1320; } } }
 .now-song .hs-bpm.sliding input[type=number] { cursor: default; }
 .now-song .hs-bpm.sliding input[type=number]:focus { outline: none; }
 @media (max-width: 820px) { .now-song .hs-bpm input[type=range] { width: 80px; } }
 body.monitor .now-song { display: none; }
 @media (max-width: 820px) { .now-song .hs-song { max-width: 200px; } }
-@media (max-width: 560px) { .now-song .hs-song { max-width: 130px; } .now-song .hs-bpm > span:last-child { display: none; } }
+@media (max-width: 560px) { .now-song .hs-song { max-width: 130px; } .now-song .hs-bpm > span { display: none; } }
 
 /* ---------------------------------------------------------------- folded cards: an on/off light, no words */
 .sec-flags { display: inline-flex; gap: 5px; margin-left: auto; flex: none; }
@@ -1860,7 +1900,6 @@ header .hdr-tools .icon-btn.ghost, header > .tabs .tab { height: auto; padding: 
 header > .tabs .tab { gap: 6px; font-size: 13px; }
 header > .tabs .tab-art.mon-art svg, header .hdr-tools .icon-btn .ico { width: 15px; height: 15px; }
 header > .tabs .tab:not([aria-selected=true]):hover { background: var(--panel2); }
-@media (max-width: 1420px) { header > .tabs { height: 32px; } }
 header .hdr-tools .icon-btn, header .inst-btn { display: inline-flex; align-items: center; justify-content: center; }
 header .hdr-tools > .popwrap { display: flex; align-items: stretch; }
 #mixPanel .mix-lbl { display: inline-flex; align-items: center; gap: 8px; }
@@ -2035,35 +2074,120 @@ body.walking #autoOctaveRow { display: none; }
 header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
 @media (pointer: coarse) { header { --hh: 40px; } }
 
+/* ---------------------------------------------------------------- the tabs along the bottom
+   On a touch screen (iPad, iPhone) and in any window too narrow for the tabs to share the header's row, the tabs are
+   a bar fixed along the bottom, icon over name, under the thumb; the page keeps clear of it. A wide desktop window
+   keeps them in the header. */
+@media (pointer: coarse), (max-width: 1420px) {
+  header > .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 26; height: auto; margin: 0; border-radius: 0;
+    border-width: 1px 0 0; background: var(--bg); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 6px; }
+  header > .tabs .tab { flex: 1 1 0; min-width: 0; height: 48px; flex-direction: column; gap: 3px; padding: 0 2px; font-size: 11px; border-radius: 9px; }
+  header > .tabs .tab-art.mon-art svg { width: 18px; height: 18px; }
+  body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+}
+
+/* ---------------------------------------------------------------- the header in a narrower window: one row, then two, never more
+   The tabs gone to the bottom, the song and tempo take what's left of the row and give way rather than wrap: the song's
+   name first (to an ellipsis), then the tempo's slider. Down to 960px that's one row (the tuner its icon alone, its name
+   in the hover); narrower, two: logo, instrument, tools, then the tuner and MIDI at the right; the song and tempo, then
+   Pause and Start at the right. A zero-height break (::after, its margin the gap between the rows) splits them. */
+@media (min-width: 601px) {
+  /* the song and the tempo side by side, sharing one stretch: the song's pill takes the room, the tempo keeps its own
+     width (its slider short, and only when the metronome has it open) and gives way only when the song can't */
+  header > .now-song { flex: 1 1 0; min-width: 0; }
+  header .now-song .hs-song { flex: 1 1 0; min-width: 72px; max-width: none; }
+  header .now-song .hs-song b { flex: 0 1 auto; }
+  header .now-song .hs-bpm { flex: 0 1 auto; min-width: 0; }
+  header .now-song .hs-bpm input[type=range] { width: 140px; flex: 0 1 140px; min-width: 40px; }
+}
+/* a wide window, the tabs in the header too: the song's pill no wider than a long name needs; any room left sits before
+   MIDI and Start, at the right */
+@media (min-width: 1421px) { header .now-song .hs-song { max-width: 420px; } }
+@media (min-width: 961px) and (max-width: 1100px) { header .tuner-pill .tuner-name { display: none; } }
+@media (min-width: 601px) and (max-width: 960px) {
+  /* two rows, each filled: logo, instrument, tools, then the song and tempo; under them the tuner and MIDI, then Pause and
+     Start, which grow to fill the row. The Monitor has no song: it all fits one row there. */
+  header { row-gap: 0; }
+  header::after { content: ''; order: 2; flex: 0 0 100%; height: 0; margin-top: 8px; }
+  header > h1, header > .inst-wrap, header > .hdr-tools, header > .now-song { order: 1; }
+  header > .tuner-wrap, header > .midi-pill, header > .more-btn, header > .spacer, header > .hdr-transport { order: 3; }
+  header > .hdr-transport { flex: 1 1 0; margin-left: 0; }
+  header > .hdr-transport button { flex: 1 1 0; }
+  header .tuner-pill .tuner-name { display: none; }
+  body.monitor header::after { display: none; }
+  body.monitor header > .hdr-tools { margin-right: auto; }
+  body.monitor header > .hdr-transport { flex: none; }
+  body.monitor header > .hdr-transport button { flex: none; }
+}
+
 /* ---------------------------------------------------------------- the header on a phone
-   Three rows that keep their shape from tab to tab: the song and tempo; the tools, MIDI and Start; the tabs.
-   What a tab doesn't use keeps its place (visibility, not display), so switching tabs moves nothing. */
+   One row: instrument, the song and key, the tempo, ⋯ and Start (Pause only while playing). The tools, the tuner and
+   MIDI live in the ⋯ sheet (ui/phoneMenu moves them there); the tabs are a bar along the bottom, under the thumb. */
+.more-btn, .more-sheet { display: none; }
 @media (max-width: 600px) {
-  header { gap: 8px; padding: 8px 10px; --hh: 38px; }
-  /* row 1: logo, instrument, then the song and tempo in exactly the rest (so the next item has to wrap) */
-  header > h1, header > .inst-wrap, header > .now-song { order: 1; }
-  header .inst-btn { width: 44px; padding-inline: 0; }
-  header > .now-song { flex: 1 0 calc(100% - 96px); min-width: 0; }
-  header .now-song .hs-song { flex: 1 1 auto; max-width: none; }
-  body.monitor header > .now-song { display: flex; visibility: hidden; }
-  /* row 2: the tools, the tuner, MIDI (it takes what's left), Pause and Start */
-  header > .hdr-tools, header > .tuner-wrap, header > .midi-pill, header > .hdr-transport { order: 2; }
-  header > .hdr-tools { flex: none; }
-  header .hdr-tools .icon-btn.ghost { padding: 0 9px; }
-  body.monitor header #wizardBtn { display: inline-flex; opacity: .3; pointer-events: none; } /* greyed, not gone: the group keeps its width */
-  header > .midi-pill { flex: none; width: var(--hh); min-width: 0; padding: 0; justify-content: center; } /* its light alone; the tip and a tap say more */
-  header > .midi-pill .midi-name { display: none; }
-  header > .midi-pill .dot { width: 10px; height: 10px; }
-  header .hdr-transport { display: flex; gap: 6px; margin-left: auto; }
+  header { gap: 6px; padding: 8px 10px; --hh: 38px; flex-wrap: nowrap; }
+  header > h1 { display: none; }
+  header .inst-btn { width: 40px; padding-inline: 0; }
+  header > .now-song { flex: 1 1 0; min-width: 0; gap: 6px; }
+  header .now-song .hs-song { padding-inline: 10px; }
+  header .now-song .hs-song .hs-ico { display: none; } /* the name's room */
+  body.monitor header > .now-song { display: flex; visibility: hidden; } /* the Monitor has none: its room stays, so ⋯ keeps its place */
+  /* the song and the tempo share what's left, side by side, neither wrapping: the song's pill takes the room, giving way to
+     its name's ellipsis; the tempo keeps its own width (its slider short, only when the metronome has it open) */
+  header .now-song .hs-song { flex: 1 1 0; min-width: 72px; max-width: none; overflow: hidden; }
+  header .now-song .hs-bpm { flex: 0 1 auto; padding-inline: 8px; gap: 4px; }
+  header .now-song .hs-bpm #hdrTempoSlide { flex: 0 1 90px; width: 90px; min-width: 36px; margin: 0 2px; }
+  header .now-song .hs-bpm > span { display: none; }
+  header .now-song #hdrTempo { flex: none; width: 3ch; min-height: 0; padding: 0; margin: 0; text-align: right; }
+  header > .spacer { display: none; }
+  /* ⋯: MIDI's light on its corner, and the tuner's red dot while it listens */
+  header .more-btn { display: inline-flex; position: relative; flex: none; width: var(--hh); height: var(--hh); padding: 0; border-radius: var(--hr);
+    background: var(--panel); border: 1px solid var(--line); color: var(--text); }
+  header .more-btn .ico { width: 16px; height: 16px; }
+  .more-btn .more-light { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+  .more-btn.midi-ok .more-light { background: var(--good); }
+  .more-btn.midi-err .more-light { background: var(--bad); }
+  .more-btn.listening::after { content: ''; position: absolute; bottom: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+  header .hdr-transport { display: flex; gap: 6px; flex: none; }
   header .hdr-transport button { padding-inline: 12px; }
+  body:not([data-phase=playing]) header #pauseBtn { display: none; } /* nothing to pause till it plays */
   header #pauseBtn { font-size: 0; width: var(--hh); padding: 0; } /* the symbol alone */
   header #pauseBtn::before { content: '\23F8\FE0E'; font-size: 15px; }
   header #pauseBtn.resume::before { content: '\25B6\FE0E'; font-size: 12px; }
-  header #startBtn { min-width: 84px; }
-  /* row 3: the tabs, a full-width bar of icon-over-name buttons */
-  header > .tabs { order: 3; flex: 1 0 100%; height: 50px; }
-  header > .tabs .tab { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 3px; padding: 0 2px; font-size: 11px; }
-  header > .tabs .tab-art.mon-art svg { width: 17px; height: 17px; }
+  header #startBtn { min-width: 72px; }
+  /* the ⋯ sheet: rises from the bottom over a dimmed page */
+  .more-sheet:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 40; }
+  .more-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); }
+  .more-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: 85vh; overflow-y: auto; box-sizing: border-box;
+    background: var(--panel); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -12px 32px rgba(0, 0, 0, .5); }
+  .more-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .more-head h3 { margin: 0; }
+  .more-body { display: flex; flex-direction: column; gap: 10px; }
+  /* in the sheet, every tool a full-width row with its name */
+  .more-body .hdr-tools { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 0; border: none; background: none; }
+  .more-body .hdr-tools > .popwrap { display: flex; flex-direction: column; }
+  .more-body .hdr-tools .icon-btn.ghost, .more-body .tuner-pill, .more-body .midi-pill {
+    display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; max-width: none; min-height: 46px; padding: 0 14px; border-radius: 10px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 500; }
+  .more-body .hdr-tools .icon-btn .ico, .more-body .tuner-pill .hs-ico svg { width: 18px; height: 18px; }
+  .more-body .wiz-lbl, .more-body .tuner-pill .tuner-name { display: inline !important; }
+  .more-body .midi-pill .midi-name { display: inline; overflow: hidden; text-overflow: ellipsis; }
+  .more-body .midi-pill .dot { width: 9px; height: 9px; margin: 0 4px; }
+  .more-body .tuner-wrap { display: flex; flex-direction: column; }
+  body.inst-piano .more-body .tuner-wrap, body.monitor .more-body .tuner-wrap { display: none; }
+  .more-body #lessonsBtn { padding: 0 14px; }
+  body[data-phase=playing] header .hs-key { display: none; } /* Pause takes its room: the song's name keeps what's left */
+  /* a popover (the mixer, the tuner) opens in place, under its row */
+  .more-body .popover { position: static; width: auto; margin-top: 6px; box-shadow: none; }
+  .more-body .popover[hidden] { display: none; }
+  /* the Chord card over the solo's staff or the bass line, not squeezed beside it */
+  body:is(.follow, .walk-score) main > .now { grid-template-columns: minmax(0, 1fr); }
+  /* the sidebar's folded cards as chips, as many to a row as fit (stretched to fill it); an open card a row of its own */
+  body:not([data-phase=playing]):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; columns: auto; padding: 10px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec:not([open]) { flex: 1 1 auto; width: auto; }
+  aside > details.sec:not([open]) > summary { min-height: 36px; padding: 5px 10px; gap: 7px; }
 }
 
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen
