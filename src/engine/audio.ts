@@ -14,6 +14,38 @@ export interface SessionOutput {
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 /**
+ * On an iPhone, Web Audio is "ambient" sound: the silent switch mutes it. The band is the point, so it plays as
+ * media does (Safari 16.4+: navigator.audioSession). Older WebKit: a silent <audio> loop, played in the gesture,
+ * moves the page's whole audio session to playback. The iPad app's native side already sets its session.
+ */
+function playThroughSilentSwitch(): void {
+  const nav = navigator as Navigator & { audioSession?: { type: string } };
+  if (nav.audioSession) {
+    try { if (nav.audioSession.type !== 'playback') nav.audioSession.type = 'playback'; } catch { /* not allowed here */ }
+    return;
+  }
+  if (silentLoop || !/iPhone|iPad|iPod/.test(navigator.userAgent) || document.documentElement.classList.contains('ios-app')) return;
+  silentLoop = new Audio(URL.createObjectURL(new Blob([silentWav()], { type: 'audio/wav' })));
+  silentLoop.loop = true;
+  silentLoop.setAttribute('playsinline', '');
+  void silentLoop.play().catch(() => { silentLoop = null; }); // try again on the next gesture
+}
+let silentLoop: HTMLAudioElement | null = null;
+
+/** Half a second of silence as a WAV file: 8 kHz, mono, 8-bit (128 is silence). */
+export function silentWav(samples = 4000): ArrayBuffer {
+  const buf = new ArrayBuffer(44 + samples);
+  const v = new DataView(buf);
+  const str = (at: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + samples, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, samples, true);
+  for (let i = 0; i < samples; i++) v.setUint8(44 + i, 128);
+  return buf;
+}
+
+/**
  * An output timestamp, if it can be trusted: its performanceTime on performance.now()'s clock (within a second of
  * now) and its contextTime near the context's own. WebKit in the iPad app reports performanceTime on another time
  * base (the page then sat a quarter of an hour in the past: bar -457, nothing moving), so it's checked, not assumed.
@@ -43,13 +75,34 @@ export class AudioEngine {
     return this._ctx;
   }
 
-  /** Create or resume the AudioContext. Call from a user gesture. */
+  /** True once the context runs: its clock moves and what's scheduled is heard. */
+  get running(): boolean { return this._ctx?.state === 'running'; }
+
+  /**
+   * Create or resume the AudioContext. Call from a user gesture. Anything not running is resumed, not only
+   * 'suspended': iOS WebKit also leaves a context 'interrupted' (a call, another app's audio, a context made
+   * outside a gesture it counts), where its clock stands still and the band never moves.
+   */
   ensure(): AudioContext {
-    if (this._ctx) {
-      if (this._ctx.state === 'suspended') void this._ctx.resume();
-      return this._ctx;
+    const ctx = this._ctx ?? this.create();
+    playThroughSilentSwitch();
+    if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+    if (!this.primed) {
+      // WebKit opens the output only once a sound is started inside the gesture: one silent sample
+      this.primed = true;
+      const src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      src.connect(ctx.destination);
+      src.start(0);
     }
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    return ctx;
+  }
+  private primed = false;
+
+  private create(): AudioContext {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    let ctx: AudioContext;
+    try { ctx = new Ctx({ latencyHint: 'interactive' }); } catch { ctx = new Ctx(); } // older WebKit takes no options
     this._ctx = ctx;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;

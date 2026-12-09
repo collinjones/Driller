@@ -4385,12 +4385,12 @@ try {
       out.played = { down: n('.sp.down'), alt: n('.sp.alt'), good: n('.sp.good'), same: !!fret.querySelector('.sp.down.good') };
       app.noteOff(40);
       const vis = (el) => !!el && getComputedStyle(el).display !== 'none';
-      out.bar = { same: vis(fret.parentElement.querySelector('.fret-same')), show: vis(fret.parentElement.querySelector('.fret-show').closest('.fret-grp')), on: fret.parentElement.querySelector('[data-fsame][aria-checked=true]')?.dataset.fsame };
-      fret.parentElement.querySelector('[data-fsame=all]').click();
+      out.bar = { same: vis(fret.closest('.piano-card').querySelector('.fret-same')), show: vis(fret.closest('.piano-card').querySelector('.fret-show').closest('.fret-grp')), on: fret.closest('.piano-card').querySelector('[data-fsame][aria-checked=true]')?.dataset.fsame };
+      fret.closest('.piano-card').querySelector('[data-fsame=all]').click();
       app.noteOn(40, 90, performance.now());
       out.all = { down: n('.sp.down'), saved: app.settings.walkSame, monitorKept: app.settings.fretSame };
       app.noteOff(40);
-      fret.parentElement.querySelector('[data-fsame=one]').click();
+      fret.closest('.piano-card').querySelector('[data-fsame=one]').click();
       await sleep(10);
       // following a line (a session's plan): A♭2 where the plan has it (the D string's 6th), not where a fresh hand
       // would go (the G string's 1st); a note off the plan, by the hand
@@ -4403,7 +4403,7 @@ try {
       await sleep(10);
       // Scale (Box) and Next note: stepping through the chords, the chord's scale in a box where the line is, its next note ringed
       for (const [id, v] of [['preset', '251-long'], ['key', 'C']]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); }
-      const bar = fret.parentElement;
+      const bar = fret.closest('.piano-card');
       bar.querySelector('[data-wscale=box]').click(); bar.querySelector('[data-wahead=on]').click();
       const view = () => {
         const roots = [...fret.querySelectorAll('.sp.sc.root')].map((d) => +d.dataset.m % 12);

@@ -3,7 +3,7 @@
 import { allSpots, fretMarker, handStep, placeNote, type Box, type Hand, type Spot } from '../core/fretboard';
 import type { Instrument } from '../core/instrument';
 import { pretty } from './format';
-import type { Flash, Hints, InstrumentView, KeyState } from './keyboardView';
+import { revealSpan, type Flash, type Hints, type InstrumentView, type KeyState } from './keyboardView';
 
 type SpotEl = HTMLDivElement & { _t?: ReturnType<typeof setTimeout>; _fade?: ReturnType<typeof setTimeout> };
 
@@ -78,6 +78,7 @@ export class FretboardView implements InstrumentView {
     const y = (s: number) => ((n - 1 - s + 0.5) / n) * 100; // the lowest string at the bottom, as you look down at it
     this.el.innerHTML = '';
     this.el.style.setProperty('--strings', String(n));
+    this.el.style.setProperty('--frets', String(frets)); // its least width, when the window is narrow
     const neck = document.createElement('div');
     neck.className = 'neck';
     let html = `<div class="nut" style="left:${NUT}%"></div>`;
@@ -294,6 +295,7 @@ export class FretboardView implements InstrumentView {
     const a = lo >= 1 ? NUT + (lo - 1) * fw : Math.max(0, lo) * NUT, b = NUT + hi * fw; // below fret 1: into the open strings' column
     box.style.transition = ms > 0 ? `left ${ms}ms ${ease}, width ${ms}ms ${ease}` : 'none';
     Object.assign(box.style, { left: a + '%', width: b - a + '%' });
+    revealSpan(this.el, a, b, ms > 0); // a cropped neck (a phone) follows the box
   }
 
   /** A note played on the neck: one string rings, the one a hand would likely use (`pick`; the spot lit, with One), as a faint blur from its fret to the bridge that dies away, longer on a bass; `damp` stops it. */

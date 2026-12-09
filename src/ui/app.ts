@@ -430,6 +430,9 @@ export class App {
       run: s.mode !== 'lines' || !runsOn(s) ? undefined : this.runConfig(chart),
     });
     this.session.start();
+    if (!this.audio.running) setTimeout(() => { // the browser held the sound back: say so, rather than a silent band
+      if (this.session && !this.audio.running) this.setFeedback({ tone: 'miss', main: '', sub: 'No sound yet: the browser is holding the audio back. Tap the page once.', log: '' });
+    }, 900);
     this.fretboard.setPlan(this.walkPlan(chart)); // Walking on a neck: the notes played go where the tab has them
     // where this session is in the line (the count-in: before its first note), not where the last one stopped
     this.scoreNow = this.scoreSolo ? this.scoreSolo.indexAt(this.session.heardBeat() + 0.02) : -1;
@@ -2142,7 +2145,11 @@ export class App {
     $('calBtn').addEventListener('click', () => this.calibrate());
     $('sumClose').addEventListener('click', () => $<HTMLDialogElement>('summary').close());
     $('sumAgain').addEventListener('click', () => { $<HTMLDialogElement>('summary').close(); this.start(); });
-    document.addEventListener('pointerdown', () => this.audio.ensure(), { once: true });
+    // Sound needs a gesture the browser counts: iOS counts touchend and click, not pointerdown. Every gesture
+    // tries until the context runs, and again whenever it stops (the phone locked, a call, another app's audio).
+    const wake = () => { if (!this.audio.running) this.audio.ensure(); };
+    for (const ev of ['pointerdown', 'touchend', 'click', 'keydown'] as const) document.addEventListener(ev, wake, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.audio.ready) this.audio.ensure(); });
 
     // Space starts, then pauses/resumes or stops (the Space bar setting); not while typing in the chart box
     window.addEventListener('keydown', (e) => {

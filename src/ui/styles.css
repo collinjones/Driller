@@ -2028,3 +2028,48 @@ body.walking #autoOctaveRow { display: none; }
   border: 2px dotted #fff; z-index: 1; }
 .fret .sp.ahead:not(.sc):not(.down) > * { display: none; }
 .fret .sp.ahead.sc:not(.down) { outline: 2px dotted #fff; outline-offset: 5px; z-index: 1; }
+
+/* ---------------------------------------------------------------- the header's tool group on a touch screen
+   The group's buttons fill its frame and never grow past it: the touch rule's 36px minimum made them taller than
+   the frame, and their icons sat below its middle. Touch screens get a taller header row instead. */
+header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
+@media (pointer: coarse) { header { --hh: 40px; } }
+
+/* ---------------------------------------------------------------- the header on a phone
+   Three rows that keep their shape from tab to tab: the song and tempo; the tools, MIDI and Start; the tabs.
+   What a tab doesn't use keeps its place (visibility, not display), so switching tabs moves nothing. */
+@media (max-width: 600px) {
+  header { gap: 8px; padding: 8px 10px; --hh: 38px; }
+  /* row 1: logo, instrument, then the song and tempo in exactly the rest (so the next item has to wrap) */
+  header > h1, header > .inst-wrap, header > .now-song { order: 1; }
+  header .inst-btn { width: 44px; padding-inline: 0; }
+  header > .now-song { flex: 1 0 calc(100% - 96px); min-width: 0; }
+  header .now-song .hs-song { flex: 1 1 auto; max-width: none; }
+  body.monitor header > .now-song { display: flex; visibility: hidden; }
+  /* row 2: the tools, the tuner, MIDI (it takes what's left), Pause and Start */
+  header > .hdr-tools, header > .tuner-wrap, header > .midi-pill, header > .hdr-transport { order: 2; }
+  header > .hdr-tools { flex: none; }
+  header .hdr-tools .icon-btn.ghost { padding: 0 9px; }
+  body.monitor header #wizardBtn { display: inline-flex; opacity: .3; pointer-events: none; } /* greyed, not gone: the group keeps its width */
+  header > .midi-pill { flex: none; width: var(--hh); min-width: 0; padding: 0; justify-content: center; } /* its light alone; the tip and a tap say more */
+  header > .midi-pill .midi-name { display: none; }
+  header > .midi-pill .dot { width: 10px; height: 10px; }
+  header .hdr-transport { display: flex; gap: 6px; margin-left: auto; }
+  header .hdr-transport button { padding-inline: 12px; }
+  header #pauseBtn { font-size: 0; width: var(--hh); padding: 0; } /* the symbol alone */
+  header #pauseBtn::before { content: '\23F8\FE0E'; font-size: 15px; }
+  header #pauseBtn.resume::before { content: '\25B6\FE0E'; font-size: 12px; }
+  header #startBtn { min-width: 84px; }
+  /* row 3: the tabs, a full-width bar of icon-over-name buttons */
+  header > .tabs { order: 3; flex: 1 0 100%; height: 50px; }
+  header > .tabs .tab { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 3px; padding: 0 2px; font-size: 11px; }
+  header > .tabs .tab-art.mon-art svg { width: 17px; height: 17px; }
+}
+
+/* ---------------------------------------------------------------- the piano and the neck on a narrow screen
+   Keys and frets keep a width a finger can read (20px a white key, 34px a fret): narrower than that, the strip
+   is cropped and scrolls sideways, opening on the middle of the piano and following what's played. */
+.inst-scroll { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+#kbd { min-width: calc(var(--whites, 36) * 20px); }
+#fret { min-width: calc(var(--frets, 24) * 34px + 40px); }
+.inst-scroll { padding-top: 12px; margin-top: -12px; } /* a scroller clips up and down too: room for a range handle's knob, above the keys */

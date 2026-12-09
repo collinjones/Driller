@@ -34,6 +34,19 @@ export interface InstrumentView {
   setHandles(handles: Handle[] | null, cb?: { move: (id: Handle['id'], m: number) => void; end?: () => void } | null): void;
 }
 
+/**
+ * On a narrow screen the piano and the neck keep keys and frets wide enough to read, and their strip scrolls
+ * (`#instScroll`) rather than squeezing them. This brings the span from `a` to `b` (% of `el`'s width) into view,
+ * centred, if it isn't already; nothing when the strip isn't cropped (a wide window).
+ */
+export function revealSpan(el: HTMLElement, a: number, b: number, smooth = false): void {
+  const sc = el.parentElement;
+  if (!sc || sc.scrollWidth <= sc.clientWidth + 1) return;
+  const w = el.offsetWidth, x0 = (a / 100) * w, x1 = (b / 100) * w, view = sc.clientWidth;
+  if (x0 >= sc.scrollLeft - 1 && x1 <= sc.scrollLeft + view + 1) return;
+  sc.scrollTo({ left: (x0 + x1) / 2 - view / 2, behavior: smooth ? 'smooth' : 'auto' });
+}
+
 export class KeyboardView implements InstrumentView {
   private keys = new Map<number, HTMLDivElement & { _t?: ReturnType<typeof setTimeout> }>();
   private lastStrong = '';
@@ -48,6 +61,7 @@ export class KeyboardView implements InstrumentView {
     el.innerHTML = '';
     const whites: number[] = [];
     for (let m = lo; m <= hi; m++) if (!BLACK.has(m % 12)) whites.push(m);
+    el.style.setProperty('--whites', String(whites.length)); // its least width, when the window is narrow
     const ww = 100 / whites.length;
     for (let m = lo; m <= hi; m++) {
       const black = BLACK.has(m % 12);
@@ -73,11 +87,25 @@ export class KeyboardView implements InstrumentView {
     this.zoneLayer.className = 'zones';
     el.appendChild(this.zoneLayer);
     this.initDrag();
+    // cropped (a phone): open on the middle two octaves, and again when the strip's width changes (turned)
+    const sc = el.parentElement;
+    if (sc) new ResizeObserver(() => this.reveal(48, 72)).observe(sc);
   }
+
+  /** Bring keys lo–hi into view when the piano is cropped (`revealSpan`). */
+  reveal(lo: number, hi: number, smooth = false): void { revealSpan(this.el, this.pct(lo, false), this.pct(hi, true), smooth); }
+  private followAt = 0;
 
   get isDragging(): boolean { return this.dragging !== null; }
 
-  set(m: number, state: KeyState, on: boolean): void { this.keys.get(m)?.classList.toggle(state, on); }
+  set(m: number, state: KeyState, on: boolean): void {
+    this.keys.get(m)?.classList.toggle(state, on);
+    // a key lit off the cropped strip: it scrolls there, at most every 600 ms (both hands lit far apart don't fight)
+    if (on && (state === 'down' || state === 'lh') && performance.now() - this.followAt > 600) {
+      this.followAt = performance.now();
+      this.reveal(m, m, true);
+    }
+  }
 
   flash(m: number, cls: Flash): void {
     const k = this.keys.get(m);
@@ -138,6 +166,7 @@ export class KeyboardView implements InstrumentView {
       k.classList.toggle('edge-lo', !!range && m === range.lo);
       k.classList.toggle('edge-hi', !!range && m === range.hi);
     }
+    if (range) this.reveal(range.lo, range.hi);
   }
 
   /**
@@ -154,6 +183,7 @@ export class KeyboardView implements InstrumentView {
       return `<div class="zone ${z.cls}" style="left:${a}%;width:${b - a}%"><span>${z.label}</span></div>`;
     }).join('');
     if (this.zoneLayer.innerHTML !== html) this.zoneLayer.innerHTML = html;
+    if (zones?.length) this.reveal(Math.min(...zones.map((z) => z.lo)), Math.max(...zones.map((z) => z.hi)), true);
   }
 
   /** Where key m starts (or ends), in % of the keyboard's width. */
