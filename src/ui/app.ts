@@ -1184,10 +1184,7 @@ export class App {
     if (s.mode === 'walking') {
       // Walking: each stop's root (a slash chord's bass), where a bass walks (G1–F♯2)
       const n = WALK_LO + mod(bassPc(chord) - WALK_LO, 12);
-      if (show) {
-        this.keyboard.showHints({ targets: [bassPc(chord)], notes: [n], label });
-        $('targets').innerHTML = `${pretty(chord.sym)}: walk from the ${chord.bass ? 'bass note' : 'root'}, <b>${spelled([n])}</b>`;
-      }
+      if (show) this.keyboard.showHints({ targets: [bassPc(chord)], notes: [n], label }); // the root lit on the neck; no words under the chord
       return [n];
     }
     // Lines (and the invented solo, which lands on guide tones): the drill's line, nearest target to nearest target
@@ -2256,15 +2253,15 @@ export class App {
     this.tuner?.instrumentChanged();
   }
 
-  /** The fretboard's bar (Monitor): box or whole neck, and which box. */
+  /** The fretboard's bar: a Neck button whose popover holds the settings (Monitor: hand position or whole neck, and which; Walking: the chord's scale). */
   private initFretBar(): void {
     const s = this.settings;
     $('fretBar').addEventListener('click', (e) => {
-      const sb = (e.target as HTMLElement).closest<HTMLElement>('[data-fsame]');
-      if (sb) {
+      const sb = (e.target as HTMLElement).closest<HTMLElement>('#fretSame');
+      if (sb) { // Display identical notes: on = every place (all), off = the likeliest one
         sb.blur();
-        if (s.mode === 'walking') s.walkSame = sb.dataset.fsame as Settings['walkSame'];
-        else s.fretSame = sb.dataset.fsame as Settings['fretSame'];
+        const same = sb.getAttribute('aria-pressed') === 'true' ? 'one' : 'all';
+        if (s.mode === 'walking') s.walkSame = same; else s.fretSame = same;
         saveSettings(s);
         this.showFretPitch();
         return;
@@ -2317,6 +2314,14 @@ export class App {
     };
     $('fretNarrow').addEventListener('click', () => widen(-1));
     $('fretWider').addEventListener('click', () => widen(1));
+    // every setting behind one Neck button: a popover, closed by a click outside or Escape
+    const panel = $('fretPanel'), more = $('fretMore');
+    const open = (on: boolean) => { panel.hidden = !on; more.setAttribute('aria-expanded', String(on)); more.setAttribute('aria-pressed', String(on)); };
+    open(false);
+    more.addEventListener('click', (e) => { e.stopPropagation(); open(!!panel.hidden); more.blur(); });
+    for (const el of [more, panel]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.addEventListener('pointerdown', () => open(false));
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
     this.showFretPitch();
   }
 
@@ -2328,7 +2333,7 @@ export class App {
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fpitch]')) b.setAttribute('aria-checked', String(b.dataset.fpitch === this.settings.fretPitch));
     const walk = this.settings.mode === 'walking';
     const same = walk ? this.settings.walkSame : this.settings.fretSame; // Walking keeps its own
-    for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fsame]')) b.setAttribute('aria-checked', String(b.dataset.fsame === same));
+    $('fretSame').setAttribute('aria-pressed', String(same === 'all'));
     this.fretboard.setOneSpot(same === 'one', !walk);
     this.fretboard.setQuiet(walk);
     if (this.settings.mode !== 'monitor') this.fretboard.showScale(null); // the Monitor's key scale stays on the Monitor

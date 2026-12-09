@@ -1838,18 +1838,34 @@ body:not(.inst-piano) #lessonsBtn, body:not(.inst-piano) #wizardBtn, body:not(.i
 /* ---------------------------------------------------------------- the fretboard (bass, guitar) */
 body.inst-piano .fret, body.inst-piano .fret-bar, body:not(.inst-piano) #kbd, body:not(.inst-piano) #pianoBar, body:not(.inst-piano) #monRootlessRow { display: none !important; }
 body:not(.monitor):not(.walking) .fret-bar { display: none; }
-body.walking .fret-bar > :not(.fret-same):not(.fret-walk) { display: none !important; } /* Walking: Scale, Next note, Same note */
-body:not(.walking) .fret-bar > .fret-walk { display: none; }
-body.walking .fret-bar .fret-same { margin-left: 0; }
-.fret-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 8px; min-height: 30px; }
-.fret-bar .seg { margin: 0; flex: none; }
-.fret-bar .seg button { flex: none; padding: 3px 12px; }
-.fret-bar .seg button[aria-checked=true] { background: var(--accent); color: #0b1320; }
+body.walking .fret-panel > .fret-grp:not(.fret-same):not(.fret-walk) { display: none !important; } /* Walking: Scale, Notes, Next note, Played note */
+body:not(.walking) .fret-panel > .fret-walk { display: none; }
+body.walking .fret-nokey { display: none !important; } /* Walking has no key to pick */
+/* the bar over the neck: the no-key hint; the Settings button (its popover holds every setting) up on the card name's row, at the right */
+.fret-bar { display: flex; align-items: center; gap: 8px 12px; margin: -4px 0 8px; }
+.fret-bar:has(> .fret-nokey[hidden]), body.walking .fret-bar { margin: 0 0 10px; } /* no hint: no row, only room under the Settings button */
+.fret-bar .fret-nokey { margin-top: 4px; } /* the hint clear of the button too */
+.fret-bar .fret-wrap { position: absolute; top: 5px; right: 12px; z-index: 3; }
+.fret-bar .fret-more { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; padding: 3px 10px; }
+.fret-more .fm-ico { display: inline-flex; } .fret-more .fm-ico svg { width: 14px; height: 14px; }
+.fret-panel { width: max-content; min-width: 300px; display: grid; gap: 10px; }
+.fret-panel h3 { margin: 0; }
+.fret-panel .fret-grp { display: flex; justify-content: space-between; gap: 14px; }
+.fret-panel .seg { margin: 0; flex: none; }
+.fret-panel .seg button { flex: none; padding: 3px 12px; }
+.fret-panel .seg button[aria-checked=true] { background: var(--accent); color: #0b1320; }
 .fret-grp { display: inline-flex; align-items: center; gap: 6px; }
-.fret-lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; margin-right: 2px; }
+.fret-lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; margin-right: 2px; white-space: nowrap; }
 .fret-pos { font-weight: 600; font-size: 13px; gap: 4px; }
-.fret-grp[hidden], .fret-nokey[hidden] { display: none; }
-.fret-bar .fret-same { margin-left: auto; }
+.fret-panel .fret-pos .fret-lbl { margin-right: auto; }
+.fret-grp[hidden], .fret-panel .fret-grp[hidden], .fret-nokey[hidden] { display: none; }
+.fret-panel[hidden] { display: none; } /* its grid would otherwise override [hidden] */
+/* Display Identical Notes: a switch with its words */
+.fret-toggle { display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; padding: 2px 0; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; }
+.fret-toggle .ft-sw { position: relative; flex: none; width: 30px; height: 17px; border-radius: 9px; background: var(--panel2); box-shadow: 0 0 0 1px var(--line) inset; transition: background .15s; }
+.fret-toggle .ft-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
+.fret-toggle[aria-pressed=true] .ft-sw { background: var(--accent); box-shadow: none; }
+.fret-toggle[aria-pressed=true] .ft-sw::after { transform: translateX(13px); background: #0b1320; }
 .fret.glide .sp.down { transition: left .06s linear; }
 .fret-pos .icon-btn { padding: 2px 9px; font-size: 16px; line-height: 1; }
 .fret-pos .fret-val { min-width: 86px; text-align: center; }

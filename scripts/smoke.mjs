@@ -4113,6 +4113,7 @@ try {
       const app = window.__driller.app, out = {};
       app.setInstrument('bass4'); app.setMode('monitor');
       const btn = (v) => $('fretBar').querySelector('[data-fpitch="' + v + '"]');
+      if ($('fretPanel').hidden) $('fretMore').click(); // the settings' popover open
       out.shown = btn('snap').offsetParent !== null && btn('snap').getAttribute('aria-checked') === 'true';
       const ctx = app.audio.ensure();
       const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, 30 / 1200) }); // A1, 30 cents sharp
@@ -4148,14 +4149,14 @@ try {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const app = window.__driller.app, out = {};
       app.setInstrument('bass4'); app.setMode('monitor');
-      const btn = (v) => $('fretBar').querySelector('[data-fsame="' + v + '"]');
+      const setSame = ((v) => { const t = document.getElementById('fretSame'); if ((t.getAttribute('aria-pressed') === 'true') !== (v === 'all')) t.click(); });
       const down = () => [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join();
-      out.def = btn('all').getAttribute('aria-checked');
+      out.def = $('fretSame').getAttribute('aria-pressed');
       app.noteOn(40, 80, performance.now()); await sleep(20); out.all = down();
       // no box: the likeliest place full, the others stepped back
       out.allOp = [...$('fret').querySelectorAll('.sp.down')].map((d) => +getComputedStyle(d).opacity).sort().join();
       app.noteOff(40); await sleep(800);
-      btn('one').click();
+      setSame('one');
       app.noteOn(40, 80, performance.now()); await sleep(20);
       out.one = down();
       { const alts = [...$('fret').querySelectorAll('.sp.alt[data-m="40"]')], lit = $('fret').querySelector('.sp.down');
@@ -4165,14 +4166,14 @@ try {
       app.noteOff(40); out.off = down(); await sleep(800); out.altGone = $('fret').querySelectorAll('.sp.alt').length;
       app.noteOn(38, 80, performance.now()); out.next = down(); app.noteOff(38); await sleep(500);
       out.saved = app.settings.fretSame;
-      btn('all').click();
+      setSame('all');
       app.setInstrument('piano');
       return out;
     })()`);
     // a look: One, an E held, its other places ringed
-    await evaluate(`(() => { const app = window.__driller.app; app.setInstrument('bass4'); app.setMode('monitor'); document.querySelector('[data-fsame="one"]').click(); app.noteOn(40, 80, performance.now()); })()`);
+    await evaluate(`(() => { const app = window.__driller.app; app.setInstrument('bass4'); app.setMode('monitor'); ((v) => { const t = document.getElementById('fretSame'); if ((t.getAttribute('aria-pressed') === 'true') !== (v === 'all')) t.click(); })('one'); app.noteOn(40, 80, performance.now()); })()`);
     await shot('fretsame');
-    await evaluate(`(() => { const app = window.__driller.app; app.noteOff(40); document.querySelector('[data-fsame="all"]').click(); app.setInstrument('piano'); })()`);
+    await evaluate(`(() => { const app = window.__driller.app; app.noteOff(40); ((v) => { const t = document.getElementById('fretSame'); if ((t.getAttribute('aria-pressed') === 'true') !== (v === 'all')) t.click(); })('all'); app.setInstrument('piano'); })()`);
     check(r.allOp === '0.45,0.45,1', 'fretsame: All, no box: one place in full, the others dimmed: ' + r.allOp);
     check(r.def === 'true' && r.all.split(',').length === 3, 'fretsame: All by default, a note at every place: ' + JSON.stringify(r));
     check(r.one.split(',').length === 1 && r.all.split(',').includes(r.one) && r.ringOnSpot && r.off === '', 'fretsame: One lights one place, the string that rings, and lets go: ' + JSON.stringify(r));
@@ -4243,6 +4244,13 @@ try {
       const lit = () => [...$('fret').querySelectorAll('.sp.sc')].map((d) => ({ s: +d.dataset.s, f: +d.dataset.f, m: +d.dataset.m, t: d.textContent, root: d.classList.contains('root'), ct: d.classList.contains('ct') }));
       const out = {};
       app.setInstrument('bass4'); app.setMode('monitor');
+      if (!$('fretPanel').hidden) $('fretMore').click(); // closed, whatever the last section left
+      out.closed = $('fretPanel').hidden && getComputedStyle($('fretPanel')).display === 'none';
+      out.onTitle = Math.abs($('fretMore').getBoundingClientRect().top - $('instCardName').getBoundingClientRect().top) < 12; // on the card name's row
+      $('fretMore').click(); // the settings' popover open, so the checks below can see its rows
+      out.opened = !$('fretPanel').hidden && $('fretMore').getAttribute('aria-expanded') === 'true';
+      $('fretMore').click(); out.hides = getComputedStyle($('fretPanel')).display === 'none'; // a second click hides it
+      $('fretMore').click();
       $('monKeys').querySelector('.mk.on')?.click(); // no key
       app.monitor.setScale('major');
       app.settings.fretShow = 'box'; app.settings.fretBox = -1; app.settings.fretWidth = 5;
@@ -4326,7 +4334,8 @@ try {
       'fretboard: every position of C major, each on its own frets, nut to the top of the neck: ' + r.walk.join(' · '));
     check(r.keyMove === 'Frets 7–11', 'fretboard: a new key keeps the box near where it was: ' + r.keyMove);
     check(r.ring.n === 1 && r.ring.toBridge && r.ring.shape && r.ringGone === 0, 'fretboard: a played note plucks one string, fret to bridge, and it stops when let go: ' + JSON.stringify(r.ring) + ' ' + r.ringGone);
-    check(r.labels === 'Show,Position,Width,Same note,Pitch', 'fretboard: the bar\'s controls are titled: ' + r.labels);
+    check(r.labels === 'Show,Position,Width,Pitch', 'fretboard: the bar\'s controls are titled: ' + r.labels);
+    check(r.closed && r.opened && r.hides && r.onTitle, 'fretboard: the settings sit behind the Settings button, closed till it\'s clicked: ' + JSON.stringify([r.closed, r.opened, r.hides, r.onTitle]));
     check(r.wide.name === 'Frets 7–14' && r.wide.width === '8 frets' && r.wide.stored === 8 && r.wide.span === '7-14', 'fretboard: + widens the box from where it starts: ' + JSON.stringify(r.wide));
     check(r.widest.name === 'Frets 7–18' && r.widest.width === '12 frets' && r.widest.off, 'fretboard: up to an octave: ' + JSON.stringify(r.widest));
     check(r.narrowest.name === 'Frets 7–10' && r.narrowest.width === '4 frets' && r.narrowest.off, 'fretboard: down to 4 frets: ' + JSON.stringify(r.narrowest));
@@ -4582,12 +4591,12 @@ try {
       out.played = { down: n('.sp.down'), alt: n('.sp.alt'), good: n('.sp.good'), same: !!fret.querySelector('.sp.down.good') };
       app.noteOff(40);
       const vis = (el) => !!el && getComputedStyle(el).display !== 'none';
-      out.bar = { same: vis(fret.closest('.piano-card').querySelector('.fret-same')), show: vis(fret.closest('.piano-card').querySelector('.fret-show').closest('.fret-grp')), on: fret.closest('.piano-card').querySelector('[data-fsame][aria-checked=true]')?.dataset.fsame };
-      fret.closest('.piano-card').querySelector('[data-fsame=all]').click();
+      out.bar = { same: vis(fret.closest('.piano-card').querySelector('.fret-same')), show: vis(fret.closest('.piano-card').querySelector('.fret-show').closest('.fret-grp')), on: document.getElementById('fretSame').getAttribute('aria-pressed') === 'true' ? 'all' : 'one' };
+      ((v) => { const t = document.getElementById('fretSame'); if ((t.getAttribute('aria-pressed') === 'true') !== (v === 'all')) t.click(); })('all');
       app.noteOn(40, 90, performance.now());
       out.all = { down: n('.sp.down'), saved: app.settings.walkSame, monitorKept: app.settings.fretSame };
       app.noteOff(40);
-      fret.closest('.piano-card').querySelector('[data-fsame=one]').click();
+      ((v) => { const t = document.getElementById('fretSame'); if ((t.getAttribute('aria-pressed') === 'true') !== (v === 'all')) t.click(); })('one');
       await sleep(10);
       // following a line (a session's plan): A♭2 where the plan has it (the D string's 6th), not where a fresh hand
       // would go (the G string's 1st); a note off the plan, by the hand
@@ -4687,7 +4696,7 @@ try {
     check(r.walk.scale === 0 && !r.walk.box, `walkneck: Walking shows no scale and no box: ${JSON.stringify(r.walk)}`);
     check(r.step === 0, `walkneck: no targets on the neck: ${r.step}`);
     check(r.played.down === 1 && r.played.alt === 0 && r.played.good === 1 && r.played.same, `walkneck: a note played is one dot, its other places not shown: ${JSON.stringify(r.played)}`);
-    check(r.bar.same && !r.bar.show && r.bar.on === 'one', `walkneck: Walking's neck has only the Same note switch, on One: ${JSON.stringify(r.bar)}`);
+    check(r.bar.same && !r.bar.show && r.bar.on === 'one', `walkneck: Walking's neck has only the Display Identical Notes switch, on One: ${JSON.stringify(r.bar)}`);
     check(r.all.down === 3 && r.all.saved === 'all' && r.all.monitorKept === 'all', `walkneck: All lights every place, saved for Walking alone: ${JSON.stringify(r.all)}`);
     check(r.plan1 === '2:5' && r.plan2 === '2:6' && /^\d:\d+$/.test(r.plan3), `walkneck: following a line, notes go where its tab has them; others by the hand: ${[r.plan1, r.plan2, r.plan3].join(' ')}`);
     check(r.walkBar.scale && r.walkBar.ahead, `walkneck: Scale and Next note on Walking's neck bar: ${JSON.stringify(r.walkBar)}`);
