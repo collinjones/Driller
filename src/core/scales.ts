@@ -4,6 +4,7 @@ import { pageBeat, type Chart, type Segment } from './chart';
 import type { Chord } from './chords';
 import { resolvesTo } from './voicingShapes';
 import { mod, spell } from './notes';
+import { labelOf } from './keyScales';
 
 export interface Scale {
   id: string;
@@ -56,6 +57,9 @@ export const shortName = (id: string): string => SHORT[id] ?? getScale(id).name;
 export function scaleNames(scale: Scale, chord: Chord): string[] {
   return scale.rels.map((r, i) => spell(chord.root, scale.degrees[i], r));
 }
+
+/** The scale's degree labels against the major scale: Dorian 1 2 b3 4 5 6 b7, altered 1 b2 #2 3 #4 b6 b7. */
+export const scaleLabels = (scale: Scale): string[] => scale.rels.map((r, i) => labelOf(scale.degrees[i], r));
 
 /** Pitch classes of a scale built on a chord's root. */
 export const scalePcs = (scale: Scale, chord: Chord): number[] => scale.rels.map((r) => mod(chord.root.pc + r, 12));

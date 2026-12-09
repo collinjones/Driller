@@ -50,7 +50,8 @@ export function parseLabel(label: string): { degree: number; semis: number } {
   return { degree, semis: mod(MAJOR[degree - 1] + acc, 12) };
 }
 
-function labelOf(degree: number, semis: number): string {
+/** A note's degree label from its letter degree (1-7) and semitones over the tonic: 3, 3 → 'b3'; 4, 6 → '#4'. */
+export function labelOf(degree: number, semis: number): string {
   const acc = mod(semis - MAJOR[degree - 1] + 6, 12) - 6;
   return ({ '-2': 'bb', '-1': 'b', '0': '', '1': '#' } as Record<string, string>)[acc] + degree;
 }

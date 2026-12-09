@@ -17,9 +17,9 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { chartScales, pickScale, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
+import { chartScales, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
 import { describe, parseChord, spellIn, type Chord } from '../core/chords';
-import { midiName, mod } from '../core/notes';
+import { midiName, mod, simpleName } from '../core/notes';
 import { explainSuggestion, suggestedVoicings } from '../core/autoComp';
 import { applyFormPicks, pickForm, writtenIndexes } from '../core/formPicks';
 import { chartChanges, nextChordOf, type VoicingEvent, type VoicingGrader, type VoicingSummary } from '../core/voicingGrader';
@@ -54,9 +54,10 @@ import { chartExceptions, drillRules, ruleExamples } from '../core/voicingRules'
 import { handHandles, handZones, type Handle } from './handsZones';
 import { KeyboardView, type InstrumentView } from './keyboardView';
 import { FretboardView } from './fretboardView';
-import { BOX_MAX, BOX_MIN, boxNear, neckBoxes, scaleBoxes, tabLine, type Box } from '../core/fretboard';
+import { BOX_MAX, BOX_MIN, boxNear, neckBoxes, rootFingering, scaleBoxes, tabLine, type Box } from '../core/fretboard';
+import { fretDiagram } from './fretDiagram';
 import { keyScale } from '../core/keyScales';
-import { ChordMonitor } from './monitor';
+import { ChordMonitor, degreeStrip } from './monitor';
 import { SetupWizard } from './wizard';
 import { LessonsPanel } from './lessons';
 import { scorePct, type Lesson } from '../core/lessons';
@@ -926,6 +927,11 @@ export class App {
     const tip = $('chartTip');
     const chart = this.session?.cfg.chart ?? this.chart;
     const hide = () => { tip.hidden = true; this.tipAt = null; };
+    // on a neck, with the scales shown: the chord's scale fingered from its root
+    if (beat !== null && label && chart && getInstrument(this.settings.instrument).family !== 'piano' && (runsOn(this.settings) || this.settings.chartScales)) {
+      const html = this.fingeringTip(chart, beat);
+      if (html) { tip.innerHTML = html; tip.classList.remove('why-on'); this.placeTip(beat, label); return; }
+    }
     if (beat === null || !label || !chart || !isVoicingDrill(this.settings.exercise)) { hide(); return; }
     const changes = chartChanges(chart);
     const i = changes.findIndex((ch) => ch.start === beat);
@@ -966,6 +972,32 @@ export class App {
     }
     tip.innerHTML = tabs + body;
     tip.classList.toggle('why-on', why);
+    this.placeTip(beat, label);
+  }
+
+  /**
+   * Bass: a chord's scale (as the chart shows it) fingered from its root: the box from a fret below the root on the
+   * low E string, five frets, each note by degree. '' if the chord has none.
+   */
+  private fingeringTip(chart: Chart, beat: number): string {
+    const seg = chart.segAt(beat);
+    const ch = this.scaleChoices(chart)[seg.index];
+    if (!ch) return '';
+    const inst = getInstrument(this.settings.instrument);
+    const f = rootFingering(inst, seg.chord.root.pc, ch.scale.rels);
+    const labels = scaleLabels(ch.scale);
+    const notes = scaleNames(ch.scale, seg.chord).map(noteLbl).map((n) => /[♭♯𝄫𝄪]/.test(n) ? `<em>${n}</em>` : n).join(' ');
+    const root = noteLbl(seg.chord.root.name);
+    return `<div class="ct-tabs ct-fhead"><b>${pretty(seg.sym)}</b><span>${root} ${ch.scale.name}${ch.overridden ? ' <small>your pick</small>' : ''}</span>`
+      + `<button type="button" class="ct-x" data-close aria-label="Close" title="Close">×</button></div>`
+      + `<div class="ct-fing">${degreeStrip({ labels })}<div class="ct-fnotes">${notes}</div>${fretDiagram(inst, f, labels, labels.length === 7)}`
+      + `<p class="ct-fcap">From ${root} on the ${simpleName(inst.strings[f.root.string])} string, fret ${f.root.fret}: frets ${f.box.lo}–${f.box.hi}</p></div>`
+      + `<p class="ct-start">▶ ${matchMedia('(pointer: coarse)').matches ? 'Tap the chord' : 'Click the chord'} to ${this.session ? 'start again' : 'start'} there</p>`;
+  }
+
+  /** The chord's card beside its chord: placed afresh for a new chord, kept where it was for the same one. */
+  private placeTip(beat: number, label: HTMLElement): void {
+    const tip = $('chartTip');
     tip.hidden = false;
     // A new chord: above it if it fits (else the side with more room, scrolling inside), never over the chord, so
     // the mouse can cross the gap into it. A tab switch: the card's top-left corner stays put and it grows (or shrinks) down and right, sliding up only as far as it must to fit on screen,
@@ -1654,24 +1686,31 @@ export class App {
     this.playedAt.clear(); // the beats were this chart's
     this.suggestCache = null;
     const id = this.settings.exercise;
-    if (runsOn(this.settings)) {
-      // every beat carries run notes; each chord shows its scale, which can be changed with a click
+    // each chord's scale under it, clicked for its notes or another: always on Runs (the run is in it), else the Scales switch
+    const runs = runsOn(this.settings);
+    $('scalesBtn').hidden = runs || this.settings.mode === 'monitor';
+    $('scalesBtn').setAttribute('aria-pressed', String(this.settings.chartScales));
+    let scale: Parameters<ChartView['render']>[2];
+    if (runs || this.settings.chartScales) {
       const choices = this.scaleChoices(c);
-      this.chartView.render(c, () => true, (i) => {
+      scale = (i) => {
         const ch = choices[i];
         const seg = c.segments[i];
         const title = `${noteLbl(seg.chord.root.name)} ${ch.scale.name}: ${scaleNames(ch.scale, seg.chord).map(noteLbl).join(' ')}`
-          + (ch.overridden ? ' (your pick)' : ' (suggested)') + '. Click for others.';
+          + (ch.overridden ? ' (your pick)' : ' (suggested)') + '. Click for its notes, or another.';
         return { name: shortName(ch.scale.id), title, own: ch.overridden };
-      });
+      };
+    }
+    if (runs) {
+      this.chartView.render(c, () => true, scale); // every beat carries run notes
     } else if (isVoicingDrill(id)) {
       const starts = new Set(chartChanges(c).map((ch) => ch.start)); // every chord change and bar line
-      this.chartView.render(c, (b) => starts.has(b));
+      this.chartView.render(c, (b) => starts.has(b), scale);
     } else if (isSoloDrill(id)) {
-      this.chartView.render(c, () => true); // the solo has notes on any beat
+      this.chartView.render(c, () => true, scale); // the solo has notes on any beat
     } else {
       const step = getExercise(id).step;
-      this.chartView.render(c, (b) => (b - c.barAt(b).bar.startBeat) % step === 0);
+      this.chartView.render(c, (b) => (b - c.barAt(b).bar.startBeat) % step === 0, scale);
     }
     this.showShapes();
   }
@@ -1679,6 +1718,8 @@ export class App {
   // ---------------------------------------------------------------- runs (Lines · Runs, Hands together): chord scales
   /** Each chord's scale on this chart: suggested, or the player's pick for this progression. */
   private scaleChoices(chart: Chart, s: Settings = this.settings): ScaleChoice[] {
+    // Comping's practice chords (approach, 13 → alt) shift the positions picks are kept by: suggestions only
+    if (chart.segments.some((sg) => sg.added)) return chartScales(chart);
     const picks = s.scalePicks[s.preset];
     // picks are kept by position in the whole chart: a looped section reads its share, suggested in the whole chart's context
     if (!this.activeLoop() || !this.full) return chartScales(chart, picks);
@@ -1690,15 +1731,22 @@ export class App {
   private openScalePick(i: number, anchor: HTMLElement): void {
     const chart = this.chart;
     const pop = $('scalePick');
-    if (!chart || this.session) return;
+    if (!chart) return;
     const seg = chart.segments[i];
     const choices = this.scaleChoices(chart);
     const ch = choices[i];
     const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    pop.innerHTML = `<h3>${esc(pretty(seg.sym))} · scale for the run</h3>` + scalesFor(seg.chord, ch.suggested).map((sc) =>
-      `<button type="button" data-scale="${sc.id}" class="${sc.id === ch.scale.id ? 'on' : ''}">`
-      + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc.id === ch.suggested ? ' <small>suggested</small>' : ''}</span>`
-      + `<span class="nt">${scaleNames(sc, seg.chord).map(noteLbl).join(' ')}</span></button>`).join('');
+    // while playing it's a reference: the notes, no picking (the session runs on the scales it started with)
+    const added = chart.segments.some((sg) => sg.added);
+    const playing = !!this.session || added;
+    const accs = (names: string[]) => names.map(noteLbl).map((n) => /[♭♯𝄫𝄪]/.test(n) ? `<em>${n}</em>` : n).join(' ');
+    pop.setAttribute('aria-label', 'Scale');
+    pop.innerHTML = `<h3>${esc(pretty(seg.sym))} · ${runsOn(this.settings) ? 'scale for the run' : 'scale'}${playing ? ` <small>${added ? 'suggested over the practice chords' : 'stop to pick another'}</small>` : ''}</h3>`
+      + scalesFor(seg.chord, ch.suggested).filter((sc) => !playing || sc.id === ch.scale.id).map((sc) =>
+        `<button type="button" data-scale="${sc.id}" class="${sc.id === ch.scale.id ? 'on' : ''}"${playing ? ' disabled' : ''}>`
+        + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc.id === ch.suggested ? ' <small>suggested</small>' : ''}</span>`
+        + `<span class="sp-deg">${degreeStrip({ labels: scaleLabels(sc) })}</span>`
+        + `<span class="nt">${accs(scaleNames(sc, seg.chord))}</span></button>`).join('');
     pop.hidden = false;
     const r = anchor.getBoundingClientRect();
     const w = pop.offsetWidth, h = pop.offsetHeight;
@@ -1707,7 +1755,7 @@ export class App {
     Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
     pop.onclick = (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-scale]');
-      if (!b) return;
+      if (!b || playing) return;
       // the pick goes to the whole chord: every bar of it, when it's held over several
       let picks = this.settings.scalePicks[this.settings.preset] ?? {};
       for (let j = i; j < chart.segments.length && chart.segments[j].sym === seg.sym; j++) {
@@ -1814,7 +1862,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
@@ -3283,6 +3331,14 @@ export class App {
       this.settings.chartStitches = !this.settings.chartStitches;
       saveSettings(this.settings);
       this.showStitches();
+    });
+    $('scalesBtn').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.settings.chartScales = !this.settings.chartScales;
+      saveSettings(this.settings);
+      this.closeScalePick();
+      const chart = this.session?.cfg.chart ?? this.chart;
+      if (chart) { this.renderChart(chart); this.refreshStep(); }
     });
     $('shapesBtn').addEventListener('click', () => {
       this.settings.chartShapes = !this.settings.chartShapes;

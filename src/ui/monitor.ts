@@ -4,7 +4,9 @@
 // that belong to the key first, give each chord its Roman numeral, and dot the key's scale on the piano.
 import { identifyChord, intervalName, keySpellings, noteName, scalePcs, tonicName, type ChordReading, type KeyCtx } from '../core/chordId';
 import { SCALE_FAMILIES, familyOf, keyScale, type FamilyId, type KeyScale } from '../core/keyScales';
-import { parseChord } from '../core/chords';
+import { parseChord, type Chord } from '../core/chords';
+import { CHORD_QUALITIES, chordScales, ROOT_NAMES, scaleNotes, splitSymbol } from '../core/chordScales';
+import { mod } from '../core/notes';
 import { rootlessForm, type AbForm } from '../core/voicings';
 import { abBadge, pretty, noteLbl } from './format';
 import type { Settings } from './settings';
@@ -42,7 +44,7 @@ function dots(sc: KeyScale): string {
 }
 
 /** The degree strip: 1 2 ♭3 4 5 6 ♭7. */
-export function degreeStrip(sc: KeyScale): string {
+export function degreeStrip(sc: Pick<KeyScale, 'labels'>): string {
   return `<span class="ms-strip">${sc.labels.map((l) => `<i class="${degClass(l)}">${esc(pretty(l))}</i>`).join('')}</span>`;
 }
 
@@ -112,8 +114,78 @@ export class ChordMonitor {
       hooks.play(h.notes);
       if (!this.held.size) this.read(h.notes);
     });
+    this.initRef();
     this.render();
     this.renderHistory();
+  }
+
+  // ---------------------------------------------------------------- the chord–scale reference
+  /** The reference's chord, parsed (the stored symbol, or G7 if it no longer reads). */
+  private refChord(): Chord {
+    try { return parseChord(this.s.monCsSym); } catch { return parseChord('G7'); }
+  }
+
+  private initRef(): void {
+    const sym = $<HTMLInputElement>('csSym');
+    const setSym = (v: string) => {
+      const t = v.trim().replace(/♭/g, 'b').replace(/♯/g, '#');
+      try { parseChord(t); } catch { sym.classList.add('bad'); return; }
+      sym.classList.remove('bad');
+      this.s.monCsSym = t;
+      this.hooks.save();
+      this.renderRef();
+    };
+    $('csRoots').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-root]');
+      if (b) setSym(b.dataset.root! + splitSymbol(this.s.monCsSym)[1]);
+    });
+    $('csQuals').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q]');
+      if (b) setSym(splitSymbol(this.s.monCsSym)[0] + b.dataset.q!);
+    });
+    sym.addEventListener('change', () => setSym(sym.value));
+    sym.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); setSym(sym.value); sym.blur(); } });
+    sym.addEventListener('input', () => sym.classList.remove('bad'));
+    $('csPlayed').addEventListener('click', () => {
+      const r = this.readings[this.pick];
+      if (r) setSym(r.symbol.replace(/\/.*$/, '')); // the chord itself, not its slash bass
+    });
+    $('csList').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-cs]');
+      if (!b) return;
+      // the scale becomes the key's: dotted on the piano, boxed on the neck from its root
+      const c = this.refChord(), o = chordScales(c)[+b.dataset.cs!];
+      if (!o) return;
+      const pc = mod(c.root.pc + o.shift, 12);
+      this.s.monKey = pc;
+      this.s.fretBox = -1;
+      $<HTMLSelectElement>('monKey').value = String(pc);
+      this.setScale(o.base);
+      this.renderKeys();
+    });
+    this.renderRef();
+  }
+
+  /** Roots, qualities, and the chord's scales: each with its degree strip (the accidentals) and notes spelled from the root. */
+  private renderRef(): void {
+    const c = this.refChord();
+    const [root, q] = splitSymbol(c.sym);
+    $('csRoots').innerHTML = ROOT_NAMES.map((n) =>
+      `<button type="button" class="cs-root${parseChord(n).root.pc === c.root.pc ? ' on' : ''}" data-root="${n}" role="radio" aria-checked="${parseChord(n).root.pc === c.root.pc}">${esc(noteLbl(n))}</button>`).join('');
+    $('csQuals').innerHTML = CHORD_QUALITIES.map((g) => `<div class="cs-grp"><span class="cs-glbl">${g.group}</span>${g.qs.map((x) =>
+      `<button type="button" class="cs-q${x === q ? ' on' : ''}" data-q="${esc(x)}">${esc(noteLbl(root))}${esc(pretty(x))}</button>`).join('')}</div>`).join('');
+    const sym = $<HTMLInputElement>('csSym');
+    if (document.activeElement !== sym) sym.value = c.sym;
+    const k = this.key();
+    const opts = chordScales(c);
+    $('csList').innerHTML = `<div class="cs-head"><b>${esc(prettySymbol(c.sym))}</b> <span>${opts.length} scale${opts.length === 1 ? '' : 's'}, the first choice first. Click one to show it ${this.s.instrument === 'piano' ? 'on the piano' : 'on the neck'}.</span></div>`
+      + opts.map((o, i) => {
+        const on = !!k && k.tonic === mod(c.root.pc + o.shift, 12) && k.mode === o.base;
+        const notes = scaleNotes(o.scale, c.root).map(noteLbl);
+        return `<button type="button" class="cs-row${on ? ' on' : ''}${i === 0 ? ' first' : ''}" data-cs="${i}" title="${esc(scaleTip(o.scale))}">`
+          + `<span class="cs-name"><span><b>${esc(noteLbl(c.root.name))} ${esc(o.scale.name)}</b>${i === 0 ? ' <small>first choice</small>' : ''}</span><i>${esc(o.why)}</i></span>`
+          + `${degreeStrip(o.scale)}<span class="cs-notes">${notes.map((n) => /[♭♯𝄫𝄪]/.test(n) ? `<span class="acc">${esc(n)}</span>` : esc(n)).join(' ')}</span></button>`;
+      }).join('');
   }
 
   /** The key to hear chords in, or null (no key). */
@@ -214,6 +286,7 @@ export class ChordMonitor {
 
   private changed(): void {
     $('monScaleFoot').innerHTML = this.scaleFoot();
+    this.renderRef();
     this.hooks.save();
     this.hooks.keyChanged();
     this.read(this.shown);

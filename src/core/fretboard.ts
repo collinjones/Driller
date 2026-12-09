@@ -123,3 +123,20 @@ export function tabLine(inst: Pick<Instrument, 'strings' | 'frets'>, midis: read
   flush(midis.length);
   return out;
 }
+
+/** A scale's fingering from its root: the box and its notes, each marked if it sounds below the root it starts on. */
+export interface RootFingering { box: Box; root: Spot; spots: (ScaleSpot & { low: boolean })[] }
+
+/**
+ * A scale fingered from its root, as a chord's scale is looked up: the root on the low E string (`anchor`), the box
+ * a fret below it to `width` frets (the tonic's box, as the Monitor's neck shows it), the scale's notes in it. Notes
+ * under the root (on the low E, below its fret) are marked `low`: the fingering starts at the root.
+ */
+export function rootFingering(inst: Pick<Instrument, 'strings' | 'frets' | 'anchor'>, tonic: number, semis: readonly number[], width = BOX_FRETS): RootFingering {
+  const box = scaleBoxes(inst, tonic, semis, width)[0];
+  const low = inst.strings[inst.anchor];
+  const fret = mod(tonic - low, 12);
+  const root: Spot = { string: inst.anchor, fret, midi: low + fret };
+  const spots = scaleSpots(inst, tonic, semis, box).filter((sp) => sp.string >= inst.anchor).map((sp) => ({ ...sp, low: sp.midi < root.midi }));
+  return { box, root, spots };
+}

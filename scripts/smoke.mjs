@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'ireal', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab'];
+const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'feel', 'tap', 'progressions', 'ireal', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -122,6 +122,7 @@ try {
     if (!$('midiOutMine').checked) $('midiOutMine').click();
     if (!$('midiOutAuto').checked) $('midiOutAuto').click();
     if ($('shapesBtn').getAttribute('aria-pressed') === 'false') $('shapesBtn').click();
+    if (!window.__driller.app.settings.chartScales) $('scalesBtn').click(); // each chord's scale under it
     if ($('rangeBtn').getAttribute('aria-pressed') === 'true') $('rangeBtn').click(); // no range handles on the piano
     $('tabTogether').click(); $('lineRuns').click(); // Together opens on Runs
     $('tabComping').click(); $('handLeft').click(); // Comping opens on the left hand, on its defaults
@@ -2853,7 +2854,9 @@ try {
       out.togetherLh = getComputedStyle(document.querySelector('#runHandsRow .hand-tag.lh')).display !== 'none' && $('artRunHands').querySelectorAll('.lh').length > 0;
       $('tabLines').click();
       $('lineTargets').click();
+      $('scalesBtn').click(); // off Runs, the labels are the Scales switch's: off, none
       out.back = S.exercise + ' ' + [...$('exercise').options].length + ' ' + (document.querySelectorAll('#chart button.sc').length === 0);
+      $('scalesBtn').click();
       $('lineRuns').click();
       out.remembered = S.exercise;
       $('tabComping').click();
@@ -4184,6 +4187,74 @@ try {
     check(r.f7.chord === 'F7' && /IV7/.test(r.f7.sub) && !/outside/.test(r.f7.sub), `monscale: F7 in C blues + 3 6 is IV7, in the key: ${JSON.stringify(r.f7)}`);
     check(r.fit.over <= 0 && r.fit.right <= 0 && Math.max(...r.fit.rowsH) <= 40, `monscale: the picker fits the sidebar: ${JSON.stringify(r.fit)}`);
     check(r.reload.stored === 'half-whole', `monscale: the scale is saved: ${JSON.stringify(r.reload)}`);
+  });
+
+  // Chord scales: the Scales switch on any tab, the picker's accidentals, the Monitor's reference, bass fingering on hover
+  await section('chordscales', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__driller.app, S = app.settings, out = {};
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const labels = () => [...document.querySelectorAll('#chart button.sc')].map((b) => b.textContent);
+      $('tabLines').click(); $('lineTargets').click(); set('preset', '251-long'); set('key', 'C');
+      out.lines = { shown: !$('scalesBtn').hidden, labels: labels().join() };
+      document.querySelectorAll('#chart button.sc')[1].click();
+      const pop = $('scalePick');
+      out.pick = { open: !pop.hidden, head: pop.querySelector('h3').textContent, strips: pop.querySelectorAll('.sp-deg .ms-strip').length,
+        rows: pop.querySelectorAll('button[data-scale]').length, alt: pop.querySelector('[data-scale=altered] .nt')?.innerHTML ?? '' };
+      pop.hidden = true;
+      $('scalesBtn').click();
+      out.off = { labels: labels().length, saved: S.chartScales };
+      $('scalesBtn').click();
+      $('tabComping').click();
+      out.comping = { shown: !$('scalesBtn').hidden, labels: labels().length };
+      $('tabMonitor').click();
+      out.card = getComputedStyle($('csCard')).display !== 'none';
+      $('csRoots').querySelector('[data-root=D]').click();
+      $('csQuals').querySelector('[data-q=m7]').click();
+      const rows = () => [...$('csList').querySelectorAll('.cs-row b')].map((b) => b.textContent);
+      out.dm7 = { sym: S.monCsSym, head: $('csList').querySelector('.cs-head b').textContent, rows: rows(), first: $('csList').querySelector('.cs-row.first small')?.textContent,
+        strip: [...$('csList').querySelectorAll('.cs-row')[0].querySelectorAll('.ms-strip i')].map((i) => i.textContent).join(' ') };
+      $('csList').querySelectorAll('.cs-row')[2].click(); // D Phrygian: the key's scale
+      out.phryg = { key: S.monKey, mode: S.monMode, lit: $('csList').querySelector('.cs-row.on b')?.textContent };
+      $('csSym').value = 'G7alt'; $('csSym').dispatchEvent(new Event('change'));
+      out.alt = { rows: rows(), notes: $('csList').querySelector('.cs-notes').textContent, accs: $('csList').querySelectorAll('.cs-notes .acc').length };
+      $('csSym').value = 'Hm7'; $('csSym').dispatchEvent(new Event('change'));
+      out.bad = { cls: $('csSym').classList.contains('bad'), sym: S.monCsSym };
+      app.noteOn(60, 80, performance.now()); app.noteOn(64, 80, performance.now()); app.noteOn(67, 80, performance.now()); app.noteOn(71, 80, performance.now());
+      $('csPlayed').click();
+      [60, 64, 67, 71].forEach((m) => app.noteOff(m));
+      out.played = S.monCsSym;
+      $('monKey').value = '-1'; $('monKey').dispatchEvent(new Event('change'));
+      // bass: hover a chord on Walking for its scale's fingering
+      app.setInstrument('bass4');
+      $('tabWalking').click(); set('preset', '251-long'); set('key', 'C');
+      const sp = document.querySelectorAll('#chart .chords span')[0];
+      sp.scrollIntoView({ block: 'center' });
+      const b = sp.getBoundingClientRect();
+      sp.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: b.left + 6, clientY: b.top + 4 }));
+      await sleep(30);
+      const tip = $('chartTip');
+      out.bass = { shown: !tip.hidden, svg: !!tip.querySelector('svg.fd'), head: tip.querySelector('.ct-fhead span')?.textContent, cap: tip.querySelector('.ct-fcap')?.textContent,
+        root: tip.querySelectorAll('svg.fd .dot.root').length, dots: tip.querySelectorAll('svg.fd .dot').length, labels: labels().length };
+      await sleep(0);
+      return out;
+    })()`);
+    await shot('chordscales-bass');
+    await evaluate(`(() => { document.getElementById('chart').dispatchEvent(new PointerEvent('pointerleave')); window.__driller.app.setInstrument('piano'); })()`);
+    check(r.lines.shown && r.lines.labels.startsWith('Dorian,Mixolydian,Ionian'), `chordscales: Lines · Targets shows each chord's scale, with the Scales switch: ${JSON.stringify(r.lines)}`);
+    check(r.pick.open && /G7 · scale$/.test(r.pick.head) && r.pick.strips === r.pick.rows && r.pick.rows > 3 && /<em>A♭<\/em>/.test(r.pick.alt),
+      `chordscales: the picker shows each scale's degree strip and its accidentals: ${JSON.stringify(r.pick)}`);
+    check(r.off.labels === 0 && r.off.saved === false, `chordscales: Scales off takes them away: ${JSON.stringify(r.off)}`);
+    check(r.comping.shown && r.comping.labels > 0, `chordscales: on Comping too: ${JSON.stringify(r.comping)}`);
+    check(r.card && r.dm7.sym === 'Dm7' && r.dm7.head === 'Dm7' && r.dm7.rows[0] === 'D Dorian' && r.dm7.rows.includes('D Phrygian') && r.dm7.first === 'first choice' && r.dm7.strip === '1 2 ♭3 4 5 6 ♭7',
+      `chordscales: the Monitor's reference lists Dm7's scales, Dorian first: ${JSON.stringify(r.dm7)}`);
+    check(r.phryg.key === 2 && r.phryg.mode === 'phrygian' && r.phryg.lit === 'D Phrygian', `chordscales: a row becomes the key's scale: ${JSON.stringify(r.phryg)}`);
+    check(r.alt.rows.join() === 'G Altered' && r.alt.notes === 'G A♭ B♭ C♭ D♭ E♭ F' && r.alt.accs === 5, `chordscales: any chord typed, its notes and accidentals: ${JSON.stringify(r.alt)}`);
+    check(r.bad.cls && r.bad.sym === 'G7alt', `chordscales: a chord that doesn't read is refused: ${JSON.stringify(r.bad)}`);
+    check(r.played === 'Cmaj7', `chordscales: the chord played fills it in: ${r.played}`);
+    check(r.bass.shown && r.bass.svg && r.bass.head === 'D Dorian' && /fret 10: frets 9–13/.test(r.bass.cap) && r.bass.root >= 1 && r.bass.dots >= 10 && r.bass.labels > 0,
+      `chordscales: on bass, hovering a chord shows its scale fingered from the root: ${JSON.stringify(r.bass)}`);
   });
 
   await section('wizard', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allSpots, BOX_FRETS, boxNear, fretMarker, neckBoxes, scaleBoxes, scaleSpots, spotsOf, tabLine } from './fretboard';
+import { allSpots, BOX_FRETS, boxNear, fretMarker, neckBoxes, rootFingering, scaleBoxes, scaleSpots, spotsOf, tabLine } from './fretboard';
 import { getInstrument, INSTRUMENTS } from './instrument';
 import { keyScale } from './keyScales';
 
@@ -95,5 +95,15 @@ describe('fretboard', () => {
       expect(tabLine(bass, [45])[0]).toEqual({ string: 3, fret: 2, midi: 45 });
     });
   });
+  it('fingers a scale from its root on the low E string, a fret below it, five frets', () => {
+    const f = rootFingering(bass, 0, major); // C major: C at fret 8
+    expect(f.box).toEqual({ lo: 7, hi: 11, deg: 0 });
+    expect(f.root).toEqual({ string: 0, fret: 8, midi: 36 });
+    // B at fret 7 on the E string sounds under the root
+    expect(f.spots.filter((s) => s.low).map((s) => [s.string, s.fret])).toEqual([[0, 7]]);
+    expect(f.spots.every((s) => s.fret >= 7 && s.fret <= 11)).toBe(true);
+    // a 5-string: the same, its low B left out (all under the root)
+    expect(rootFingering(bass5, 0, major).spots.every((s) => s.string >= 1)).toBe(true);
+    expect(rootFingering(bass, 4, major).box).toEqual({ lo: 0, hi: 4, deg: 0 }); // E: open position
+  });
 });
-

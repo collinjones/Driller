@@ -1,7 +1,7 @@
 import { describe as suite, expect, it } from 'vitest';
 import { parseChartText } from './chart';
 import { parseChord } from './chords';
-import { chartScales, fits, getScale, localKey, parsePicks, pickScale, quality, recommendScale, scaleNames, scalesFor } from './scales';
+import { chartScales, fits, getScale, localKey, parsePicks, pickScale, quality, recommendScale, scaleLabels, scaleNames, scalesFor } from './scales';
 
 const rec = (text: string) => chartScales(parseChartText(text)).map((c) => c.scale.id);
 
@@ -10,6 +10,12 @@ suite('chord scales', () => {
     expect(scaleNames(getScale('dorian'), parseChord('Dbm7'))).toEqual(['Db', 'Eb', 'Fb', 'Gb', 'Ab', 'Bb', 'Cb']);
     expect(scaleNames(getScale('altered'), parseChord('G7alt'))).toEqual(['G', 'Ab', 'A#', 'B', 'C#', 'Eb', 'F']);
     expect(scaleNames(getScale('whole-half'), parseChord('Bdim7'))).toEqual(['B', 'C#', 'D', 'E', 'F', 'G', 'Ab', 'A#']);
+  });
+
+  it('labels each degree against the major scale', () => {
+    expect(scaleLabels(getScale('dorian'))).toEqual(['1', '2', 'b3', '4', '5', '6', 'b7']);
+    expect(scaleLabels(getScale('altered'))).toEqual(['1', 'b2', '#2', '3', '#4', 'b6', 'b7']);
+    expect(scaleLabels(getScale('whole-half'))).toEqual(['1', '2', 'b3', '4', 'b5', 'b6', 'bb7', '7']);
   });
 
   it('knows which scales fit a chord', () => {
