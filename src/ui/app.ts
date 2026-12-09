@@ -411,7 +411,10 @@ export class App {
         const g = this.settings;
         return g.mode === 'together' && hand === 'rh' && g.autoNormRh ? [g.autoRhLo / 127, g.autoRhHi / 127] : null;
       },
-      onAutoNote: (m, on, hand) => this.keyboard.set(m, hand === 'lh' ? 'lh' : 'down', on),
+      onAutoNote: (m, on, hand) => {
+        this.keyboard.set(m, hand === 'lh' ? 'lh' : 'down', on);
+        if (on && this.settings.mode === 'walking' && this.settings.walkAhead) this.showWalkNeck(); // where the next goes, from this one
+      },
       pianoOut: this.midiOut.active && s.midiOutAuto ? midiPiano(this.midiOut, this.audio, () => this.settings.midiOutVel) : undefined,
       solo: !soloOn(s) || !isSoloDrill(s.exercise) ? undefined : ((g) => ({
         mix: g.soloMix, seed: g.soloSeed, fresh: g.soloEach === 'new', ...this.soloRangeOf(g), scales: this.scaleChoices(chart, g),
@@ -423,6 +426,9 @@ export class App {
     });
     this.session.start();
     this.fretboard.setPlan(this.walkPlan(chart)); // Walking on a neck: the notes played go where the tab has them
+    // where this session is in the line (the count-in: before its first note), not where the last one stopped
+    this.scoreNow = this.scoreSolo ? this.scoreSolo.indexAt(this.session.heardBeat() + 0.02) : -1;
+    if (s.mode === 'walking') this.showWalkNeck();
     this.sessionStartedAt = performance.now();
     this.scoreHits.clear();
     this.scoreMarks.clear();
@@ -624,6 +630,9 @@ export class App {
     if (s.mode === 'monitor') { this.monitor.noteOn(midi); return; }
     if (!this.session || !this.graded(midi) || this.session.cfg.autoPlay) return;
     for (const r of this.session.noteOn(midi, perfTs)) this.handleResult(r);
+    // a note before the line starts (the count-in) isn't part of it: the line is still to come, from its first note
+    if (s.mode === 'walking' && this.session.heardBeat() < this.session.startBeat - 0.5) this.fretboard.restartPlan();
+    if (s.mode === 'walking' && s.walkAhead) this.showWalkNeck(); // the hand moved: the next note goes where it is
   }
 
   noteOff(midi: number): void {
@@ -3868,7 +3877,9 @@ export class App {
     const wb = this.aheadWait = this.session?.lineWaitBeat() ?? null;
     let next = this.session ? k + 1 : cur;
     if (wb !== null) for (let j = Math.max(0, cur - 2); j < Math.min(shown.total, cur + 8); j++) if (Math.abs(solo.note(j).beat - wb) < 1e-6) { next = j; break; }
-    const sp = s.walkAhead && next < shown.total ? spots[next] : null;
+    // in a session, where it will be played: the tab's place while you follow the tab, else by your hand (FretboardView.aheadOf)
+    // (counting in, the line's first note, where the tab has it, whatever's heard)
+    const sp = !s.walkAhead || next >= shown.total ? null : this.session && k >= 0 ? fb.aheadOf(next) : spots[next];
     fb.showAhead(sp ? { string: sp.string, fret: sp.fret } : null);
   }
 
@@ -3884,7 +3895,13 @@ export class App {
     const shown = this.walkToShow(chart), inst = getInstrument(this.settings.instrument);
     if (this.walkTabbed?.id !== shown.id || this.walkTabbed.inst !== inst.id) {
       const midis = Array.from({ length: shown.total }, (_, k) => shown.solo.note(k).midi - inst.writtenUp);
-      const spots = tabLine(inst, midis);
+      // the notes that start a chord (or a bar of one held on): where the hand moves, if it must
+      const T = chart.totalBeats, at = (b: number) => Math.abs(b) < 1e-6;
+      const changes = Array.from({ length: shown.total }, (_, k) => {
+        const b = mod(shown.solo.note(k).beat, T);
+        return at(b - chart.segAt(b).startBeat) || at(b - chart.barAt(b).bar.startBeat);
+      });
+      const spots = tabLine(inst, midis, changes);
       this.walkTabbed = { id: shown.id, inst: inst.id, spots, tab: { strings: inst.strings, at: (k) => spots[k] } };
     }
     return this.walkTabbed.tab;

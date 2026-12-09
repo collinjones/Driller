@@ -677,9 +677,43 @@ try {
       await play(note(1));
       const w2 = await waitKey(2);
       out.third = w2?.key;
+      // off the tab: its note an octave down (still right); the next note is then shown where that hand would play it
+      const low = note(2) - 12;
+      await play(low);
+      await waitKey(3); await sleep(100);
+      const a = $('fret').querySelector('.sp.ahead');
+      out.off = { played: low, aheadM: a ? +a.dataset.m : null, want: note(3), tab: tabAt(3), at: a ? a.dataset.s + ':' + a.dataset.f : '' };
       out.log = [...document.querySelectorAll('#log div')].reverse().map((d) => d.className + ': ' + d.innerText.replace(/\\s+/g, ' '));
       app.stop(false); await sleep(100);
       $('stopGo').click(); app.settings.walkAhead = false;
+      // the count-in: the next note stays on the line's first (where the tab has it), even with a stray note heard
+      {
+        app.settings.walkAhead = true; set('tempo', 90);
+        $('startBtn').click();
+        const S2 = T.session, seen = new Set(), first = () => tabAt(0);
+        let stray = false;
+        while (S2.heardBeat() < -0.1 && T.session === S2) {
+          if (!stray && S2.heardBeat() > -3) { stray = true; for (const d of [19, 1, 24]) { await play(note(0) + d); seen.add(ahead()); } } // stray notes heard, mid count-in
+          seen.add(ahead()); await sleep(10);
+        }
+        out.countIn = { seen: [...seen], first: first(), stray };
+        // the line's first notes then still go where the tab has them
+        app.noteOn(note(0), 90, performance.now()); await sleep(30);
+        out.countIn.lit0 = [...$('fret').querySelectorAll('.sp.down')].map((d) => d.dataset.s + ':' + d.dataset.f).join();
+        app.noteOff(note(0));
+        app.stop(false); await sleep(100); app.settings.walkAhead = false; set('tempo', 160);
+      }
+      // the screenshot's case, on the neck itself: the tab's open D, D on the G string's 7th, C on its 5th. The open D
+      // played and the beat already on the next note (it lights a moment later): the C is still the tab's, not the A string's 3rd
+      { const fb = app.fretboard;
+        fb.setPlan([{ string: 2, fret: 0, midi: 38 }, { string: 3, fret: 7, midi: 50 }, { string: 3, fret: 5, midi: 48 }]);
+        const at = (i) => { const a = fb.aheadOf(i); return a ? a.string + ':' + a.fret : '-'; };
+        out.race = { before: at(0) };
+        fb.set(38, 'down', true); out.race.d = at(1); out.race.gap = at(2);
+        fb.set(38, 'down', false); fb.set(50, 'down', true); out.race.after = at(2);
+        fb.set(50, 'down', false);
+        fb.setPlan(null); }
+      await sleep(400); // the last notes' verdicts fade from the neck before the next section looks at it
       app.setInstrument('piano'); $('tabComping').click(); await sleep(50);
       out.helpComping = $('stopGoHelp').textContent;
       return out;
@@ -689,6 +723,12 @@ try {
     check(r.afterWrong === 0 && r.log.some((l) => l.startsWith('bad')), `walkstop: a wrong note is graded and it keeps waiting: ${r.afterWrong} / ${r.log.join(' / ')}`);
     check(r.next === 1 && r.third === 2 && !r.log.some((l) => l.startsWith('miss')), `walkstop: the right note goes on, to wait at the next: ${JSON.stringify({ next: r.next, third: r.third, log: r.log })}`);
     check(r.ahead.at0 && r.ahead.at0 === r.ahead.want0 && r.ahead.at1 === r.ahead.want1, `walkstop: Next note is the note the band waits for: ${JSON.stringify(r.ahead)}`);
+    check(r.off.aheadM !== null && (r.off.aheadM - r.off.want) % 12 === 0 && Math.abs(r.off.aheadM - r.off.played) <= 6,
+      `walkstop: off the tab (an octave down), the next note follows the hand, not the tab: ${JSON.stringify(r.off)}`);
+    check(r.countIn.stray && r.countIn.seen.length === 1 && r.countIn.seen[0] === r.countIn.first && r.countIn.lit0 === r.countIn.first,
+      `walkstop: through the count-in the next note stays on the line's first, a stray note heard or not: ${JSON.stringify(r.countIn)}`);
+    check(JSON.stringify(r.race) === JSON.stringify({ before: '2:0', d: '3:7', gap: '3:5', after: '3:5' }),
+      `walkstop: on the tab, the next note is the tab's, even before the beat's note sounds: ${JSON.stringify(r.race)}`);
     check(/new chord/.test(r.helpComping), `walkstop: Comping keeps its own help: ${r.helpComping}`);
   });
 
@@ -1194,8 +1234,9 @@ try {
       app.endStep();
       set('preset', 'blues');
       $('lineSolo').click();
-      for (let i = 0; i < 300 && !$('fbScore').querySelector('svg .vf-stavenote'); i++) await sleep(50);
       const bars = () => [...$('fbScore').querySelectorAll('svg text')].map((t) => t.textContent).filter((t) => /^[A-G]/.test(t));
+      // the solo over the blues drawn (not the last score still up: it has notes too)
+      for (let i = 0; i < 300 && !($('fbScore').querySelector('svg .vf-stavenote') && bars()[0] === 'C7'); i++) await sleep(50);
       out.top = bars().slice(0, 2).join(' ');
       const window0 = JSON.stringify(bars());
       let moved = false, lit = true, any = 0;
@@ -4388,12 +4429,26 @@ try {
       const heard = [], litAuto = [], fb = app.fretboard, au = app.audio, set0 = fb.set, bass0 = au.bass;
       fb.set = function (m, st, on) { if (on && st === 'down') litAuto.push(m); return set0.call(this, m, st, on); };
       au.bass = function (t, m, ...rest) { heard.push(m); return bass0.call(this, t, m, ...rest); };
+      const ahead0 = S.walkAhead; S.walkAhead = true;
       $('startBtn').click();
-      await sleep(2600);
+      // the next note, watched every few ms: always where the tab has the note after the one under the beat (Auto-play
+      // follows the tab), never another place, never missing, even between a beat and its note sounding
+      const bad = [];
+      let fresh = false; // from the session's first frame (the last one's place in the line is still there till then)
+      for (const t0 = performance.now(); performance.now() - t0 < 2600; await sleep(7)) {
+        const k = app.scoreNow, sp = app.walkTabbed?.spots[k + 1];
+        if (k < 0) fresh = true;
+        if (!fresh || k < 0 || !sp || !app.session) continue;
+        const a = $('fret').querySelector('.sp.ahead'), at = a ? a.dataset.s + ':' + a.dataset.f : 'none';
+        if (at !== sp.string + ':' + sp.fret) bad.push(k + ' ' + at + ' (tab ' + sp.string + ':' + sp.fret + ')');
+      }
+      out.aheadSeen = fresh;
       app.stop(false);
+      S.walkAhead = ahead0;
       fb.set = set0; au.bass = bass0;
       S.autoWalk = false; $('autoOctave').click(); set('tempo', 120);
       out.auto = { lit: litAuto.length, offHeard: litAuto.filter((m) => !heard.includes(m)), hidden: getComputedStyle($('autoOctaveRow')).display === 'none' };
+      out.aheadAuto = bad;
       $('tabMonitor').click();
       out.back = { scale: n('.sp.sc') };
       $('monKey').value = '-1'; $('monKey').dispatchEvent(new Event('change')); app.monitor.setScale('major');
@@ -4409,12 +4464,13 @@ try {
     check(r.plan1 === '2:5' && r.plan2 === '2:6' && /^\d:\d+$/.test(r.plan3), `walkneck: following a line, notes go where its tab has them; others by the hand: ${[r.plan1, r.plan2, r.plan3].join(' ')}`);
     check(r.walkBar.scale && r.walkBar.ahead, `walkneck: Scale and Next note on Walking's neck bar: ${JSON.stringify(r.walkBar)}`);
     check(r.idle.sc === 0 && !r.idle.ahead, `walkneck: nothing being played, nothing shown: ${JSON.stringify(r.idle)}`);
-    check(r.dm7.root === '2' && r.dm7.box && r.dm7.sc > 0 && r.dm7.out > 0 && /:1$/.test(r.dm7.ahead), `walkneck: on Dm7, D Dorian in a box, the next note (the root) ringed: ${JSON.stringify(r.dm7)}`);
-    check(r.g7.root === '7' && r.g7.box && /:1$|^3:0:/.test(r.g7.ahead), `walkneck: on G7, its scale's box and next note: ${JSON.stringify(r.g7)}`);
+    check(r.dm7.root === '2' && r.dm7.box && r.dm7.sc > 0 && r.dm7.out > 0 && /:1$|:0:$/.test(r.dm7.ahead), `walkneck: on Dm7, D Dorian in a box, the next note (the root) ringed: ${JSON.stringify(r.dm7)}`);
+    check(r.g7.root === '7' && r.g7.box && /:1$|:0:$/.test(r.g7.ahead), `walkneck: on G7, its scale's box and next note: ${JSON.stringify(r.g7)}`);
     check(r.neck.sc > r.g7.sc && !r.neck.box && r.neck.out === 0, `walkneck: Neck: the scale over the whole neck: ${JSON.stringify(r.neck)}`);
     check(r.alone && r.alone.w === '16px' && /rgba\(0, 0, 0, 0\)|transparent/.test(r.alone.bg) && r.alone.border === 'dotted' && r.alone.label === 'none',
       `walkneck: the next note alone is a small dotted outline, unfilled, unlabelled: ${JSON.stringify(r.alone)}`);
     check(r.off.sc === 0 && !r.off.ahead && r.saved === 'off,false', `walkneck: both off: ${JSON.stringify(r.off)} ${r.saved}`);
+    check(r.aheadSeen && !r.aheadAuto.length, `walkneck: under Auto-play the next note is always the tab's next, between beats too: ${r.aheadAuto.join(' / ')}`);
     check(r.auto.lit > 2 && !r.auto.offHeard.length && r.auto.hidden, `walkneck: Auto-play's bass lights the notes it sounds, Up an octave or not (and the switch is off Walking): ${JSON.stringify(r.auto)}`);
     check(r.back.scale > 0, `walkneck: back on the Monitor, its scale again: ${JSON.stringify(r.back)}`);
   });

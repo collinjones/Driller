@@ -37,6 +37,9 @@ export class FretboardView implements InstrumentView {
   private plan: (Spot | null)[] | null = null;
   private planAt = 0;
   private planHit = false;
+  /** The last note played (to place the next where it's heard: in its octave), and whether it was the plan's. */
+  private lastMidi: number | null = null;
+  private onPlan = false;
   /** A spot's left edge, in % of the neck, for a (fractional) fret. */
   private xAt: (f: number) => number = () => 0;
   private glideOn = false;
@@ -301,8 +304,30 @@ export class FretboardView implements InstrumentView {
    */
   setPlan(spots: (Spot | null)[] | null): void {
     this.plan = spots;
+    this.restartPlan();
+  }
+
+  /** From the plan's start again, as if nothing had been played (notes before the line starts: a count-in's). */
+  restartPlan(): void {
     this.planAt = 0;
     this.planHit = false;
+    this.lastMidi = null;
+    this.onPlan = false;
+  }
+
+  /**
+   * Where the plan's note `i` will likely be played: on the plan while the player follows it (nothing played yet,
+   * or the last note played was one of the plan's: so also in the moment between a beat and its note); off it, the same note in the octave nearest the last note
+   * played, where the hand is now (as `play` would place it).
+   */
+  aheadOf(i: number): { string: number; fret: number } | null {
+    const p = this.plan?.[i], inst = this.inst;
+    if (!p || !inst) return null;
+    if (this.lastMidi === null || this.onPlan) return p;
+    let m = p.midi;
+    while (m - this.lastMidi > 6 && m - 12 >= inst.lo) m -= 12;
+    while (this.lastMidi - m > 6 && m + 12 <= inst.hi) m += 12;
+    return this.pick(m) ?? p;
   }
 
   private planned(m: number): ReturnType<FretboardView['pick']> {
@@ -323,8 +348,11 @@ export class FretboardView implements InstrumentView {
 
   /** A note played: where the plan has it, else its place by the hand (`pick`); the hand moves there. */
   private play(m: number): ReturnType<FretboardView['pick']> {
-    const sp = this.planned(m) ?? this.pick(m);
+    const on = this.planned(m);
+    const sp = on ?? this.pick(m);
     if (sp && this.inst) this.hand = handStep(this.hand, sp).hand;
+    this.lastMidi = m;
+    this.onPlan = !!on;
     return sp;
   }
 

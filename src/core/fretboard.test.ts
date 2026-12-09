@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { allSpots, BOX_FRETS, boxNear, fretMarker, handStep, neckBoxes, placeNote, rootFingering, scaleBoxes, scaleSpots, spotsOf, tabLine, type Hand } from './fretboard';
 import { getInstrument, INSTRUMENTS } from './instrument';
 import { keyScale } from './keyScales';
+import { createAutoWalk } from './autoLine';
+import { parseChartText } from './chart';
+import { presetChartText } from './presets';
 
 const bass = getInstrument('bass4'), bass5 = getInstrument('bass5'), guitar = getInstrument('guitar6');
+/** The notes that start a chord (or a bar of one held on), as the app passes them to `tabLine`. */
+const changesOf = (chart: ReturnType<typeof parseChartText>, ns: readonly { beat: number }[]) => ns.map((n) => {
+  const T = chart.totalBeats, b = ((n.beat % T) + T) % T, at = (x: number) => Math.abs(x) < 1e-6;
+  return at(b - chart.segAt(b).startBeat) || at(b - chart.barAt(b).bar.startBeat);
+});
 const major = keyScale('major').semis;
 
 describe('fretboard', () => {
@@ -147,11 +155,13 @@ describe('fretboard', () => {
   });
   it('a walking line crosses to the next string rather than leap along one (ii–V–I, 1 3 5 + approach)', () => {
     const bass = getInstrument('bass4'), S = 'EADG';
-    // D2 F2 A2 A♭2 | G2 B2 D3 D♭3 | C3 ...: G7's 1 3 5 is the open G, G4, G7 (the hand moves up while the open G
-    // sounds), not a shift from the 1st fret to D5, and never D5 D9 G7
+    // D2 F2 A2 A♭2 | G2 B2 D3 D♭3 | C3 ...: from the A on, one position (A2 A♭2 G2 B2 D3 on D7 D6 D5 G4 G7, or the
+    // open G with the hand moving up while it rings): never a shift from the 1st fret to D5, never D5 D9 G7
     const line = [38, 41, 45, 44, 43, 47, 50, 49, 48];
     const tab = tabLine(bass, line).map((sp) => S[sp!.string] + sp!.fret);
-    expect(tab.slice(2, 7)).toEqual(['G2', 'G1', 'G0', 'G4', 'G7']);
+    expect(tab.slice(4, 7)).not.toContain('D9');
+    const held = tabLine(bass, line).slice(2, 7).map((sp) => sp!.fret).filter((f) => f > 0);
+    expect(Math.max(...held) - Math.min(...held)).toBeLessThan(4);
     // and no fret-at-a-time creep: the G7 bar stays in one position
     const frets = tabLine(bass, line).slice(4).map((sp) => sp!.fret).filter((f) => f > 0);
     expect(Math.max(...frets) - Math.min(...frets)).toBeLessThan(4);
@@ -163,5 +173,58 @@ describe('fretboard', () => {
     expect(past.cost).toBeGreaterThan(over.cost + 1);
     // the next string over beats a leap along the same one, both in reach
     expect(handStep(h, { string: 3, fret: 4, midi: 47 }).cost).toBeLessThan(handStep(h, { string: 2, fret: 8, midi: 46 }).cost + 0.3);
+  });
+  it('an open string lets the hand move while it rings, but a move still costs by how far: no leaps from it', () => {
+    const low = handStep(null, { string: 3, fret: 1, midi: 44 }).hand; // G string 1st: index there
+    const open = handStep(low, { string: 3, fret: 0, midi: 43 });
+    expect(open.hand.free).toBe(true);
+    const near = handStep(open.hand, { string: 3, fret: 4, midi: 47 }); // B2 in reach of the 1st position
+    const far = handStep(open.hand, { string: 2, fret: 9, midi: 47 }); // the same B2, 5 positions up
+    expect(far.cost - near.cost).toBeGreaterThan(1);
+    // settled anywhere that reaches it: the open G, then G4 and G7 from the 4th position, no shift
+    expect(handStep(near.hand, { string: 3, fret: 7, midi: 50 }).cost).toBeLessThan(1); // no shift: a shift costs more than 1
+  });
+  it('walking lines over real changes are fingered in positions: a big move only on a chord change or while an open string rings', () => {
+    const S = 'EADG', leaps: string[] = [];
+    for (const [pre, key] of [['blues', 'F'], ['rhythm-a', 'Bb'], ['autumn', undefined], ['251-long', 'C'], ['251-long', 'Eb'], ['251-minor', 'A']] as const) {
+      const chart = parseChartText(presetChartText(pre, key));
+      for (const drill of ['walk-135a', 'walk-1357', 'walk-chrom', 'walk-scale']) {
+        const ns = createAutoWalk({ chart, drillId: drill, choruses: 1 }).between(-1, chart.totalBeats);
+        const changes = changesOf(chart, ns), tab = tabLine(bass, ns.map((n) => n.midi), changes);
+        let last = 0;
+        tab.forEach((sp, i) => {
+          if (!sp || sp.fret === 0) return;
+          const covered = changes[i] || tab[i - 1]?.fret === 0; // on the change, or from an open string
+          if (last && Math.abs(sp.fret - last) > 4 && !covered) leaps.push(`${pre} ${drill} #${i}: ${last} → ${S[sp.string]}${sp.fret}`);
+          last = sp.fret;
+        });
+      }
+    }
+    expect(leaps).toEqual([]);
+    // the line first reported: G7's 1 3 5 7 is played from the open G in the 4th position, never D9
+    const c251 = parseChartText(presetChartText('251-long', 'C'));
+    const ns = createAutoWalk({ chart: c251, drillId: 'walk-1357', choruses: 1 }).between(-1, 16);
+    expect(tabLine(bass, ns.map((n) => n.midi), changesOf(c251, ns)).some((sp) => sp && sp.fret === 9)).toBe(false);
+  });
+  it('plays each chord in a position: the hand moves on the change, not mid-chord, and up the neck frets what it can', () => {
+    const S = 'EADG';
+    const bars = (text: string, drill: string) => {
+      const chart = parseChartText(text), ns = createAutoWalk({ chart, drillId: drill, choruses: 1 }).between(-1, chart.totalBeats);
+      const tab = tabLine(bass, ns.map((n) => n.midi), changesOf(chart, ns)).map((sp) => S[sp!.string] + sp!.fret);
+      return Array.from({ length: tab.length / 4 }, (_, b) => tab.slice(b * 4, b * 4 + 4).join(' '));
+    };
+    // A7's 1 2 3 5 (A B C# E): one position from its root, not a shift to the E
+    expect(bars('| Em7 | A7 | Dm7 | G7 | Cmaj7 | Fmaj7 |', 'walk-1235')[1]).toBe('D7 D9 G6 G9');
+    // Cmaj7's 1 2 3 5 (C D E G): in the 7th position, the G on the A string under the hand (not 5-7-9 then the open G)
+    expect(bars('| Am7 | D7 | Gmaj7 | Cmaj7 | F#m7b5 | B7 | Em7 | Em7 |', 'walk-1235')[3]).toBe('D10 G7 G9 A10');
+    // the blues in C: C7's 1 2 3 5 after a C on G5 (once G5 G7 G9 G0: a shift on beat 3 and the open G under a hand at the 6th)
+    const blues = bars(presetChartText('blues', 'C'), 'walk-1235');
+    expect(blues[6]).toBe('D10 D12 G9 A10');
+  });
+  it('an open string up the neck costs more than fretting the note in position', () => {
+    const up = { lo: 7, hi: 7, string: 2, fret: 9 };
+    const open = handStep(up, { string: 3, fret: 0, midi: 43 }); // G2 on the open G, hand at the 7th
+    const fretted = handStep(up, { string: 1, fret: 10, midi: 43 }); // the same G2 on the A string's 10th
+    expect(open.cost).toBeGreaterThan(fretted.cost);
   });
 });
