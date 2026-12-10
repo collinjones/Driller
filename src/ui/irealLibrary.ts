@@ -11,10 +11,12 @@ const STORE = 'driller-ireal';
 export const MAIN_PLAYLISTS = 'https://www.irealpro.com/main-playlists/';
 /** The same page through the dev server (vite.config's proxy): irealpro.com doesn't let another site read it. */
 const MAIN_VIA = 'irealpro/main-playlists/';
+/** And through the Cloudflare Worker (worker/ireal-playlists.js), for the GitHub Pages build, which has no server. */
+export const MAIN_WORKER = 'https://ireal-playlist-driller-fetch.collinjones5000.workers.dev/';
 
-/** The main playlists page: through the dev server, else straight (refused by a browser, but tried). */
+/** The main playlists page: through the dev server, else the Worker, else straight (refused by a browser, but tried). */
 async function mainPage(): Promise<string> {
-  for (const url of [new URL(MAIN_VIA, document.baseURI).href, MAIN_PLAYLISTS]) {
+  for (const url of [new URL(MAIN_VIA, document.baseURI).href, MAIN_WORKER, MAIN_PLAYLISTS]) {
     try {
       const r = await fetch(url);
       if (r.ok) { const t = await r.text(); if (/irealb(ook)?:\/\//.test(t)) return t; }
@@ -198,7 +200,7 @@ export class IRealLibrary {
         row.hidden = true;
         this.mainWanted = false;
         this.error(navigator.onLine === false ? 'No connection: the playlists come from irealpro.com.'
-          : `Couldn't get the playlists from irealpro.com: they come through the dev server (npm run dev). Or open ${MAIN_PLAYLISTS} on a computer, right-click a playlist, Copy Link, then Paste link here.`);
+          : `Couldn't get the playlists from irealpro.com just now. Try again in a moment, or open ${MAIN_PLAYLISTS} on a computer, right-click a playlist, Copy Link, then Paste link here.`);
         return;
       }
     }

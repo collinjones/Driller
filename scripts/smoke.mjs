@@ -681,10 +681,12 @@ try {
       const page = '<a href="' + link('Jazz 1460', 3) + '">Jazz 1460</a><a href="' + link('Blues 50', 2) + '">Blues 50</a>';
       const realFetch = window.fetch;
       const out = { urls: [] };
-      window.fetch = async () => { throw new TypeError('Failed to fetch'); };
+      // no dev proxy (GitHub Pages): the Worker next, then irealpro.com itself; none answering, a message
+      window.fetch = async (url) => { out.tried = [...(out.tried || []), String(url)]; throw new TypeError('Failed to fetch'); };
       $('irealBtn').click(); await sleep(30);
       $('irlMain').click(); await sleep(50);
       out.failed = !$('irlErr').hidden && $('irlErr').textContent.includes('irealpro.com/main-playlists') && $('irlMainRow').hidden;
+      // the dev server's proxy answering: only it is asked (the Worker is the GitHub Pages build's way)
       window.fetch = async (url) => { out.urls.push(String(url)); return new Response(page); };
       $('irlMain').click(); await sleep(50);
       out.listed = [...$('irlMainList').querySelectorAll('button')].map((b) => b.textContent).join('|');
@@ -702,7 +704,8 @@ try {
       localStorage.removeItem('driller-ireal');
       return out;
     })()`);
-    check(r.failed, `unreachable: says so, with the page to copy from: ${JSON.stringify(r)}`);
+    check(r.failed && r.tried.length === 3 && r.tried[0].endsWith('/irealpro/main-playlists/') && r.tried[1].endsWith('.workers.dev/') && r.tried[2] === 'https://www.irealpro.com/main-playlists/',
+      `unreachable: tried the dev proxy, the Worker, then irealpro.com; says so, with the page to copy from: ${JSON.stringify(r)}`);
     check(r.shown && r.listed === 'Jazz 14603 songs|Blues 502 songs' && r.urls.length === 1 && r.urls[0].endsWith('/irealpro/main-playlists/'),
       `the main playlists listed from irealpro.com: ${JSON.stringify(r)}`);
     check(r.loaded === 'Jazz 1460 3 songs' && r.rowGone && r.second === 'Blues 50' && r.urls.length === 1 && r.real > 1000,
