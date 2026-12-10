@@ -1347,7 +1347,9 @@ try {
         if ($('hdrBpm').classList.contains('sliding')) $('hdrTempoMode').click();
         const pill = b('hdrBpm'), more = b('moreBtn'), inst = b('instBtn');
         const inside = ['hdrTempoMode', 'hdrTempo', 'hdrMetro', 'hdrTap'].every((id) => { const x = b(id); return x.width > 0 && x.left >= pill.left - 0.5 && x.right <= pill.right + 0.5; });
-        return { inside, clear: pill.right <= more.left + 0.5 && inst.right <= pill.left + 0.5 }; })()`);
+        // the metronome and number at the pill's left, play and Tap at its right
+        const ends = b('hdrTempoMode').left - pill.left < 14 && pill.right - b('hdrTap').right < 10 && b('hdrMetro').left - b('hdrTempo').right >= 4;
+        return { inside, ends, clear: pill.right <= more.left + 0.5 && inst.right <= pill.left + 0.5 }; })()`);
     }
     await shot('header-mid');
     await resize();
@@ -1362,7 +1364,7 @@ try {
     check(r.tabsBottom && r.tabWorks, `phone: the tabs are a bar along the bottom, and switch tabs: ${JSON.stringify(r)}`);
     check(r.inSheet && r.opened && r.mixInline && r.mixStays && r.closed, `phone: ⋯ opens a sheet with the tools, tuner and MIDI; the mixer opens in it and stays while the sheet is used; Done closes both: ${JSON.stringify(r)}`);
     check(Object.entries(mid).every(([w, m]) => { const px = +w.replace('bass', ''); return (px > 960 || px <= 600 ? m.rows <= 1 : m.rows <= 2) && !m.spill && (px > 1420 ? !m.tabsFixed : m.gap < 24 && m.tabsFixed); }), `narrow windows: the header one row down to 960px (the tabs in it above 1420px, along the bottom below), two at most below with no hole: ${JSON.stringify(mid)}`);
-    check(Object.values(fits).every((f) => f.inside && f.clear), `phone: the tempo's metronome, number, play and Tap inside its pill, clear of ⋯: ${JSON.stringify(fits)}`);
+    check(Object.values(fits).every((f) => f.inside && f.ends && f.clear), `phone: the tempo's metronome and number on the left of its pill, play and Tap on the right, all inside it, clear of ⋯: ${JSON.stringify(fits)}`);
     check(w.back && w.more && w.tabs, `wider again: the tools, tuner and MIDI are back in the header, no ⋯, tabs in the header: ${JSON.stringify(w)}`);
   });
 
