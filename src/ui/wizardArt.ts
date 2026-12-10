@@ -47,19 +47,6 @@ export function keysBody(lo: number, hi: number, paint: (m: number) => string = 
   return whites.join('') + blacks.join('') + text.join('');
 }
 
-/** Timing ±: the window around the beat a note may land in (drawn to scale up to ±200 ms). */
-export function artTiming(tolMs: number): string {
-  const mid = ART_W / 2;
-  const half = Math.min(1, tolMs / 200) * (ART_W / 2 - 6);
-  return svg(
-    `<rect class="track" x="0" y="12" width="${ART_W}" height="16" rx="4"/>`
-    + `<rect class="zone" x="${r1(mid - half)}" y="12" width="${r1(2 * half)}" height="16"/>`
-    + `<line class="beat" x1="${mid}" y1="6" x2="${mid}" y2="34"/>`
-    + `<text class="cap" x="3" y="38" text-anchor="start">early</text><text class="cap" x="${ART_W - 3}" y="38" text-anchor="end">late</text>`
-    + `<text class="cap" x="${mid}" y="7">±${tolMs}</text>`,
-  );
-}
-
 const SPLIT_LO = 36, SPLIT_HI = 84; // C2..C6
 
 /** Grade notes from: the graded keys lit, the rest dimmed, a line at the split. 0 = everything graded. */

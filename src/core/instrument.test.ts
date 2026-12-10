@@ -4,8 +4,8 @@ import { getInstrument, hasTool, INSTRUMENTS, isInstrument, toolFor, TOOLS } fro
 describe('instruments', () => {
   it('piano keeps every tool it had, as the app was; Walking is the bass\'s', () => {
     expect(getInstrument('piano').tools).toEqual(TOOLS.filter((t) => t !== 'walking'));
-    expect(getInstrument('bass4').tools).toEqual(['walking', 'monitor']);
-    expect(getInstrument('guitar6').tools).toEqual(['monitor']);
+    expect(getInstrument('bass4').tools).toEqual(['play', 'walking', 'monitor']);
+    expect(getInstrument('guitar6').tools).toEqual(['play', 'monitor']);
     expect(getInstrument('piano').strings).toEqual([]);
   });
   it('basses and guitar are tuned in 4ths (the guitar\'s B string a 3rd), lowest string first', () => {
@@ -22,10 +22,10 @@ describe('instruments', () => {
   });
   it('opens a tool the instrument has, else its home', () => {
     expect(toolFor('piano', 'comping')).toBe('comping');
-    expect(toolFor('bass4', 'comping')).toBe('walking');
-    expect(toolFor('bass4', undefined)).toBe('walking');
+    expect(toolFor('bass4', 'comping')).toBe('play'); // Play is every instrument's home
+    expect(toolFor('bass4', undefined)).toBe('play');
     expect(toolFor('bass4', 'monitor')).toBe('monitor');
-    expect(toolFor('guitar6', 'walking')).toBe('monitor');
+    expect(toolFor('guitar6', 'walking')).toBe('play');
     expect(hasTool('bass5', 'together')).toBe(false);
     for (const i of INSTRUMENTS) expect(i.tools.length).toBeGreaterThan(0);
   });

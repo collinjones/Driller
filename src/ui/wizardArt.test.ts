@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artHands, artRange, artRhythm, artSpan, artSplit, artSuggest, artTiming, artWalking, keyGeometry, keysBody } from './wizardArt';
+import { artHands, artRange, artRhythm, artSpan, artSplit, artSuggest, artWalking, keyGeometry, keysBody } from './wizardArt';
 
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 
@@ -13,12 +13,6 @@ describe('wizard pictures', () => {
     const body = keysBody(60, 72);
     expect(count(body, /class="w /g)).toBe(8);
     expect(count(body, /class="b /g)).toBe(5);
-  });
-
-  it('draws the timing window to scale', () => {
-    const width = (s: string) => +s.match(/class="zone"[^>]*width="([\d.]+)"/)![1];
-    expect(width(artTiming(200))).toBeCloseTo(2 * width(artTiming(100)), 0);
-    expect(artTiming(100)).toContain('±100');
   });
 
   it('dims the keys below the split, none when off', () => {

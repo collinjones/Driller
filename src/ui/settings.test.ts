@@ -31,10 +31,10 @@ describe('instrument', () => {
   it('remembers the tab open on each instrument', () => {
     const s = { instrument: 'piano' as const, instTabs: {}, mode: 'comping' as Mode } as Pick<Settings, 'instrument' | 'instTabs' | 'mode'>;
     switchInstrument(s, 'bass4');
-    expect(s).toEqual({ instrument: 'bass4', instTabs: { piano: 'comping' }, mode: 'walking' });
+    expect(s).toEqual({ instrument: 'bass4', instTabs: { piano: 'comping' }, mode: 'play' }); // its home: Play
     switchInstrument(s, 'piano');
     expect(s.mode).toBe('comping');
-    expect(s.instTabs.bass4).toBe('walking');
+    expect(s.instTabs.bass4).toBe('play');
   });
   it('a stored tab the instrument lacks opens its home', () => {
     const store = new Map<string, string>(); // Node has no localStorage
@@ -42,10 +42,12 @@ describe('instrument', () => {
     localStorage.setItem('driller-settings', JSON.stringify({ instrument: 'bass5', mode: 'together', instTabs: { bass4: 'comping', piano: 'together', nope: 'lines' } }));
     const s = loadSettings();
     expect(s.instrument).toBe('bass5');
-    expect(s.mode).toBe('walking');
-    expect(s.instTabs).toEqual({ bass4: 'walking', piano: 'together' });
+    expect(s.mode).toBe('play');
+    expect(s.instTabs).toEqual({ bass4: 'play', piano: 'together' });
     localStorage.setItem('driller-settings', JSON.stringify({ instrument: 'tuba' }));
     expect(loadSettings().instrument).toBe('piano');
+    localStorage.setItem('driller-settings', '{}');
+    expect(loadSettings().mode).toBe('play'); // a first visit opens on Play
   });
 });
 

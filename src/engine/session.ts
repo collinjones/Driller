@@ -82,6 +82,8 @@ export interface SessionConfig {
   tempoMap?: (startTime: number) => TempoMap;
   /** Chart-local beat to start at (a chord clicked on the chart), after a bar's count-in. Default 0. */
   startBeat?: number;
+  /** Play: the full band (bass, piano, drums) plays the changes and nothing is graded; `exerciseId` is ignored. */
+  free?: boolean;
 }
 
 /** A right-hand run: from `split` up to `top`, through each chord's scale, turning (`turn`), setting off `start`, a note each `step` beats. */
@@ -93,7 +95,8 @@ export type Grading =
   | { mode: 'voicing'; grader: VoicingGrader }
   | { mode: 'together'; run: RunGrader; voicing: VoicingGrader }
   | { mode: 'run'; grader: RunGrader }
-  | { mode: 'solo'; grader: SoloGrader; solo: Solo; swing: number; lh?: VoicingGrader };
+  | { mode: 'solo'; grader: SoloGrader; solo: Solo; swing: number; lh?: VoicingGrader }
+  | { mode: 'free' };
 
 /** The left hand's voicing grader, wherever there is one: Comping's, or Hands together's under a run, line or solo. */
 export function voicingGraderOf(g: Grading): VoicingGrader | null {
@@ -159,8 +162,8 @@ export class PracticeSession {
     this.countInBeats = cfg.chart.barAt(this.startBeat).bar.beats;
     const spb = 60 / cfg.bpm;
     const startTime = ctx.currentTime + 0.2 + this.countInBeats * spb;
-    const voicing = isVoicingDrill(cfg.exerciseId);
-    const stops = (voicing || isWalkDrill(cfg.exerciseId)) && cfg.stopGo && !cfg.autoPlay;
+    const voicing = !cfg.free && isVoicingDrill(cfg.exerciseId);
+    const stops = !cfg.free && (voicing || isWalkDrill(cfg.exerciseId)) && cfg.stopGo && !cfg.autoPlay;
     // the map runs on the scheduling clock: what's scheduled at t is heard when heardNow() reaches t
     // Stop & go's own clock stands still while paused
     const makeMap = (t0: number): TempoMap =>
@@ -186,7 +189,9 @@ export class PracticeSession {
     const lh = cfg.lh && !tg
       ? createVoicingGrader({ chart: cfg.chart, drillId: cfg.lh.drill, tempoMap: this.tempoMap, range: cfg.voicingRange, choruses: cfg.choruses, startBeat: this.startBeat })
       : undefined;
-    this.grading = solo
+    this.grading = cfg.free
+      ? { mode: 'free' }
+      : solo
       ? {
         mode: 'solo', solo, swing: soloSwing, lh,
         grader: createSoloGrader({
@@ -217,7 +222,7 @@ export class PracticeSession {
         }),
       };
     this.out = audio.createSessionOutput();
-    if (cfg.autoPlay) this.lanes = this.autoLanes();
+    if (cfg.autoPlay && !cfg.free) this.lanes = this.autoLanes();
     if (this.stopGo && this.grading.mode === 'voicing') this.waitAt(this.grading.grader.nextStop(null));
     if (this.stopGo && this.grading.mode === 'line') this.lineWait = this.holdLine(this.grading.grader);
   }
@@ -347,8 +352,8 @@ export class PracticeSession {
     const g = this.grading;
     // in the other modes (and under Hands together's line or solo) you are the comping
     // Walking: you are the bass, and the piano comps for you
-    const bassist = isWalkDrill(this.cfg.exerciseId);
-    const comp = bassist || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
+    const bassist = !this.cfg.free && isWalkDrill(this.cfg.exerciseId);
+    const comp = bassist || g.mode === 'free' || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
     const opts = { walking, feel, comp, bass: !bassist, countInBeats: this.countInBeats, endBeat: this.endBeat };
     this.transport.start({
       tempoMap: this.tempoMap,
@@ -482,7 +487,7 @@ export class PracticeSession {
   private gradeTime(heard: number): number { return heard - this.cfg.latencyOffsetMs / 1000; }
 
   noteOn(midi: number, perfTs: number): SessionEvent[] {
-    if (this.stopped || this.paused || this.lanes.length) return []; // auto-play: the app is the one playing
+    if (this.stopped || this.paused || this.lanes.length || this.grading.mode === 'free') return []; // auto-play: the app is the one playing; Play: nothing graded
     const t = this.gradeTime(this.audio.perfToHeard(perfTs));
     if (this.grading.mode === 'together') {
       if (midi < this.cfg.together!.split) return this.grading.voicing.noteOn(midi, t);
@@ -513,6 +518,7 @@ export class PracticeSession {
     if (this.grading.mode === 'voicing' && this.lanes.length) return [...fed, ...this.grading.grader.tick(t)];
     if (this.grading.mode === 'line' || this.grading.mode === 'solo') return [...fed, ...this.grading.grader.tick(t), ...(this.grading.lh?.tick(t) ?? [])];
     if (this.grading.mode === 'run') return [...fed, ...this.grading.grader.tick(t)];
+    if (this.grading.mode === 'free') return [];
     return this.watch(this.grading.grader.tick(t));
   }
 
@@ -525,7 +531,7 @@ export class PracticeSession {
   get finished(): boolean {
     const g = this.grading;
     const lh = g.mode === 'line' || g.mode === 'solo' ? g.lh : undefined;
-    const done = g.mode === 'together' ? g.run.done() && g.voicing.done() : g.grader.done() && (lh?.done() ?? true);
+    const done = g.mode === 'free' || (g.mode === 'together' ? g.run.done() && g.voicing.done() : g.grader.done()) && (lh?.done() ?? true);
     return done && this.heardBeat() >= this.endBeat;
   }
 }

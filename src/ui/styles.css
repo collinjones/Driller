@@ -498,7 +498,6 @@ label.row.pic, div.row.pic { justify-content: flex-start; gap: 10px; }
 .row.pic > .art .cap { display: none; } /* captions are the wizard's: here the label says it */
 .row.pic > span:not(.art):not(.row-ico) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row.pic select { max-width: 138px; }
-#tolRow input[type=range] { flex: 1; width: auto; min-width: 0; }
 .preset-row { display: flex; align-items: center; gap: 4px; margin: 4px 0 6px; }
 .preset-row select { flex: 1; min-width: 0; max-width: none; }
 
@@ -790,6 +789,9 @@ body.walk-score .feedback .score-words { right: 62px; }
 .solo-card[hidden] { display: none; }
 .solo-card .score-words { position: absolute; top: 8px; right: 12px; }
 body.monitor .solo-card { display: none; }
+/* Play: the band and the changes, nothing graded: no drill, reharm, Auto-play, feedback or results */
+body.play #secDrill, body.play #secTension, body.play #secAuto, body.play main > .now > .feedback, body.play .bottom, body.play .solo-card { display: none !important; }
+body.play main > .now { grid-template-columns: minmax(0, 1fr); }
 .feedback { position: relative; }
 .score .word { cursor: default; }
 /* the score never holds its card open: the page's column and the card shrink with the window, and it's drawn again to fit */

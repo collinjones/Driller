@@ -37,6 +37,7 @@
     <div id="instPanel" class="card popover inst-panel" hidden><h3>Instrument</h3><div class="inst-opts" id="instOpts"></div></div>
   </div>
   <nav class="tabs" role="tablist">
+    <button id="tabPlay" class="tab" role="tab" data-mode="play" title="Play: the band plays the changes and you play along. Nothing is graded"><span class="tab-art mon-art" data-icon="play"></span>Play</button>
     <button id="tabLines" class="tab" role="tab" data-mode="lines"><span class="tab-art mon-art" data-icon="melody"></span>Lines</button>
     <button id="tabComping" class="tab" role="tab" data-mode="comping"><span class="tab-art mon-art" data-icon="chordStem"></span>Comping</button>
     <button id="tabTogether" class="tab" role="tab" data-mode="together" title="Hands together: a run through each chord's scale over left-hand voicings"><span class="tab-art mon-art" data-icon="hands"></span>Together</button>
@@ -257,7 +258,6 @@
         <label class="row pic" id="walkingRow"><span class="art" id="artWalking" data-tip="Walking bass: quarter notes instead of the two-feel" data-tip-from="walkingHelp"></span><span>Walking bass</span><input id="walking" type="checkbox"></label>
         <label class="row pic" id="stopGoRow"><span class="art" id="artStopGo" data-tip="Stop &amp; go" data-tip-from="stopGoHelp"></span><span>Stop &amp; go</span><input id="stopGo" type="checkbox"></label>
         <div id="stopGoHelp" class="tip-src">The band stops on the first beat of each new chord and waits. Play a voicing of it (every note it needs) and the bar goes on. A wrong voicing is graded, then it keeps waiting.</div>
-        <label class="row pic" id="tolRow"><span class="art" id="artTol" data-tip="Timing: how far off the beat a note can land and still count"></span><input id="tol" type="range" min="40" max="200" step="5" aria-label="Timing window"><span class="val" id="tolVal"></span></label>
       </div>
     </details>
 
@@ -474,9 +474,6 @@
   <section class="wiz-page" hidden>
     <h2>Options</h2>
     <div class="wiz-opts">
-      <div class="wiz-opt" data-row="tolRow"><span class="art" id="wizArtTol"></span>
-        <div class="txt"><b>Timing</b><span>How far off the beat a note may land and still count.</span></div>
-        <div class="ctl"><input id="wizTol" type="range"><span class="val" id="wizTolVal"></span></div></div>
       <div class="wiz-opt" data-row="splitRow"><span class="art" id="wizArtSplit"></span>
         <div class="txt"><b>Grade notes from</b><span>Only lit keys are graded, so your left hand can comp below.</span></div>
         <div class="ctl"><select id="wizSplit"></select></div></div>

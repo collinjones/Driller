@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -179,6 +179,44 @@ try {
 
   });
 
+  // Play: the full band over the changes, nothing graded; only Changes and Time (no Stop & go) in the sidebar
+  await section('play', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__driller, app = T.app, out = {};
+      const shown = (id) => $(id).offsetParent !== null && getComputedStyle($(id)).display !== 'none';
+      $('tabPlay').click();
+      out.ui = { body: document.body.classList.contains('play'), sel: $('tabPlay').getAttribute('aria-selected'), first: $('tabPlay') === document.querySelector('header .tabs .tab'),
+        time: shown('secTime'), drill: shown('secDrill'), reharm: shown('secTension'), auto: shown('secAuto'), stopGo: shown('stopGoRow'),
+        feedback: shown('fbMain'), scales: !$('scalesBtn').hidden, shapes: !$('shapesBtn').hidden, graded: !$('gradedStrip').hidden, chord: shown('nowChord'),
+        scaleLabels: document.querySelectorAll('#chart button.sc').length };
+      $('scalesBtn').click(); out.scalesOff = document.querySelectorAll('#chart button.sc').length; $('scalesBtn').click();
+      out.scalesOn = document.querySelectorAll('#chart button.sc').length;
+      app.stepBy(1); await sleep(20);
+      out.step = { chord: $('nowChord').textContent, lit: document.querySelectorAll('#kbd .k.tgt').length };
+      if ($('autoPlay').checked === false) $('autoPlay').click(); // Auto-play left on in Comping: Play never auto-plays
+      $('tabPlay').click();
+      $('startBtn').click();
+      const S = T.session;
+      out.session = { free: S.grading.mode, auto: !!S.cfg.autoPlay };
+      while (T.heardNow() < S.tempoMap.beatToTime(1)) await sleep(5);
+      out.notes = S.noteOn(62, performance.now()).length; app.noteOn(62, 90, performance.now()); app.noteOff(62);
+      while (window.__driller.session) await sleep(50);
+      out.summary = $('summary').open; out.log = $('log').children.length;
+      $('tabComping').click(); $('autoPlay').click(); $('tabPlay').click();
+      return out;
+    })()`);
+    const u = r.ui;
+    check(u.body && u.sel === 'true' && u.first, 'play: the Play tab is first and opens: ' + JSON.stringify(u));
+    check(u.time && !u.drill && !u.reharm && !u.auto && !u.stopGo, 'play: Time only, no Drill, Reharm, Auto-play or Stop & go: ' + JSON.stringify(u));
+    check(!u.feedback && u.scales && !u.shapes && !u.graded && u.chord, 'play: the chord card and the Scales switch, no feedback, shapes or graded strip: ' + JSON.stringify(u));
+    check(u.scaleLabels > 0 && r.scalesOff === 0 && r.scalesOn === u.scaleLabels, 'play: Scales switches each chord\'s scale on and off: ' + [u.scaleLabels, r.scalesOff, r.scalesOn]);
+    check(r.step.chord.startsWith('Dm') && r.step.lit >= 3, 'play: the stepper shows the chord and lights its tones: ' + JSON.stringify(r.step));
+    check(r.session.free === 'free' && !r.session.auto && r.notes === 0, 'play: the band plays, nothing graded, no Auto-play: ' + JSON.stringify(r.session) + ' ' + r.notes);
+    check(!r.summary && r.log === 0, 'play: no summary or log at the end: ' + r.summary + ' ' + r.log);
+    await shot('play');
+  });
+
   // Tabs, mixer and settings
   await section('ui', async () => {
     const ui = await evaluate(`(async () => {
@@ -186,7 +224,7 @@ try {
       $('summary').close();
       const opts = () => [...$('exercise').options].map((o) => o.value).join(',');
       $('tabComping').click();
-      const comping = { body: document.body.classList.contains('comping'), drills: opts(), tol: $('tolRow').style.display };
+      const comping = { body: document.body.classList.contains('comping'), drills: opts(), noTiming: !$('tolRow') && !$('tol') && !$('wizTol') }; // Timing is gone: fixed
       $('tabLines').click();
       const lines = { body: document.body.classList.contains('comping'), drills: opts() };
       $('mixBtn').click(); const mixOpen = !$('mixPanel').hidden;
@@ -219,7 +257,7 @@ try {
       $('tabLines').click();
       return { range, wide, backToLeft, remembered, comping, lines, mixOpen, mixClosed, dlgOpen, calInside, dlgClosed: !$('settingsDlg').open };
     })()`);
-    check(ui.comping.body && ui.comping.drills === 'lh-guide-pairs,lh-shells-2,lh-shells-3,lh-rootless-4,lh-rootless-alt,lh-quartal,lh-corea,lh-neo-soul' && ui.comping.tol === 'none', `Comping tab: ${JSON.stringify(ui.comping)}`);
+    check(ui.comping.body && ui.comping.drills === 'lh-guide-pairs,lh-shells-2,lh-shells-3,lh-rootless-4,lh-rootless-alt,lh-quartal,lh-corea,lh-neo-soul' && ui.comping.noTiming, `Comping tab: ${JSON.stringify(ui.comping)}`);
     check(!ui.lines.body && ui.lines.drills === 'guide-half,guide-quarter,chord-quarter', `Lines tab: ${JSON.stringify(ui.lines)}`);
     check(ui.wide.wideOpts === 'full,c3-c6,a2-a5,c3-a5,custom' && ui.wide.wideRange.preset === '48-81' && ui.wide.wideRange.help.includes('between C3 and A5')
       && ui.wide.wideRange.fixed === '38-62' && ui.wide.wideRange.lhKept === '46-72', `Two hands range: ${JSON.stringify(ui.wide.wideRange)} ${ui.wide.wideOpts}`);
@@ -3087,7 +3125,7 @@ try {
       const out = {
         body: document.body.classList.contains('together'), selected: $('tabTogether').getAttribute('aria-selected'),
         drills: [...$('exercise').options].map((o) => o.value).join(','),
-        shown: ['togetherBox', 'runHandsRow', 'tolRow', 'suggestRow'].every((id) => $(id).style.display !== 'none'),
+        shown: ['togetherBox', 'runHandsRow', 'suggestRow'].every((id) => $(id).style.display !== 'none'),
         hidden: ['splitRow', 'stopGoRow', 'compRangeRow'].every((id) => $(id).style.display === 'none'),
         labels: labels().join(','),
       };
@@ -3300,7 +3338,7 @@ try {
       Object.assign(out, {
         mode: S.mode, kind: S.lineKind, runsSel: $('lineRuns').getAttribute('aria-selected'),
         drills: [...$('exercise').options].map((o) => o.value).join(','),
-        shownRows: ['runBox', 'runHandsRow', 'tolRow'].every(shown),
+        shownRows: ['runBox', 'runHandsRow'].every(shown),
         hiddenRows: ['togetherBox', 'rhHead', 'splitRow', 'suggestRow', 'compRangeRow'].every((id) => !shown(id)),
         labels: [...document.querySelectorAll('#chart button.sc')].map((b) => b.textContent).join(','),
                 rhOnly: getComputedStyle(document.querySelector('#runHandsRow .hand-tag.lh')).display === 'none',
@@ -3997,8 +4035,8 @@ try {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const app = window.__driller.app, body = document.body.classList;
-      const tabs = () => ['tabLines', 'tabComping', 'tabTogether', 'tabWalking', 'tabMonitor'].filter((t) => $(t).offsetParent !== null).join();
-      const sel = () => ['tabLines', 'tabComping', 'tabTogether', 'tabWalking', 'tabMonitor'].find((t) => $(t).getAttribute('aria-selected') === 'true');
+      const tabs = () => ['tabPlay', 'tabLines', 'tabComping', 'tabTogether', 'tabWalking', 'tabMonitor'].filter((t) => $(t).offsetParent !== null).join();
+      const sel = () => ['tabPlay', 'tabLines', 'tabComping', 'tabTogether', 'tabWalking', 'tabMonitor'].find((t) => $(t).getAttribute('aria-selected') === 'true');
       const shown = (id) => $(id).offsetParent !== null;
       const pick = async (id) => { $('instBtn').click(); await sleep(20); const open = !$('instPanel').hidden; $('instOpts').querySelector('[data-inst="' + id + '"]').click(); await sleep(20); return open; };
       const out = {};
@@ -4014,13 +4052,13 @@ try {
       await pick('piano'); out.remembered = sel();
       return out;
     })()`);
-    check(r.piano.name === 'Piano' && r.piano.ico && r.piano.tabs === 'tabLines,tabComping,tabTogether,tabMonitor' && r.piano.sel === 'tabLines' && r.piano.lessons && r.piano.wizard, 'instrument: piano has every tab: ' + JSON.stringify(r.piano));
+    check(r.piano.name === 'Piano' && r.piano.ico && r.piano.tabs === 'tabPlay,tabLines,tabComping,tabTogether,tabMonitor' && r.piano.sel === 'tabLines' && r.piano.lessons && r.piano.wizard, 'instrument: piano has every tab: ' + JSON.stringify(r.piano));
     check(r.opened, 'instrument: the picker opens');
-    check(r.bass.name === 'Bass' && r.bass.tabs === 'tabWalking,tabMonitor' && r.bass.sel === 'tabWalking' && r.bass.cls && !r.bass.lessons && !r.bass.wizard && r.bass.closed && r.bass.stored === 'bass4' && r.bass.pressed === 'bass4',
+    check(r.bass.name === 'Bass' && r.bass.tabs === 'tabPlay,tabWalking,tabMonitor' && r.bass.sel === 'tabPlay' && r.bass.cls && !r.bass.lessons && !r.bass.wizard && r.bass.closed && r.bass.stored === 'bass4' && r.bass.pressed === 'bass4',
       'instrument: bass has its own tabs only, no piano lessons or wizard: ' + JSON.stringify(r.bass));
-    check(r.bassComping === 'tabWalking', 'instrument: a piano tab asked for on bass opens its home: ' + r.bassComping);
-    check(r.back.tabs === 'tabLines,tabComping,tabTogether,tabMonitor' && r.back.sel === 'tabLines', 'instrument: back on piano, its tabs and the tab it was on: ' + JSON.stringify(r.back));
-    check(r.guitar.name === 'Guitar' && r.guitar.tabs === 'tabMonitor' && r.guitar.cls && r.bass5 === 'Bass 5', 'instrument: guitar and 5-string: ' + JSON.stringify(r.guitar) + ' ' + r.bass5);
+    check(r.bassComping === 'tabPlay', 'instrument: a piano tab asked for on bass opens its home: ' + r.bassComping);
+    check(r.back.tabs === 'tabPlay,tabLines,tabComping,tabTogether,tabMonitor' && r.back.sel === 'tabLines', 'instrument: back on piano, its tabs and the tab it was on: ' + JSON.stringify(r.back));
+    check(r.guitar.name === 'Guitar' && r.guitar.tabs === 'tabPlay,tabMonitor' && r.guitar.cls && r.bass5 === 'Bass 5', 'instrument: guitar and 5-string: ' + JSON.stringify(r.guitar) + ' ' + r.bass5);
     check(r.remembered === 'tabComping', 'instrument: piano reopens on the tab left: ' + r.remembered);
     await shot('instrument');
     if (SHOTS) { await evaluate(`window.__driller.app.setInstrument('bass4')`); await shot('instrument-bass'); }
@@ -4432,7 +4470,7 @@ try {
       // a line per string: four on a 4-string, five on a 5-string (its low B), redrawn when the bass changes
       const lines = () => { const st = fb.querySelector('.vf-stave'); return st ? st.querySelectorAll('path').length : 0; };
       out.lines4 = lines();
-      app.setInstrument('bass5'); await sleep(50);
+      app.setInstrument('bass5'); app.setMode('walking'); await sleep(50); // a 5-string opens on its home (Play): back to Walking
       for (let i = 0; i < 100 && lines() === out.lines4; i++) await sleep(20);
       out.lines5 = lines();
       const strings5 = [23, 28, 33, 38, 43], solo5 = app.walkShown.solo;
@@ -4538,7 +4576,7 @@ try {
       { const h = () => Math.round($('monitorPane').getBoundingClientRect().height), top = () => Math.round($('fret').getBoundingClientRect().top);
         const ns = [[], [40], [40, 47], [36, 40, 43, 47], [31, 35, 38, 41, 44, 51], [31, 35, 38, 41, 44, 47, 49, 51, 54, 56]];
         out.heights = ns.map((n) => { n.forEach((m) => app.noteOn(m, 80, performance.now())); const r = h() + '/' + top(); n.forEach((m) => app.noteOff(m)); return r; }); }
-      app.setInstrument('guitar6'); out.guitar = { strings: $('fret').querySelectorAll('.str').length, card: $('instCardName').textContent, dots: lit().length };
+      app.setInstrument('guitar6'); app.setMode('monitor'); out.guitar = { strings: $('fret').querySelectorAll('.str').length, card: $('instCardName').textContent, dots: lit().length };
       app.setInstrument('piano'); out.piano = { piano: shown('kbd'), fret: shown('fret'), card: $('instCardName').textContent, rootless: getComputedStyle($('monRootlessRow')).display !== 'none' };
       app.setInstrument('bass4'); // for the screenshot
       out.switched = $('monSub').textContent;
@@ -5007,7 +5045,7 @@ try {
     check(wiz.changes === 'blues,140,2,brazilian,blues,140', `wizard page 2 sets the changes: ${wiz.changes}`);
     check(wiz3.comping === 'Range,Hand span,Show targets,Suggest,Stop & go,Walking bass' && wiz3.walkingOff && wiz3.stopGo && wiz3.next === 'Finish' && wiz3.doneHidden,
       `wizard options for left-hand comping: ${JSON.stringify(wiz3)}`);
-    check(wiz4.lines === 'Timing,Grade notes from,Show targets,Walking bass' && wiz4.closed && wiz4.mode === 'lines' && !wiz4.stopGo, `wizard options for lines: ${JSON.stringify(wiz4)}`);
+    check(wiz4.lines === 'Grade notes from,Show targets,Walking bass' && wiz4.closed && wiz4.mode === 'lines' && !wiz4.stopGo, `wizard options for lines: ${JSON.stringify(wiz4)}`);
     check(wiz4.folded && !wiz4.started && wiz4.saved === 0 && wiz4.msg === 'Ready', `wizard Finish folds the sidebar and doesn't start: ${JSON.stringify(wiz4)}`);
   });
 

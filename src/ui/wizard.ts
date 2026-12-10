@@ -4,7 +4,7 @@
 import { runsOn, type Settings } from './settings';
 import { handHandles, handZones } from './handsZones';
 import { KeyboardView } from './keyboardView';
-import { artComping, artFeel, artHands, artLines, artRuns, artSolo, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
+import { artComping, artFeel, artHands, artLines, artRuns, artSolo, artTogether, artRange, artSpan, artSplit, artStopGo, artSuggest, artTargets, artWalking } from './wizardArt';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const PAGES = 3;
@@ -192,7 +192,6 @@ export class SetupWizard {
     this.mirrorChoice('wizChoruses', 'choruses');
 
     // page 3: options
-    this.mirrorRange('wizTol', 'tol', (v) => '±' + v + ' ms');
     this.mirrorSelect('wizSplit', 'split');
     this.mirrorSelect('wizCompRange', 'compRange');
     this.mirrorSelect('wizCompLo', 'compLo');
@@ -204,7 +203,6 @@ export class SetupWizard {
     this.mirrorCheck('wizWalking', 'walking');
     this.syncs.push(() => { $('wizWalkingRow').classList.toggle('off', $<HTMLInputElement>('walking').disabled); });
     this.followRows();
-    this.art('wizArtTol', () => artTiming(s.tol));
     this.art('wizArtSplit', () => artSplit(s.split));
     const kb = new KeyboardView($('wizKbd'));
     const move = (id: string, m: number) => {

@@ -68,7 +68,7 @@ import { scorePct, type Lesson } from '../core/lessons';
 import { fillIcons, icon, type IconName } from './icons';
 import { getInstrument, INSTRUMENTS, toolFor, type InstrumentId } from '../core/instrument';
 import { initTips, setTipExtra } from './tips';
-import { artFeel, artHands, artRange, artRhythm, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artTiming, artWalking } from './wizardArt';
+import { artFeel, artHands, artRange, artRhythm, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artWalking } from './wizardArt';
 import { SECTIONS, midiInputLabel, sectionFlags, songInfo } from './sections';
 import { shapeKeys, shapeSpan } from './shapes';
 import { whyCard } from './why';
@@ -79,7 +79,7 @@ import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
 } from './messages';
-import { activeDrill, autoOn, switchInstrument, chorusCount, DEFAULTS, lineKindOf, runsOn, soloOn, ruleModesFor, setAutoOn, setRuleMode, setStrictness, strictnessFor, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, soloGenDue, soloGenOf, soloGenView, soloKept, soloLocked, togetherLhLo, type LineKind, type Mode, type Settings, type SoloGen } from './settings';
+import { activeDrill, autoOn, switchInstrument, TIMING_MS, chorusCount, DEFAULTS, lineKindOf, runsOn, soloOn, ruleModesFor, setAutoOn, setRuleMode, setStrictness, strictnessFor, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, soloGenDue, soloGenOf, soloGenView, soloKept, soloLocked, togetherLhLo, type LineKind, type Mode, type Settings, type SoloGen } from './settings';
 import { lhStatBlocks, runMessage, runStatBlocks, scaleSpelling, scaleTitle, togetherStatBlocks, togetherSummaryParagraphs } from './runMessages';
 import { soloHintHtml, soloMessage, soloStatBlocks } from './soloMessages';
 
@@ -114,7 +114,7 @@ function walkTokens(tokens: readonly Token[]): string {
 /** The Stitches switch's hover (Walking's Phrases switch says its own). */
 const STITCH_TIP = 'Stitches: under the bars, where each piece of the solo comes from, a colour per source solo. A notch is a splice inside a phrase, a gap a new phrase after a rest. Hover a bar for its source and why it joins.';
 /** Each tab's button, and its tool. */
-const TAB_IDS = [['tabLines', 'lines'], ['tabComping', 'comping'], ['tabTogether', 'together'], ['tabWalking', 'walking'], ['tabMonitor', 'monitor']] as const;
+const TAB_IDS = [['tabPlay', 'play'], ['tabLines', 'lines'], ['tabComping', 'comping'], ['tabTogether', 'together'], ['tabWalking', 'walking'], ['tabMonitor', 'monitor']] as const;
 /** Where an invented solo lies: from Lines' split (or B♭3) up a little over two octaves. */
 const soloRange = (split: number) => { const lo = Math.max(split || 0, 58); return { lo, hi: Math.min(lo + 26, 100) }; };
 
@@ -414,11 +414,12 @@ export class App {
     $('stepper').hidden = true;
     this.chart = chart;
     const s = this.settings;
+    const free = s.mode === 'play'; // Play: the full band, nothing graded
     this.session = new PracticeSession(this.audio, {
-      chart, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, choruses: chorusCount(s),
-      toleranceMs: s.tol, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
+      chart, free, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, choruses: chorusCount(s),
+      toleranceMs: TIMING_MS, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
       stopGo: (s.mode === 'comping' || s.mode === 'walking') && s.stopGo,
-      autoPlay: autoOn(s), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
+      autoPlay: !free && autoOn(s), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
       autoRhythm: () => this.currentRhythm(),
       autoShift: () => (this.settings.autoOctave ? 12 : 0),
       autoGain: (hand) => {
@@ -505,8 +506,8 @@ export class App {
     $('targets').innerHTML = '';
     $('stepper').hidden = false;
     if (!s.cfg.autoPlay) this.lessons.addPractice(performance.now() - this.sessionStartedAt);
-    if (!showSummary || s.cfg.autoPlay) return; // auto-play is a demo: nothing of yours to sum up
     const g = s.grading;
+    if (!showSummary || s.cfg.autoPlay || g.mode === 'free') return; // auto-play is a demo, Play is free: nothing of yours to sum up
     $('sumReport').innerHTML = '';
     // the lesson being Practiced: right drill, played to the end, scored as the summary's headline figure
     const lesson = this.lessons.activeLesson;
@@ -648,7 +649,7 @@ export class App {
     const lh = s.mode === 'comping' ? midi <= this.compRange().hi : runsOn(s) || s.mode === 'together' ? midi < s.runSplit : s.mode === 'lines' && s.split > 0 && midi < s.split;
     this.keyboard.set(midi, lh ? 'lh' : 'down', true);
     if (this.calib) { this.calib.tap(perfTs); return; }
-    if ((s.mode === 'monitor' || s.mode === 'walking') && this.keyboard === this.fretboard) this.fretboard.pluck(midi, vel);
+    if ((s.mode === 'monitor' || s.mode === 'walking' || s.mode === 'play') && this.keyboard === this.fretboard) this.fretboard.pluck(midi, vel);
     if (s.mode === 'monitor') { this.monitor.noteOn(midi); return; }
     if (!this.session || !this.graded(midi) || this.session.cfg.autoPlay) return;
     for (const r of this.session.noteOn(midi, perfTs)) this.handleResult(r);
@@ -659,7 +660,7 @@ export class App {
 
   noteOff(midi: number): void {
     if (this.session && this.graded(midi)) this.session.noteOff(midi);
-    if (this.settings.mode === 'monitor' || this.settings.mode === 'walking') this.fretboard.damp(midi);
+    if (this.settings.mode === 'monitor' || this.settings.mode === 'walking' || this.settings.mode === 'play') this.fretboard.damp(midi);
     if (this.settings.mode === 'monitor') this.monitor.noteOff(midi);
     if (this.sendMine()) this.midiOut.noteOff(midi);
     this.audio.monitorOff(midi);
@@ -858,7 +859,7 @@ export class App {
   }
 
   private updateTimingZone(): void {
-    const w = Math.min(1, this.settings.tol / 200) * 50;
+    const w = Math.min(1, TIMING_MS / 200) * 50;
     Object.assign($('tZone').style, { left: 50 - w + '%', width: 2 * w + '%' });
   }
 
@@ -1154,6 +1155,13 @@ export class App {
     $('targets').innerHTML = '';
     const label = (m: number) => keyLabel(describe(m, chord).label);
     const spelled = (ms: number[]) => ms.map((m) => noteLbl(spellIn(m, chord))).join(' ');
+    if (s.mode === 'play') {
+      // Play: the chord itself, its tones lit, sounded close from the root in the middle of the piano
+      const root = 48 + mod(chord.root.pc - 48, 12);
+      const notes = [...new Set(chord.tonePcs.map((pc) => root + mod(pc - chord.root.pc, 12)))].sort((a, b) => a - b);
+      if (show) this.keyboard.showHints({ targets: chord.tonePcs, notes, label });
+      return notes;
+    }
     const together = s.mode === 'together';
     const voicingId = together ? s.togetherLh : s.exercise;
     if (s.mode !== 'lines' && isVoicingDrill(voicingId)) {
@@ -1259,7 +1267,7 @@ export class App {
     num.textContent = bar === undefined ? '' : this.barLabel(bar);
     // voicing drills have no target beats: comp in any rhythm
     const id = this.settings.exercise;
-    const step = isVoicingDrill(id) ? 0 : isRunDrill(id) || isSoloDrill(id) ? 1 : getExercise(id).step;
+    const step = this.settings.mode === 'play' || isVoicingDrill(id) ? 0 : isRunDrill(id) || isSoloDrill(id) ? 1 : getExercise(id).step;
     const dots = $('beatDots');
     if (dots.children.length !== beats) dots.innerHTML = '<i></i>'.repeat(beats);
     [...dots.children].forEach((d, i) => {
@@ -1836,7 +1844,9 @@ export class App {
         return { name: shortName(ch.scale.id), title, own: ch.overridden };
       };
     }
-    if (runs) {
+    if (this.settings.mode === 'play') {
+      this.chartView.render(c, () => false, scale); // Play: no target beats, only the changes
+    } else if (runs) {
       this.chartView.render(c, () => true, scale); // every beat carries run notes
     } else if (isVoicingDrill(id)) {
       const starts = new Set(chartChanges(c).map((ch) => ch.start)); // every chord change and bar line
@@ -2006,7 +2016,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'hdrTap', 'hdrMetro', 'feel', 'choruses', 'tol', 'calBtn', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'hdrTap', 'hdrMetro', 'feel', 'choruses', 'calBtn', 'tabPlay', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
@@ -2054,10 +2064,10 @@ export class App {
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeScalePick(); });
     this.fillRhythms();
 
-    const numeric = new Set(['tempo', 'tol', 'cal', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'runSplit', 'runTop']);
+    const numeric = new Set(['tempo', 'cal', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'runSplit', 'runTop']);
     const pct = (v: number | string) => Math.round(+v * 100) + '%';
-    const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', tol: (v) => v + ' ms', autoVelLh: pct, autoVelRh: pct };
-    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'tol', 'cal', 'suggest', 'approach', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource'] as const) {
+    const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', autoVelLh: pct, autoVelRh: pct };
+    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'cal', 'suggest', 'approach', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource'] as const) {
       const el = $<HTMLInputElement>(id);
       el.value = String(s[id]);
       const label = document.getElementById(id + 'Val');
@@ -2641,7 +2651,6 @@ export class App {
   private showPictures(): void {
     const s = this.settings;
     const put = (id: string, html: string) => { const el = $(id); if (el.innerHTML !== html) el.innerHTML = html; };
-    put('artTol', artTiming(s.tol));
     put('artRange', s.compHands === 'wide' ? artRange(s.wideLo, s.wideHi) : artRange(s.compLo, s.compHi));
     put('artSpan', artSpan(s.handSpan));
     put('artSplit', artSplit(s.split));
@@ -3102,6 +3111,7 @@ export class App {
     const runs = runsOn(s); // Lines · Runs or Hands together
     // First the tab itself and which cards show: plain DOM that can't fail, so the sidebar is never left showing
     // every tab's cards at once if a later step throws.
+    document.body.classList.toggle('play', mode === 'play');
     document.body.classList.toggle('lines', mode === 'lines');
     document.body.classList.toggle('comping', comping);
     document.body.classList.toggle('together', together);
@@ -3119,9 +3129,8 @@ export class App {
     $('soloBox').style.display = 'none'; // showSolo opens it for the solo drill
     $('rhHead').style.display = together ? '' : 'none';
     $('runHandsRow').style.display = runs || together ? '' : 'none';
-    $('splitRow').style.display = comping || runs || together || mode === 'walking' ? 'none' : '';
+    $('splitRow').style.display = comping || runs || together || mode === 'walking' || mode === 'play' ? 'none' : '';
     $('walkingRow').style.display = mode === 'walking' ? 'none' : ''; // you are the walking bass
-    $('tolRow').style.display = comping ? 'none' : ''; // comping rhythm is free
     $('suggestRow').style.display = comping || together ? '' : 'none';
     $('stopGoRow').style.display = comping || mode === 'walking' ? '' : 'none';
     $('stopGoHelp').style.display = comping || mode === 'walking' ? '' : 'none';
@@ -3141,7 +3150,7 @@ export class App {
       () => this.showTension(),
       () => this.showAuto(),
       () => this.showSuggestHelp(),
-      () => this.keyboard.markSplit(comping || mode === 'walking' ? 0 : runs ? s.runSplit : s.split),
+      () => this.keyboard.markSplit(comping || mode === 'walking' || mode === 'play' ? 0 : runs ? s.runSplit : s.split),
       () => this.showHandsPreview(),
       () => this.showDrill(),
       () => this.refreshChart(),
@@ -3149,6 +3158,7 @@ export class App {
       () => this.renderStats(),
       () => this.showSummaries(),
       () => this.setFeedback({ tone: 'miss', main: '', sub: 'You get one bar of count-in, then play along.', log: '' }),
+      () => { if (mode === 'play') { this.endStep(); this.keyboard.clearHints(); } },
       () => { if (mode === 'monitor') { this.endStep(); this.keyboard.markSplit(0); this.showMonitorScale(); } },
     ];
     for (const step of steps) {
@@ -4604,7 +4614,6 @@ export class App {
     if (id === 'runTop') this.showRange();
     if (id === 'runSplit' || id === 'runTop') this.showHandsPreview();
     if (id === 'exercise') { this.showTension(); this.showAuto(); }
-    if (id === 'tol') this.updateTimingZone();
     if (id === 'feel') this.showFeel();
     if (id === 'autoRhythm') this.showRhythm();
     if (id === 'spaceKey') return;
