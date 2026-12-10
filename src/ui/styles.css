@@ -1685,6 +1685,7 @@ header .hdr-transport { margin-left: auto; } /* wrapped to a row of its own, Sta
 .now-song .hs-caret { flex: none; width: 6px; height: 6px; margin: -3px 1px 0 1px; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s, margin .15s; }
 .now-song .hs-song.open { border-color: var(--accent); }
 .now-song .hs-song.open .hs-caret { transform: rotate(225deg); margin-top: 3px; border-color: var(--accent); }
+.song-line { display: none; } /* a phone's: see the phone header */
 /* the Changes popover: under the song pill, fixed to the screen (placed by initSongPop) */
 .song-pop { position: fixed; right: auto; top: 0; left: 0; width: min(420px, calc(100vw - 16px)); z-index: 60; padding: 12px 14px 10px;
   overflow-y: auto; overscroll-behavior: contain; animation: songPopIn .12s ease-out; }
@@ -2182,11 +2183,21 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   header .inst-btn { width: 40px; padding-inline: 0; }
   header > .now-song { flex: 1 1 0; min-width: 0; gap: 6px; }
   header .now-song .hs-song { padding-inline: 10px; }
-  header .now-song .hs-song .hs-ico { display: none; } /* the name's room */
+  /* the song's name on a line of its own under the row, the width of the screen; the pill in the row keeps the key */
+  header { flex-wrap: wrap; row-gap: 2px; padding-bottom: 4px; }
+  header > .song-line { display: flex; order: 99; flex: 1 0 100%; align-items: center; gap: 8px; min-width: 0; min-height: 0; height: 26px;
+    margin: 0; padding: 0 4px; background: none; border: none; border-radius: 6px; color: var(--text); font-size: 14px; text-align: left; cursor: pointer; }
+  header > .song-line b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  header > .song-line .hs-caret { flex: none; width: 6px; height: 6px; margin: -3px 1px 0; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s, margin .15s; }
+  header > .song-line.open .hs-caret { transform: rotate(225deg); margin-top: 3px; border-color: var(--accent); }
+  header > .song-line:active { background: var(--panel2); }
+  body.monitor header > .song-line { display: none; }
+  header .now-song .hs-song #hdrSongName { display: none; }
+  header .now-song .hs-song { justify-content: center; }
   body.monitor header > .now-song { display: flex; visibility: hidden; } /* the Monitor has none: its room stays, so ⋯ keeps its place */
   /* the song and the tempo share what's left, side by side, neither wrapping: the song's pill takes the room, giving way to
      its name's ellipsis; the tempo keeps its own width (its slider short, only when the metronome has it open) */
-  header .now-song .hs-song { flex: 1 1 0; min-width: 72px; max-width: none; overflow: hidden; }
+  header .now-song .hs-song { flex: 1 1 0; min-width: 44px; max-width: none; overflow: hidden; }
   header .now-song .hs-bpm { flex: 0 1 auto; padding-inline: 8px; gap: 4px; }
   header .now-song .hs-bpm #hdrTempoSlide { flex: 0 1 90px; width: 90px; min-width: 36px; margin: 0 2px; }
   header .now-song .hs-bpm > span { display: none; }

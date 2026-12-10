@@ -2850,28 +2850,28 @@ export class App {
    * included). Fixed to the screen, so the header's layout never moves for it.
    */
   private initSongPop(): void {
-    const pop = $('songPop'), btn = $('hdrSong');
+    const pop = $('songPop'), btn = $('hdrSong'), line = $('songLine');
     const place = () => {
-      const r = btn.getBoundingClientRect(), w = pop.offsetWidth;
+      // under the song's line where it has one (a phone), else under the pill
+      const r = (line.offsetParent ? line : btn).getBoundingClientRect(), w = pop.offsetWidth;
       const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left));
       Object.assign(pop.style, { left: left + 'px', top: r.bottom + 8 + 'px', maxHeight: `${window.innerHeight - r.bottom - 16}px` });
     };
     const show = (on: boolean) => {
       if (on === !pop.hidden) return;
       pop.hidden = !on;
-      btn.setAttribute('aria-expanded', String(on));
-      btn.classList.toggle('open', on);
+      for (const b of [btn, line]) { b.setAttribute('aria-expanded', String(on)); b.classList.toggle('open', on); }
       if (on) place();
     };
     this.showSongPop = show;
-    btn.addEventListener('click', (e) => {
+    for (const b of [btn, line]) b.addEventListener('click', (e) => {
       e.stopPropagation();
-      btn.blur();
+      b.blur();
       const on = !!pop.hidden;
       show(on);
       if (on && !this.session) $('preset').focus({ preventScroll: true });
     });
-    for (const el of [btn, pop]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    for (const el of [btn, line, pop]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.addEventListener('pointerdown', () => show(false));
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden && !document.querySelector('dialog[open]')) show(false); });
     window.addEventListener('resize', () => { if (!pop.hidden) place(); });
@@ -4343,6 +4343,8 @@ export class App {
     // the header: what's being played, its key and the tempo, always in view
     const song = songInfo(s, this.saved);
     $('hdrSongName').textContent = song.song;
+    $('songLineName').textContent = song.song;
+    $('songLine').setAttribute('aria-label', `${song.song} ${song.key}: pick other changes`);
     $('hdrSong').setAttribute('aria-label', `${song.song} ${song.key}: pick other changes`);
     $('hdrKey').textContent = song.key;
     $('hdrKey').hidden = !song.key;
