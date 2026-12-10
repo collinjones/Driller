@@ -719,7 +719,9 @@ export class App {
   private isTyping(e: KeyboardEvent): boolean {
     if (this.builder?.isOpen) return true; // the chart builder takes every key
     if (this.ireal?.isOpen) return true; // so does the iReal song list's search
-    return (e.target as HTMLElement).matches?.('textarea, input[type=number], input[type=text], select') ?? false;
+    // any box that takes text (search, text, number, ...), not a checkbox, radio, slider or button
+    const t = e.target as HTMLElement;
+    return t.isContentEditable || (t.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=color], [type=file])') ?? false);
   }
 
   private lastMidi: MidiStatus | null = null;

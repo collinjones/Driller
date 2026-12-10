@@ -294,7 +294,10 @@ export class ChartView {
       if (group.labels.length / n > 2) b.classList.add('dense'); // 3 or 4 chords a bar: smaller names
       b.id = 'bar-' + first.index;
       if (n > 1) {
-        b.style.gridColumn = `span ${n}`;
+        // as wide as its bars; two to a row (a phone with the bars larger), no wider than the rest of its row, or the
+        // grid grows columns of its own and stays four wide
+        b.style.setProperty('--span', String(n));
+        b.style.setProperty('--span2', String(Math.min(n, 2 - (w0 % 2))));
         b.title = `${n} bars: the last ${n === 2 ? 'one repeats' : n - 1 + ' repeat'} the first (%)`;
       }
       const chords = document.createElement('div');

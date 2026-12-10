@@ -103,6 +103,7 @@
   .timing .lbl { position: absolute; font-size: 10px; color: var(--dim); top: 4px; }
 
   /* the chart reads as a lead sheet: bar lines, not boxes; the whole tune at once (scrolls only while playing) */
+  .chart .bar.joined { grid-column: span var(--span, 1); }
   .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; padding-right: 4px; max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overscroll-behavior: contain; }
   .bar { position: relative; border-right: 1px solid #47505d; padding: 6px 12px 4px; transition: background .12s; }
   .bar.row-start { border-left: 1px solid #47505d; }
@@ -880,6 +881,7 @@ dialog { max-width: calc(100vw - 24px); }
 @media (max-width: 560px) {
   main > .now, .bottom { grid-template-columns: 1fr; }
   .chart { grid-template-columns: repeat(2, 1fr); }
+  .chart .bar.joined { grid-column: span var(--span2, 1); }
   header .pill { max-width: 96px; }
   header button.primary { min-width: 0; }
   .wiz-cards, #wizMode { grid-template-columns: 1fr; }
@@ -1899,6 +1901,8 @@ body[data-phase="playing"] .inst-btn { opacity: .5; pointer-events: none; }
 .inst-opt .ico { width: 18px; height: 18px; flex: none; }
 /* piano-only content: the lessons and the setup wizard are piano drills */
 body:not(.inst-piano) #lessonsBtn, body:not(.inst-piano) #wizardBtn, body:not(.inst-piano) #lessonBar { display: none !important; }
+/* Lessons and the routine: put away for now (the panel and its code stay; drop this rule to bring them back) */
+#lessonsBtn, #lessonBar { display: none !important; }
 .tabs .tab[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- the fretboard (bass, guitar) */
@@ -2420,6 +2424,7 @@ body.play #rangeCtl { display: none !important; }
 /* a phone: four bars to a row still (unless the magnifier makes them larger, two to a row), as on the page (chartView's PER_ROW), the bars tighter and their words smaller */
 @media (max-width: 560px) {
   body:not(.chart-big) .chart { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  body:not(.chart-big) .chart .bar.joined { grid-column: span var(--span, 1); }
   body:not(.chart-big) .bar { padding: 5px 4px 3px 5px; }
   body:not(.chart-big) .bar .chords { font-size: 12.5px; letter-spacing: -.01em; }
   body:not(.chart-big) .bar .chords span.approach { font-size: 10.5px; }
@@ -2450,3 +2455,6 @@ body.play .chordbox .stepper[hidden] { display: flex; visibility: hidden; }
 body.play[data-phase=playing] .chart { max-height: max(38vh, var(--chart-fill, 0px)); }
 /* ...and its bars too: no row of beat marks under the chords (shown on other tabs only while playing); the beat is the Chord card's dots */
 body.play #chart .bar .marks { display: none; }
+
+/* a bass while the band plays: no Tuner pill, and its card shut if it was open (tune before you start) */
+body.inst-bass[data-phase=playing] #tunerBtn, body.inst-bass[data-phase=playing] #tunerPop { display: none !important; }

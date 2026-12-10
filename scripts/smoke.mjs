@@ -258,6 +258,20 @@ try {
       d.close();
       return out;
     })()`);
+    // the magnifier: bars a repeat sign joins (one chord held over %) can't keep the grid four wide
+    const zoom = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('preset', 'custom'); set('chartText', '| Dm7 | % | % | % | G7 | Cmaj7 | % | % | Fmaj7 | % | % | Bb7 |'); await sleep(150);
+      const cols = () => { const ch = $('chart'), xs = new Set([...ch.querySelectorAll('.bar')].map((b) => Math.round(b.getBoundingClientRect().left))); return { tracks: getComputedStyle(ch).gridTemplateColumns.split(' ').length, lefts: xs.size, fits: ch.scrollWidth <= ch.clientWidth + 1 }; };
+      const big0 = window.__driller.app.settings.chartBig;
+      const out = {};
+      for (const big of [false, true]) { if (window.__driller.app.settings.chartBig !== big) $('zoomBtn').click(); await sleep(150); out[big ? 'big' : 'small'] = cols(); }
+      if (window.__driller.app.settings.chartBig !== big0) $('zoomBtn').click();
+      set('preset', '251-long');
+      return out;
+    })()`);
+    check(zoom.small.tracks === 4 && zoom.big.tracks === 2 && zoom.big.lefts <= 2 && zoom.big.fits && zoom.small.fits, 'play: on a phone the magnifier takes a chart with % bars from four to a row to two: ' + JSON.stringify(zoom));
     await evaluate(`(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input')); }; set('preset', 'custom'); set('chartText', '| Am7b5 | D7b9 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7alt | Gm6 | Gm6 |'); window.__driller.app.showSongPop(false); })()`);
     await new Promise((r) => setTimeout(r, 300)); await shot('play-phone');
     await evaluate(`(() => { const el = document.getElementById('preset'); el.value = '251-long'; el.dispatchEvent(new Event('input')); })()`);
@@ -438,6 +452,8 @@ try {
       out.focus = document.activeElement === $('spSearch');
       // the list: My sheets lit on the chart playing; a click picks one; Standards with no playlist offers to open one
       out.listLit = $('spList').querySelector('li.on')?.dataset.v === $('preset').value;
+      for (const [key, code] of [[' ', 'Space'], ['a', 'KeyA']]) $('spSearch').dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+      out.typeSafe = !window.__driller.app.session;
       $('spSearch').value = 'blues'; $('spSearch').dispatchEvent(new Event('input'));
       out.searched = [...$('spList').querySelectorAll('li[data-v]')].every((li) => /blues/i.test(li.textContent));
       $('spList').querySelector('li[data-v="blues"]')?.click();
@@ -455,6 +471,7 @@ try {
       pill.click(); $('startBtn').click(); out.startCloses = pop.hidden; window.__driller.app.stop(false);
       return out;
     })()`);
+    check(r.typeSafe, `typing a space in the song search doesn't start the band: ${JSON.stringify(r)}`);
     check(r.startHidden && r.noCard && r.open && r.under && r.focus && r.listLit && r.searched && r.picked && r.stdToggle && r.mineBack, `song pill opens the Changes popover under it, no sidebar card: ${JSON.stringify(r)}`);
     check(r.stays && /blues/i.test(r.song) && / in F$/.test(r.song) && r.editor, `the popover picks the song and key, stays open, shows the chord text on screen: ${JSON.stringify(r)}`);
     check(r.pillCloses && r.escCloses && r.outsideCloses && r.startCloses, `closed by the pill, Escape, a press outside, Start: ${JSON.stringify(r)}`);
@@ -526,7 +543,7 @@ try {
     const joined = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id);
       $('chartText').value = '| C7 | % | F7 | % | % | Bb7 |'; $('chartText').dispatchEvent(new Event('input'));
-      const tiles = [...document.querySelectorAll('#chart .bar')].map((b) => [...b.querySelector('.chords').children].map((sp) => sp.firstChild.textContent).join(' ') + '/' + (b.style.gridColumn || '1')); // the chords, not their scales
+      const tiles = [...document.querySelectorAll('#chart .bar')].map((b) => [...b.querySelector('.chords').children].map((sp) => sp.firstChild.textContent).join(' ') + '/' + (getComputedStyle(b).gridColumnStart === 'auto' ? '1' : getComputedStyle(b).gridColumnStart)); // the chords, not their scales
       const marks = document.querySelectorAll('#chart .marks i').length;
       return { tiles, marks };
     })()`);
@@ -4110,7 +4127,7 @@ try {
       await pick('piano'); out.remembered = sel();
       return out;
     })()`);
-    check(r.piano.name === 'Piano' && r.piano.ico && r.piano.tabs === 'tabPlay,tabLines,tabComping,tabTogether,tabMonitor' && r.piano.sel === 'tabLines' && r.piano.lessons && r.piano.wizard, 'instrument: piano has every tab: ' + JSON.stringify(r.piano));
+    check(r.piano.name === 'Piano' && r.piano.ico && r.piano.tabs === 'tabPlay,tabLines,tabComping,tabTogether,tabMonitor' && r.piano.sel === 'tabLines' && !r.piano.lessons && r.piano.wizard, 'instrument: piano has every tab: ' + JSON.stringify(r.piano));
     check(r.opened, 'instrument: the picker opens');
     check(r.bass.name === 'Bass' && r.bass.tabs === 'tabPlay,tabWalking,tabMonitor' && r.bass.sel === 'tabPlay' && r.bass.cls && !r.bass.lessons && !r.bass.wizard && r.bass.closed && r.bass.stored === 'bass4' && r.bass.pressed === 'bass4',
       'instrument: bass has its own tabs only, no piano lessons or wizard: ' + JSON.stringify(r.bass));
@@ -4362,11 +4379,19 @@ try {
       app.setInstrument('bass4'); app.setMode('walking'); $('tunerBtn').click(); await sleep(30);
       app.setMode('monitor'); await sleep(30);
       out.hdr.monitor = shown('tunerBtn') && !$('tunerPop').hidden && shown('tunerPanel') && !$('monTop').contains($('tunerPanel'));
+      // a bass while the band plays: no pill, the open card put away; both back after Stop
+      app.setMode('walking'); await sleep(30); if ($('tunerPop').hidden) $('tunerBtn').click();
+      $('startBtn').click(); await sleep(150);
+      out.hdr.playing = { phase: document.body.dataset.phase, pill: shown('tunerBtn'), card: shown('tunerPanel') };
+      app.stop(false); await sleep(50);
+      out.hdr.playing.after = shown('tunerBtn');
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       app.setInstrument('piano');
       out.hdr.piano = !shown('tunerBtn');
       return out;
     })()`);
-    check(r.hdr.shown && !r.hdr.recOff && r.hdr.open && r.hdr.recOn && r.hdr.btn === 'Stop listening' && r.hdr.closed && r.hdr.recStill && r.hdr.recGone && r.hdr.piano && r.hdr.monitor,
+    check(r.hdr.shown && !r.hdr.recOff && r.hdr.open && r.hdr.recOn && r.hdr.btn === 'Stop listening' && r.hdr.closed && r.hdr.recStill && r.hdr.recGone && r.hdr.piano && r.hdr.monitor
+      && r.hdr.playing.phase === 'playing' && !r.hdr.playing.pill && !r.hdr.playing.card && r.hdr.playing.after,
       `tuner: the header's Tuner opens the card from every tab, the Monitor too, a red dot while listening, none on a piano: ${JSON.stringify(r.hdr)}`);
     // a look at it listening: A1 a little flat
     await evaluate(`(async () => {
