@@ -207,6 +207,12 @@ export class ChordMonitor {
       }).join('');
   }
 
+  /** The key and scale as the header shows them: the tonic as spelled ('E♭', '' with no key) and the scale's name. */
+  keyLabel(): { tonic: string; scale: string } {
+    const k = this.key();
+    return { tonic: k ? noteLbl(tonicName(k)) : '', scale: keyScale(this.s.monMode).name };
+  }
+
   /** The key to hear chords in, or null (no key). */
   key(): KeyCtx | null {
     return this.s.monKey < 0 ? null : { tonic: this.s.monKey, mode: this.s.monMode };

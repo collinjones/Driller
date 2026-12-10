@@ -1766,7 +1766,19 @@ header .now-song .hs-play:disabled { opacity: .4; cursor: default; }
 .now-song .hs-bpm.sliding input[type=number] { cursor: default; }
 .now-song .hs-bpm.sliding input[type=number]:focus { outline: none; }
 @media (max-width: 820px) { .now-song .hs-bpm input[type=range] { width: 80px; } }
-body.monitor .now-song { display: none; }
+/* the Monitor: no song or tempo; its key and scale in their place, big */
+.now-song .hs-mon { display: none; }
+body.monitor .now-song > :not(.hs-mon) { display: none; }
+body.monitor .now-song .hs-mon { display: inline-flex; align-items: baseline; gap: 8px; padding: 5px 16px 6px; border-radius: 999px; min-width: 0; max-width: 100%;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--text); cursor: pointer; }
+body.monitor .now-song .hs-mon:hover { border-color: var(--accent); }
+.hs-mon .hs-ico { align-self: center; color: var(--accent); }
+.hs-mon b { font-size: 19px; font-weight: 800; color: var(--accent); white-space: nowrap; }
+.hs-mon b.none { font-size: 15px; color: var(--dim); font-weight: 600; }
+.hs-mon > span:last-child { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* the card it opens, lit for a moment */
+.sec.flash { animation: secFlash .9s ease-out; }
+@keyframes secFlash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 60%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
 @media (max-width: 820px) { .now-song .hs-song { max-width: 200px; } }
 @media (max-width: 560px) { .now-song .hs-song { max-width: 130px; } .now-song .hs-bpm > span { display: none; } }
 
@@ -2241,7 +2253,7 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   body.monitor header { padding-bottom: 7px; } /* no song line under the row: as much room under it as over it, so it sits centred */
   header .now-song .hs-song { display: none; }
 
-  body.monitor header > .now-song { display: flex; visibility: hidden; } /* the Monitor has none: its room stays, so ⋯ keeps its place */
+  body.monitor header > .now-song { display: flex; } /* the Monitor: its key in the song's room, so ⋯ keeps its place */
   /* the song and the tempo share what's left, side by side, neither wrapping: the song's pill takes the room, giving way to
      its name's ellipsis; the tempo keeps its own width (its slider short, only when the metronome has it open) */
   header .now-song .hs-song { flex: 1 1 0; min-width: 44px; max-width: none; overflow: hidden; }
@@ -2313,42 +2325,36 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   .more-body .popover[hidden] { display: none; }
   /* the Chord card over the solo's staff or the bass line, not squeezed beside it */
   body:is(.follow, .walk-score) main > .now { grid-template-columns: minmax(0, 1fr); }
-  /* the sidebar's cards as a strip of tabs, one open at a time (app.ts initSections): every card's summary a tab in one row,
-     the open card's body a full-width panel under it. The open <details> lays out as its parts (display: contents), so its
-     summary sits among the other tabs and its ::details-content takes the next row (order 1) */
-  body:not([data-phase=playing]):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: stretch; gap: 0; columns: auto; padding: 10px; }
+  /* the sidebar's cards as tabs, one open at a time (app.ts initSections), all in one rounded box: the tabs across its top,
+     a line under them while a card is open, the open card's body under that. The open <details> lays out as its parts
+     (display: contents), so its summary sits among the tabs and its ::details-content takes the next row (order 1).
+     No Setup heading, no fold-all (a tab folds itself); the compact button the strip's last cell. */
+  body:not([data-phase=playing]):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: stretch; gap: 0; columns: auto;
+    margin: 0; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--panel); } /* edge to edge, right under the header */
   body:not([data-phase=playing]):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
-  /* no Setup heading over the tabs, and no fold-all (a tab folds itself): the strip right under the header, the compact
-     button a square at its end (the head lays out as its parts; order 1 puts its buttons after the tabs, before the panel) */
-  body:not([data-phase=playing]):not(.side-folded) aside { padding-top: 8px; }
   body:not([data-phase=playing]):not(.side-folded) aside > .aside-head { display: contents; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-title,
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #collapseAll { display: none; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-btns { order: 1; flex: none; align-self: stretch; margin-left: 6px; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #sideFold { width: 36px; height: auto; align-self: stretch; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec { flex: 1 1 0; min-width: 0; width: auto; max-width: none; border-radius: 0; border: 1px solid var(--line); background: var(--panel); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec:not([hidden]) + details.sec { margin-left: -1px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-title, body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #collapseAll { display: none; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-btns { order: 1; flex: none; align-self: stretch; margin: 0; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #sideFold { width: 44px; height: auto; border: none; border-left: 1px solid var(--line); border-radius: 0; background: none; }
+  body:not([data-phase=playing]):not(.side-folded) aside:has(> details.sec[open]) > .aside-head #sideFold { border-bottom: 1px solid var(--line); }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec { flex: 1 1 0; min-width: 0; width: auto; max-width: none; border: none; border-radius: 0; background: none; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open], body.monitor:not([data-phase=playing]):not(.side-folded) aside > details#secMonitor[open] { display: contents; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary {
-    flex: 1 1 0; min-width: 0; position: relative; flex-direction: column; justify-content: center; gap: 1px; min-height: 40px; padding: 4px 4px 3px;
-    border-radius: 0; background: var(--panel); border: none; text-align: center; }
+    flex: 1 1 0; min-width: 0; position: relative; flex-direction: column; justify-content: center; gap: 1px; min-height: 42px; padding: 4px 4px 3px;
+    border: none; border-radius: 0; background: none; text-align: center; }
+  body:not([data-phase=playing]):not(.side-folded) aside:has(> details.sec[open]) > details.sec > summary, body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary { border-bottom: 1px solid var(--line); }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary:hover { background: var(--panel2); }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary::before { display: none; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-ico svg { width: 14px; height: 14px; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-name { font-size: 10px; letter-spacing: .06em; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags { position: absolute; top: 4px; right: 4px; margin: 0; gap: 2px; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags .flag { width: 16px; height: 13px; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags .flag svg { width: 9px; height: 9px; }
-  /* the first and last tab's outer corners rounded (the strip's ends) */
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-first, body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-first > summary { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-last, body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-last > summary { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
-  /* a closed tab dim, Drill too (elsewhere always lit): only the open tab reads as picked */
+  /* a closed tab dim (Drill too, elsewhere always lit); the open one lit, underlined in the accent */
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec#secDrill:not([open]) > summary :is(.sec-name, .sec-ico) { color: var(--dim); }
-  /* the open tab: lit, its panel joined under the strip */
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); margin-left: -1px;
-    background: color-mix(in srgb, var(--accent) 14%, var(--panel2)); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary .sec-name { color: var(--accent); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open]::details-content {
-    order: 1; flex: 1 0 100%; box-sizing: border-box; margin-top: 8px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); border-radius: 10px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary { background: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); } /* 2px, its lower edge on the strip's line */
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary :is(.sec-name, .sec-ico) { color: var(--accent); }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open]::details-content { order: 1; flex: 1 0 100%; box-sizing: border-box; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > .sec-body { padding-top: 10px; }
 }
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen

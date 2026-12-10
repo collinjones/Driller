@@ -59,6 +59,8 @@
     <button id="settingsBtn" class="icon-btn ghost" data-icon="gear" title="Settings: MIDI, latency, space bar" aria-label="Settings"><span class="wiz-lbl">Settings</span></button>
   </div>
   <div class="now-song" id="nowSong">
+    <!-- the Monitor's key and scale, in the song's place (the Monitor has no song): always in view; a click opens Key Signature -->
+    <button type="button" id="hdrMonKey" class="hs-mon" data-tip="The key and scale the Monitor hears in: click to change them"><span class="hs-ico" data-icon="keysig"></span><b id="hdrMonTonic"></b><span id="hdrMonMode"></span></button>
     <button type="button" id="hdrSong" class="hs-song" aria-haspopup="dialog" aria-expanded="false" data-tip="The changes and their key: click to pick others, change the key or edit the chords"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
     <div id="songPop" class="card popover song-pop" role="dialog" aria-label="Changes" hidden>
       <div class="sp-head"><span class="sp-ico" data-icon="bars"></span><h3>Changes</h3><span class="help">the chords you play over, and their key</span></div>

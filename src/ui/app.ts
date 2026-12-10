@@ -2187,8 +2187,18 @@ export class App {
     this.initHandsPreview();
     this.monitor = new ChordMonitor(s, {
       save: () => { saveSettings(s); this.showSummaries(); },
-      keyChanged: () => this.showMonitorScale(),
+      keyChanged: () => { this.showMonitorScale(); this.showMonKey(); },
       play: (notes) => this.playNotes(notes),
+    });
+    this.showMonKey();
+    // the header's key: opens the Key Signature card (the sidebar unfolded, the card open and in view)
+    $('hdrMonKey').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      if (document.body.classList.contains('side-folded')) $('sideFold').click();
+      const sec = $<HTMLDetailsElement>('secMonitor');
+      sec.open = true;
+      sec.querySelector('summary')!.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
     });
     this.showFeel();
     this.showRhythm();
@@ -3145,6 +3155,14 @@ export class App {
   }
 
   /** Monitor: the key's scale dotted on the piano (nothing with no key). */
+  /** The Monitor's key and scale in the header: "E♭ Melodic minor", or "No key" and the scale. */
+  private showMonKey(): void {
+    const { tonic, scale } = this.monitor.keyLabel();
+    $('hdrMonTonic').textContent = tonic || 'No key';
+    $('hdrMonTonic').classList.toggle('none', !tonic);
+    $('hdrMonMode').textContent = scale;
+  }
+
   private showMonitorScale(): void {
     if (this.keyboard === this.fretboard) { this.showFretScale(); return; }
     const scale = this.monitor.scale();

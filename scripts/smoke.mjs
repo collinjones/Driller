@@ -322,7 +322,7 @@ try {
       out.reharm = [$('flagTension').classList.contains('on'), $('flagApproach').classList.contains('on')].join();
       $('tension').click(); set('approach', 'off');
       $('startBtn').click(); out.locked = box.disabled; window.__driller.app.stop(false);
-      $('tabMonitor').click(); out.monitorHidden = getComputedStyle($('nowSong')).display === 'none'; $('tabLines').click();
+      $('tabMonitor').click(); out.monitorHidden = $('hdrSong').offsetParent === null && $('hdrBpm').offsetParent === null && $('hdrMonKey').offsetParent !== null; // the key in their place $('tabLines').click();
       return out;
     })()`);
     check(/blues/i.test(r.song), `header names the song: ${JSON.stringify(r)}`);
@@ -1287,8 +1287,8 @@ try {
         const head = document.querySelector('.aside-head').getBoundingClientRect(), c = sec.getBoundingClientRect();
         const phone = getComputedStyle(document.querySelector('.aside-head')).display === 'contents';
         const top = tabs ? sec.querySelector('summary').getBoundingClientRect().top : c.top, w = tabs ? sec.querySelector('.sec-body').getBoundingClientRect().width : c.width;
-        // a phone: no Setup heading (its head lays out as its parts), the tabs 8px under the sidebar's top
-        const r = { tabs, w: Math.round(w), gap: Math.round(top - (phone ? document.querySelector('aside').getBoundingClientRect().top - 2 : head.bottom)), vw: innerWidth,
+        // a phone: no Setup heading (its head lays out as its parts), the tabs flush at the top of the sidebar, edge to edge
+        const r = { tabs, w: Math.round(w), gap: Math.round(top - (phone ? document.querySelector('aside').getBoundingClientRect().top - 10 : head.bottom)), vw: innerWidth,
           title: document.querySelector('.aside-title').offsetParent !== null, foldAll: document.getElementById('collapseAll').offsetParent !== null };
         a.setInstrument('piano'); return r; })()`);
     }
@@ -4737,6 +4737,10 @@ try {
       // no root picker: the key picked is the chord's root; the qualities a group at a time
       out.noRoots = !$('csRoots') && !!$('csQuals').querySelector('[data-qg]');
       $('monKey').value = '2'; $('monKey').dispatchEvent(new Event('change'));
+      // the header: the key and scale, big, in the song's place; a click opens Key Signature
+      $('secMonitor').open = false; await sleep(30);
+      out.hdrKey = { shown: $('hdrMonKey').offsetParent !== null, song: $('hdrSong').offsetParent === null, tonic: $('hdrMonTonic').textContent, scale: $('hdrMonMode').textContent };
+      $('hdrMonKey').click(); out.hdrKey.opens = $('secMonitor').open;
       $('csQuals').querySelector('[data-qg=Minor]').click();
       out.groups = [...$('csQuals').querySelectorAll('[data-qg]')].map((b) => b.textContent).join() + ':' + $('csQuals').querySelectorAll('[data-q]').length;
       $('csQuals').querySelector('[data-q=m7]').click();
@@ -4777,6 +4781,7 @@ try {
       `chordscales: the picker shows each scale's degree strip and its accidentals: ${JSON.stringify(r.pick)}`);
     check(r.off.labels === 0 && r.off.saved === false, `chordscales: Scales off takes them away: ${JSON.stringify(r.off)}`);
     check(r.comping.shown && r.comping.labels > 0, `chordscales: on Comping too: ${JSON.stringify(r.comping)}`);
+    check(r.hdrKey.shown && r.hdrKey.song && r.hdrKey.tonic === 'D' && r.hdrKey.scale.length > 2 && r.hdrKey.opens, `chordscales: the header shows the Monitor's key and scale, a click opens the card: ${JSON.stringify(r.hdrKey)}`);
     check(r.noRoots && r.groups === 'Major,Minor,Dominant:6' && r.history.clear && r.history.side && r.history.title === 'Key Signature' && r.history.fam === 'Scale Family' && r.history.sub === 'Modes',
       `chordscales: no root buttons (the key is the root), qualities by group, Clear in History, the card's names: ${JSON.stringify([r.noRoots, r.groups, r.history])}`);
     check(r.card && r.dm7.sym === 'Dm7' && r.dm7.head === 'Dm7' && r.dm7.rows[0] === 'D Dorian' && r.dm7.rows.includes('D Phrygian') && r.dm7.first === 'first choice' && r.dm7.strip === '1 2 ♭3 4 5 6 ♭7',
