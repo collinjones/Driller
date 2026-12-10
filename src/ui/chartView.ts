@@ -46,6 +46,8 @@ export interface StitchCell {
 }
 
 export class ChartView {
+  /** Bars to a row, as the page lays them out (four; two on a phone with the bars larger): set before render. */
+  perRow = PER_ROW;
   private chart: Chart | null = null;
   private curBar: HTMLElement | null = null;
   private curMark: HTMLElement | null = null;
@@ -257,13 +259,14 @@ export class ChartView {
     this.el.innerHTML = '';
     let prevSym = '';
     const page = pageBars(chart), form = chart.form?.written;
-    for (const group of barGroups(chart, PER_ROW)) {
+    const perRow = this.perRow;
+    for (const group of barGroups(chart, perRow)) {
       const first = group.bars[0];
       const n = group.bars.length;
       const w0 = group.written[0], wN = group.written[n - 1];
       const b = document.createElement('div');
       b.className = n > 1 ? 'bar joined' : 'bar';
-      if (w0 % PER_ROW === 0) b.classList.add('row-start'); // a lead sheet: a bar line opens each row
+      if (w0 % perRow === 0) b.classList.add('row-start'); // a lead sheet: a bar line opens each row
       if (form) { // repeat signs and endings, as on the page
         if (form[w0].start) b.classList.add('rep-start');
         if (form[wN].end !== undefined) {
@@ -294,10 +297,7 @@ export class ChartView {
       if (group.labels.length / n > 2) b.classList.add('dense'); // 3 or 4 chords a bar: smaller names
       b.id = 'bar-' + first.index;
       if (n > 1) {
-        // as wide as its bars; two to a row (a phone with the bars larger), no wider than the rest of its row, or the
-        // grid grows columns of its own and stays four wide
-        b.style.setProperty('--span', String(n));
-        b.style.setProperty('--span2', String(Math.min(n, 2 - (w0 % 2))));
+        b.style.setProperty('--span', String(n)); // as wide as its bars: a group never crosses a row of perRow
         b.title = `${n} bars: the last ${n === 2 ? 'one repeats' : n - 1 + ' repeat'} the first (%)`;
       }
       const chords = document.createElement('div');
@@ -345,18 +345,17 @@ export class ChartView {
       }
       // a joined tile: a full bar line between its bars, and a % in each repeated one
       if (n > 1) {
-        const total = group.bars.reduce((t, bar) => t + bar.beats, 0);
-        let at = group.bars[0].beats;
-        for (const bar of group.bars.slice(1)) {
+        // each bar a column of the grid, so its line falls where the next tile's bar line would (the CSS allows for the
+        // tile's own borders, a repeat sign's wider than a plain one)
+        for (let i = 1; i < n; i++) {
           const line = document.createElement('b');
           line.className = 'rep-line';
-          line.style.left = (at / total) * 100 + '%';
+          line.style.setProperty('--f', String(i / n));
           const pct = document.createElement('em');
           pct.className = 'pct';
           pct.textContent = '%';
-          pct.style.left = ((at + bar.beats / 2) / total) * 100 + '%';
+          pct.style.setProperty('--f', String((i + 0.5) / n));
           b.append(line, pct);
-          at += bar.beats;
         }
       }
       // one column per beat; a thin bar line between the bars of a joined tile

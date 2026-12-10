@@ -258,20 +258,33 @@ try {
       d.close();
       return out;
     })()`);
-    // the magnifier: bars a repeat sign joins (one chord held over %) can't keep the grid four wide
+    // the magnifier: bars a repeat sign joins (one chord held over %) can't keep the grid four wide; their bar lines on
+    // the grid's, a repeat sign's wider border allowed for; a time signature clear of the chord after it
+    const LAYOUT = `(() => {
+      const $ = (id) => document.getElementById(id), ch = $('chart');
+      const tiles = [...ch.querySelectorAll('.bar')], rect = (e) => e.getBoundingClientRect();
+      const edges = tiles.map((b) => rect(b).right);
+      const lines = tiles.flatMap((b) => [...b.querySelectorAll(':scope > .rep-line')].map((l) => rect(l).right));
+      const off = lines.map((x) => Math.min(...edges.map((e) => Math.abs(e - x)))).filter((d) => d > 1.5).map(Math.round);
+      const ts = tiles.filter((b) => b.querySelector(':scope > em.ts')).map((b) => Math.round(rect(b.querySelector('.chords > span')).left - rect(b.querySelector(':scope > em.ts')).right));
+      return { tracks: getComputedStyle(ch).gridTemplateColumns.split(' ').length, fits: ch.scrollWidth <= ch.clientWidth + 1,
+        maxBars: Math.max(...tiles.map((b) => b.querySelectorAll(':scope > .rep-line').length + 1)), off, ts };
+    })()`;
     const zoom = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-      set('preset', 'custom'); set('chartText', '| Dm7 | % | % | % | G7 | Cmaj7 | % | % | Fmaj7 | % | % | Bb7 |'); await sleep(150);
-      const cols = () => { const ch = $('chart'), xs = new Set([...ch.querySelectorAll('.bar')].map((b) => Math.round(b.getBoundingClientRect().left))); return { tracks: getComputedStyle(ch).gridTemplateColumns.split(' ').length, lefts: xs.size, fits: ch.scrollWidth <= ch.clientWidth + 1 }; };
-      const big0 = window.__driller.app.settings.chartBig;
-      const out = {};
-      for (const big of [false, true]) { if (window.__driller.app.settings.chartBig !== big) $('zoomBtn').click(); await sleep(150); out[big ? 'big' : 'small'] = cols(); }
+      set('preset', 'custom'); set('chartText', '|: C7sus | % | % | % | Gbmaj7#11 | % | C7sus | % :| 3/4 F Bb | Eb F | Db Eb | F G | 4/4 C7sus | % | % | % | Gbmaj7#11 | % | C7sus | % |'); await sleep(150);
+      const big0 = window.__driller.app.settings.chartBig, out = {};
+      for (const big of [false, true]) { if (window.__driller.app.settings.chartBig !== big) $('zoomBtn').click(); await sleep(150); out[big ? 'big' : 'small'] = ${LAYOUT}; }
       if (window.__driller.app.settings.chartBig !== big0) $('zoomBtn').click();
-      set('preset', '251-long');
       return out;
     })()`);
-    check(zoom.small.tracks === 4 && zoom.big.tracks === 2 && zoom.big.lefts <= 2 && zoom.big.fits && zoom.small.fits, 'play: on a phone the magnifier takes a chart with % bars from four to a row to two: ' + JSON.stringify(zoom));
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    zoom.desk = await evaluate(LAYOUT);
+    await resize(390, 760); await new Promise((r) => setTimeout(r, 300));
+    await evaluate(`(() => { const el = document.getElementById('preset'); el.value = '251-long'; el.dispatchEvent(new Event('input')); })()`);
+    check(zoom.small.tracks === 4 && zoom.big.tracks === 2 && zoom.big.maxBars <= 2 && zoom.big.fits && zoom.small.fits, 'play: on a phone the magnifier takes a chart with % bars from four to a row to two, none held over a row: ' + JSON.stringify(zoom));
+    for (const k of ['small', 'big', 'desk']) check(!zoom[k].off.length && zoom[k].ts.length === 2 && zoom[k].ts.every((g) => g >= 1), `play: ${k}: joined bars' lines on the grid's, the time signatures clear of their chords: ` + JSON.stringify(zoom[k]));
     await evaluate(`(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input')); }; set('preset', 'custom'); set('chartText', '| Am7b5 | D7b9 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7alt | Gm6 | Gm6 |'); window.__driller.app.showSongPop(false); })()`);
     await new Promise((r) => setTimeout(r, 300)); await shot('play-phone');
     await evaluate(`(() => { const el = document.getElementById('preset'); el.value = '251-long'; el.dispatchEvent(new Event('input')); })()`);

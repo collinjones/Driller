@@ -3709,12 +3709,23 @@ export class App {
       $('zoomBtn').setAttribute('aria-label', this.settings.chartBig ? 'Smaller bars' : 'Larger bars');
       $('zoomBtn').dataset.tip = this.settings.chartBig ? 'Smaller bars: four to a row' : 'Larger bars: two to a row instead of four';
     };
-    showZoom();
+    // bars to a row as laid out (styles.css: two on a phone with the bars larger, else four): a held chord's joined
+    // tile never crosses a row, so the chart regroups when that changes
+    const narrow = matchMedia('(max-width: 560px)');
+    const syncRow = () => {
+      const per = narrow.matches && this.settings.chartBig ? 2 : 4;
+      if (this.chartView.perRow === per) return;
+      this.chartView.perRow = per;
+      const chart = this.session?.cfg.chart ?? this.chart;
+      if (chart) { this.renderChart(chart); this.refreshStep(); this.showStitches(); }
+    };
+    showZoom(); syncRow();
+    narrow.addEventListener('change', syncRow);
     $('zoomBtn').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.chartBig = !this.settings.chartBig;
       saveSettings(this.settings);
-      showZoom();
+      showZoom(); syncRow();
     });
     $('scalesBtn').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();

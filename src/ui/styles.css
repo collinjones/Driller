@@ -105,15 +105,15 @@
   /* the chart reads as a lead sheet: bar lines, not boxes; the whole tune at once (scrolls only while playing) */
   .chart .bar.joined { grid-column: span var(--span, 1); }
   .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; padding-right: 4px; max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overscroll-behavior: contain; }
-  .bar { position: relative; border-right: 1px solid #47505d; padding: 6px 12px 4px; transition: background .12s; }
-  .bar.row-start { border-left: 1px solid #47505d; }
-  .bar:last-child { border-right: 4px double #47505d; } /* the end of the tune */
+  .bar { --bl: 0px; --br: 1px; position: relative; border-right: 1px solid #47505d; padding: 6px 12px 4px; transition: background .12s; }
+  .bar.row-start { --bl: 1px; border-left: 1px solid #47505d; }
+  .bar:last-child { --br: 4px; border-right: 4px double #47505d; } /* the end of the tune */
   .bar.cur { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 -2px 0 var(--accent); }
   .bar .chords span.again { color: var(--dim); font-weight: 500; }
-  .bar.rep-start { border-left: 4px double #8a94a3; }
+  .bar.rep-start { --bl: 4px; border-left: 4px double #8a94a3; }
   .bar.rep-start::before, .bar.rep-end::after { content: ':'; position: absolute; top: 50%; transform: translateY(-50%); font-weight: 800; font-size: 18px; color: #8a94a3; pointer-events: none; }
   .bar.rep-start::before { left: 2px; }
-  .bar.rep-end { border-right: 4px double #8a94a3; }
+  .bar.rep-end { --br: 4px; border-right: 4px double #8a94a3; }
   .bar.rep-end::after { right: 2px; }
   .bar .rep-times { position: absolute; top: 5px; right: 12px; font-style: normal; font-size: 11px; font-weight: 700; color: #8a94a3; padding: 0 3px; border: 1px solid transparent; border-radius: 3px; pointer-events: none; }
   .bar .rep-times.live { color: var(--accent); border: 1px solid var(--accent); }
@@ -122,8 +122,9 @@
   .bar.ending-first { border-left-color: #8a94a3; }
   .bar .ending-label { position: absolute; top: 3px; left: 4px; font-style: normal; font-size: 10px; font-weight: 700; color: #8a94a3; pointer-events: none; }
   .bar.ending-first .chords { padding-left: 12px; }
-  .bar .rep-line { position: absolute; top: 0; bottom: 0; width: 1px; background: #47505d; }
-  .bar .pct { position: absolute; top: 6px; transform: translateX(-50%); font-style: normal; font-size: 15px; color: var(--dim); pointer-events: none; }
+  /* --f: how far across the tile's border box (its own borders allowed for, as the left is measured inside them); a line sits where a tile's 1px border-right would */
+  .bar .rep-line { position: absolute; top: 0; bottom: 0; width: 1px; background: #47505d; left: calc(var(--f) * (100% + var(--bl) + var(--br)) - var(--bl) - 1px); }
+  .bar .pct { position: absolute; top: 6px; left: calc(var(--f) * (100% + var(--bl) + var(--br)) - var(--bl)); transform: translateX(-50%); font-style: normal; font-size: 15px; color: var(--dim); pointer-events: none; }
   .bar .chords { display: flex; font-weight: 600; font-size: 15px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .bar .chords span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bar .marks { display: grid; gap: 4px; margin-top: 6px; }
@@ -881,7 +882,6 @@ dialog { max-width: calc(100vw - 24px); }
 @media (max-width: 560px) {
   main > .now, .bottom { grid-template-columns: 1fr; }
   .chart { grid-template-columns: repeat(2, 1fr); }
-  .chart .bar.joined { grid-column: span var(--span2, 1); }
   header .pill { max-width: 96px; }
   header button.primary { min-width: 0; }
   .wiz-cards, #wizMode { grid-template-columns: 1fr; }
@@ -893,6 +893,7 @@ dialog { max-width: calc(100vw - 24px); }
 /* ---------------------------------------------------------------- meters, dense bars, loops */
 .bar > em.ts { position: absolute; left: 2px; top: 5px; display: flex; flex-direction: column; align-items: center; font-style: normal; font-weight: 800; font-size: 11px; line-height: 10px; color: #ff6a13; pointer-events: none; } /* safety orange */
 .bar > em.ts b { font-weight: inherit; }
+.bar.meter { padding-left: 16px; } /* the time signature in the margin, then the chord */
 .bar.rep-start.meter { padding-left: 18px; } /* the repeat's dots come first, then the meter */
 .bar.rep-start > em.ts { left: 9px; }
 .bar.ending-first > em.ts { left: 14px; } /* after the ending's number */
@@ -2424,7 +2425,6 @@ body.play #rangeCtl { display: none !important; }
 /* a phone: four bars to a row still (unless the magnifier makes them larger, two to a row), as on the page (chartView's PER_ROW), the bars tighter and their words smaller */
 @media (max-width: 560px) {
   body:not(.chart-big) .chart { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  body:not(.chart-big) .chart .bar.joined { grid-column: span var(--span, 1); }
   body:not(.chart-big) .bar { padding: 5px 4px 3px 5px; }
   body:not(.chart-big) .bar .chords { font-size: 12.5px; letter-spacing: -.01em; }
   body:not(.chart-big) .bar .chords span.approach { font-size: 10.5px; }
@@ -2433,6 +2433,9 @@ body.play #rangeCtl { display: none !important; }
   body:not(.chart-big) #chart .stitches { margin-left: -5px; margin-right: -4px; }
   /* a repeat's dots and a 1st/2nd ending's label: room for them before the first chord */
   body:not(.chart-big) .bar.rep-start { padding-left: 11px; }
+  body:not(.chart-big) .bar.meter { padding-left: 13px; } /* the time signature, then the chord */
+  body:not(.chart-big) .bar.rep-start.meter { padding-left: 19px; }
+  body:not(.chart-big) .bar.rep-start > em.ts { left: 8px; }
   body:not(.chart-big) .bar.rep-end { padding-right: 9px; }
   body:not(.chart-big) .bar.rep-start::before { left: 1px; }
   body:not(.chart-big) .bar.rep-end::after { right: 1px; }
