@@ -12,7 +12,7 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm test`: Vitest unit tests (Node; core + pure engine/ui helpers)
 - `npm run typecheck`: `tsc --noEmit`, strict
 - `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
-  one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, ui, header, songpop, tempopill, metronome, range, sections, sidefold, repeats, layout, pianowidth, phone, feel, tap,
+  one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, ui, header, songpop, tempopill, metronome, range, sections, sidefold, repeats, layout, sidecard, pianowidth, phone, feel, tap,
   progressions, ireal, irealpaste, irealmain, keys, comping, report, stopgo, pause, hover, touch, autoplay, octave, autovel, rhythms, midiout, bridge, tips, practice, tension, together, togethersolo, pagestill, lineruns, autolines, solo, realsolo, stitches, locks, startat, stepper, charts, halfbeat, form, levels, rules, graded, strictness, rootok, voicings, shapes, forms, why, upper, monitor, monscale, chordscales, glance, wizard, lessons, instrument, walking, fretboard, tuner, fretpitch, fretsame, walktab, walkneck, walkstop, clickplay); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots. `SMOKE_PORT=9447` uses another Chrome debug port, so two runs at once don't drive each other's page.
 - `npm run smoke:webkit`: the same smoke sections in WebKit (Safari's engine, as on the iPad) through Playwright
   (`npx playwright install webkit` once). Run it too when a change could behave differently in Safari (audio, CSS, dialogs, events).

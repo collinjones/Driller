@@ -858,7 +858,8 @@ dialog { max-width: calc(100vw - 24px); }
   /* each card a block of its own: WebKit otherwise carries a margin over to the next column's top and blanks a
      card's inner scrolling list (13 → alt) */
   aside > * { display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; break-inside: avoid; margin: 0 0 12px; }
-  aside > .aside-head { display: flex; column-span: all; }
+  aside > .aside-head { display: flex; column-span: all; margin-bottom: 10px; } /* the same 10px under Setup as on the desktop */
+  aside > details.sec[open] { max-width: 305px; } /* an open card the sidebar's own width (as on the desktop), not the window's */
   .tension-list ul { max-height: none; overflow: visible; } /* WebKit draws no scrolling box inside columns: shown whole */
   /* playing: back to the folded strip of icons */
   body:is([data-phase=playing], .side-folded) aside { display: flex; columns: auto; border-bottom: none; }
@@ -1311,7 +1312,7 @@ body.monitor .monitor-pane#monitorPane { display: grid; grid-template-columns: m
 #monitorPane .mon-sub { grid-column: 1; grid-row: 2; }
 #monitorPane .mon-tones { grid-column: 2; grid-row: 1; }
 #monitorPane .mon-alts { grid-column: 2; grid-row: 2; }
-@media (max-width: 600px) {
+@media (max-width: 440px) { /* stacked only on the narrowest screens: stacked, its rows kept for chords add up to a tall card */
   body.monitor .monitor-pane#monitorPane { grid-template-columns: minmax(0, 1fr); }
   #monitorPane .mon-chord, #monitorPane .mon-sub, #monitorPane .mon-tones, #monitorPane .mon-alts { grid-column: 1; grid-row: auto; }
 }
@@ -2190,13 +2191,14 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
 }
 
 /* ---------------------------------------------------------------- the header on a phone
-   One row: instrument, the song and key, the tempo, ⋯ and Start (Pause only while playing). The tools, the tuner and
+   One row: instrument, the song and key, the tempo, the tuner, ⋯ and Start (Pause only while playing). The tools and
    MIDI live in the ⋯ sheet (ui/phoneMenu moves them there); the tabs are a bar along the bottom, under the thumb. */
 .more-btn, .more-sheet { display: none; }
 @media (max-width: 600px) {
-  header { gap: 6px; padding: 8px 10px; --hh: 38px; flex-wrap: nowrap; }
+  header { gap: 4px; padding: 8px 10px; --hh: 38px; flex-wrap: nowrap; }
   header > h1 { display: none; }
-  header .inst-btn { width: 40px; padding-inline: 0; }
+  header .inst-btn { width: auto; padding-inline: 9px; }
+  header .inst-btn #instName span { display: inline; } /* its name beside the icon: the row makes room for it */
   header > .now-song { flex: 1 1 0; min-width: 0; gap: 6px; }
   header .now-song .hs-song { padding-inline: 10px; }
   /* the song, its key, on a line of its own under the row, the width of the screen, in the song pill's place */
@@ -2212,6 +2214,7 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   header > .song-line.open .hs-caret { transform: rotate(225deg); margin-top: 3px; border-color: var(--accent); }
   header > .song-line:active { background: var(--panel2); }
   body.monitor header > .song-line { display: none; }
+  body.monitor header { padding-bottom: 7px; } /* no song line under the row: as much room under it as over it, so it sits centred */
   header .now-song .hs-song { display: none; }
 
   body.monitor header > .now-song { display: flex; visibility: hidden; } /* the Monitor has none: its room stays, so ⋯ keeps its place */
@@ -2221,7 +2224,7 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   /* the tempo (the song is on its own line): a pill of one width on the right beside ⋯, the metronome and the number on
      its left, play and Tap on its right; with its slider open it grows left across all the row's room, the slider with it */
   header > .now-song { justify-content: flex-end; }
-  header .now-song .hs-bpm { flex: none; width: 150px; box-sizing: border-box; justify-content: flex-start; padding-inline: 8px; gap: 4px; }
+  header .now-song .hs-bpm { flex: 0 1 132px; width: 132px; min-width: 124px; box-sizing: border-box; justify-content: flex-start; padding-inline: 8px; gap: 4px; } /* gives a little on the narrowest phones, beside the tuner */
   header .now-song .hs-bpm #hdrMetro { margin-left: auto; }
   header .now-song .hs-bpm.sliding { flex: 1 1 auto; width: auto; }
   header .now-song .hs-bpm #hdrTempoSlide { flex: 1 1 0; width: 0; min-width: 36px; margin: 0 2px; }
@@ -2233,21 +2236,31 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   header .now-song .hs-tap { width: 32px; margin: 0; font-size: 12px; }
 
   header > .spacer { display: none; }
-  /* ⋯: MIDI's light on its corner, and the tuner's red dot while it listens */
+  /* the tuner stays in the header: a square, its red dot in the corner while it listens; its card across the screen under the header */
+  header .tuner-pill { position: relative; width: var(--hh); padding: 0; justify-content: center; }
+  header .tuner-pill .tuner-name { display: none; } /* the fork alone, at every phone width */
+  header .tuner-pill .rec { position: absolute; bottom: 4px; right: 4px; width: 7px; height: 7px; }
+  header .tuner-pop { position: fixed; top: auto; left: 8px; right: 8px; width: auto; margin-top: 8px; }
+  /* ⋯: MIDI's light on its corner */
   header .more-btn { display: inline-flex; position: relative; flex: none; width: var(--hh); height: var(--hh); padding: 0; border-radius: var(--hr);
     background: var(--panel); border: 1px solid var(--line); color: var(--text); }
   header .more-btn .ico { width: 16px; height: 16px; }
   .more-btn .more-light { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
   .more-btn.midi-ok .more-light { background: var(--good); }
   .more-btn.midi-err .more-light { background: var(--bad); }
-  .more-btn.listening::after { content: ''; position: absolute; bottom: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
   header .hdr-transport { display: flex; gap: 6px; flex: none; }
   header .hdr-transport button { padding-inline: 12px; }
   body:not([data-phase=playing]) header #pauseBtn { display: none; } /* nothing to pause till it plays */
   header #pauseBtn { font-size: 0; width: var(--hh); padding: 0; } /* the symbol alone */
   header #pauseBtn::before { content: '\23F8\FE0E'; font-size: 15px; }
   header #pauseBtn.resume::before { content: '\25B6\FE0E'; font-size: 12px; }
-  header #startBtn { min-width: 72px; }
+  header #startBtn { min-width: 64px; padding-inline: 12px; }
+  /* a bass or guitar has the tuner on the row too: on the narrowest phones Start is its symbol alone, so the instrument keeps its name */
+  @media (max-width: 400px) {
+    body:not(.inst-piano) header #startBtn { font-size: 0; min-width: 0; width: 44px; padding: 0; }
+    body:not(.inst-piano) header #startBtn::before { content: '\25B6\FE0E'; font-size: 13px; }
+    body:not(.inst-piano) header #startBtn.stop::before { content: '\25A0\FE0E'; }
+  }
   /* the ⋯ sheet: rises from the bottom over a dimmed page */
   .more-sheet:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 40; }
   .more-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); }
@@ -2279,8 +2292,14 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   /* the sidebar's folded cards as chips, as many to a row as fit (stretched to fill it); an open card a row of its own */
   body:not([data-phase=playing]):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; columns: auto; padding: 10px; }
   body:not([data-phase=playing]):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head { margin-bottom: 2px; } /* with the 8px gap: 10px under Setup */
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec:not([open]) { flex: 1 1 auto; width: auto; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] { flex: 0 0 305px; }
   aside > details.sec:not([open]) > summary { min-height: 36px; padding: 5px 10px; gap: 7px; }
+}
+@media (max-width: 440px) { /* a phone: an open card the screen's width */
+  aside > details.sec[open] { max-width: none; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] { flex: 1 0 100%; }
 }
 
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen

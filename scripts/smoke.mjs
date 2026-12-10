@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'clickplay'];
+const SECTIONS = ['lines', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -1259,6 +1259,20 @@ try {
     check(r.pct === '2/2', `a joined tile draws a bar line and a % for each repeated bar: ${JSON.stringify(r)}`);
   });
 
+  // An open sidebar card keeps the sidebar's width (305px) whatever the window, 10px under Setup; a phone's the screen's width
+  await section('sidecard', async () => {
+    const at = {};
+    for (const w of [1440, 800, 620, 390]) {
+      await resize(w, 900); await new Promise((r) => setTimeout(r, 300));
+      at[w] = await evaluate(`(() => { const a = window.__driller.app; a.setInstrument('bass4'); a.setMode('monitor'); const sec = document.getElementById('secMonitor'); sec.open = true;
+        const head = document.querySelector('.aside-head').getBoundingClientRect(), c = sec.getBoundingClientRect(); const r = { w: Math.round(c.width), gap: Math.round(c.top - head.bottom), vw: innerWidth };
+        a.setInstrument('piano'); return r; })()`);
+    }
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    check([1440, 800, 620].every((w) => at[w].w === 305) && at[390].w > 305, `sidecard: an open card 305px wide (a phone: the screen's width): ${JSON.stringify(at)}`);
+    check(Object.values(at).every((x) => x.gap === 10), `sidecard: 10px under Setup at every width: ${JSON.stringify(at)}`);
+  });
+
   // The piano's keys one fixed width at any window size: a wide window centres the piano, a narrow one scrolls it
   await section('pianowidth', async () => {
     const key = () => evaluate(`(() => { window.__driller.app.setInstrument('piano'); const k = document.querySelector('#kbd .k.w'), kb = document.getElementById('kbd').getBoundingClientRect(), sc = document.getElementById('instScroll');
@@ -1271,7 +1285,7 @@ try {
   });
 
   // A phone: the header one row (instrument, song, tempo, ⋯, Start), the tabs a bar along the bottom, the tools,
-  // tuner and MIDI in the ⋯ sheet (the mixer opening in it), all back in the header when the window widens
+  // MIDI in the ⋯ sheet (the mixer opening in it), the tuner in the header; all back in the header when the window widens
   await section('phone', async () => {
     await resize(390, 844);
     await new Promise((r) => setTimeout(r, 300));
@@ -1296,7 +1310,16 @@ try {
       out.lineOpens = !$('songPop').hidden && Math.abs(box($('songPop')).top - box($('songLine')).bottom - 8) < 2 && $('songLine').getAttribute('aria-expanded') === 'true';
       $('songLine').click(); await sleep(50);
       out.lineCloses = $('songPop').hidden;
-      out.inSheet = ['mixBtn', 'settingsBtn', 'midiStatus', 'tunerBtn'].every((id) => $('moreBody').contains($(id)));
+      out.inSheet = ['mixBtn', 'settingsBtn', 'midiStatus'].every((id) => $('moreBody').contains($(id)));
+      { const span = document.querySelector('#instName span'), sp = span.getBoundingClientRect(), b = box($('instBtn'));
+        out.instName = { text: span.textContent, shown: sp.width > 0 && sp.right <= b.right }; }
+      { // the tuner stays in the header's row (a bass: a piano has none); its card fits the screen
+        window.__driller.app.setInstrument('bass4'); await sleep(50);
+        const t = box($('tunerBtn')), r0 = box($('instBtn')), st = box($('startBtn'));
+        $('tunerBtn').click(); await sleep(50); const pop = box($('tunerPop'));
+        out.tuner = { inHeader: $('tunerBtn').closest('header') !== null && !$('moreBody').contains($('tunerBtn')), row: t.width > 0 && Math.abs(t.top - r0.top) < 3,
+          fits: pop.left >= 0 && pop.right <= innerWidth && pop.top >= t.bottom, startIn: st.right <= innerWidth };
+        $('tunerBtn').click(); window.__driller.app.setInstrument('piano'); await sleep(50); }
       out.pauseHidden = !shown($('pauseBtn'));
       const tabs = box(document.querySelector('header > .tabs'));
       out.tabsBottom = Math.abs(tabs.bottom - innerHeight) < 2 && tabs.height < 90;
@@ -1368,7 +1391,7 @@ try {
         const ends = b('hdrTempoMode').left - pill.left < 14 && pill.right - b('hdrTap').right < 10 && b('hdrMetro').left - b('hdrTempo').right >= 0;
         // one width, on the right beside ⋯; the slider open, it grows left across the row's room
         const w0 = pill.width; $('hdrTempoMode').click(); const open = b('hdrBpm'), sw = b('hdrTempoSlide').width; $('hdrTempoMode').click();
-        const fixed = Math.abs(w0 - 150) < 1 && more.left - pill.right < 12 && open.left - inst.right < 12 && Math.abs(open.right - pill.right) < 1 && sw >= open.width - 120;
+        const fixed = Math.abs(w0 - 132) < 1 && more.left - pill.right < 12 && open.left - inst.right < 12 && Math.abs(open.right - pill.right) < 1 && sw >= open.width - 120;
         return { inside, ends, fixed, w: Math.round(w0), clear: pill.right <= more.left + 0.5 && inst.right <= pill.left + 0.5 }; })()`);
     }
     await shot('header-mid');
@@ -1383,7 +1406,9 @@ try {
     check(r.tabsFull, `phone: the tabs fill the bar's width: ${JSON.stringify(r)}`);
     check(r.closed && r.inline && r.numWhole && r.slid && r.noSpill, `phone: the metronome opens and closes the tempo's slider, in the header; it sets the tempo; the number whole; nothing off the side: ${JSON.stringify(r)}`);
     check(r.tabsBottom && r.tabWorks, `phone: the tabs are a bar along the bottom, and switch tabs: ${JSON.stringify(r)}`);
-    check(r.inSheet && r.opened && r.mixInline && r.mixStays && r.closed, `phone: ⋯ opens a sheet with the tools, tuner and MIDI; the mixer opens in it and stays while the sheet is used; Done closes both: ${JSON.stringify(r)}`);
+    check(r.instName.text === 'Piano' && r.instName.shown, `phone: the instrument's name beside its icon: ${JSON.stringify(r.instName)}`);
+    check(r.tuner.inHeader && r.tuner.row && r.tuner.fits && r.tuner.startIn, `phone: the tuner stays in the header's row, its card on screen: ${JSON.stringify(r.tuner)}`);
+    check(r.inSheet && r.opened && r.mixInline && r.mixStays && r.closed, `phone: ⋯ opens a sheet with the tools and MIDI; the mixer opens in it and stays while the sheet is used; Done closes both: ${JSON.stringify(r)}`);
     check(Object.entries(mid).every(([w, m]) => { const px = +w.replace('bass', ''); return (px > 960 || px <= 600 ? m.rows <= 1 : m.rows <= 2) && !m.spill && (px > 1420 ? !m.tabsFixed : (px <= 600 || m.gap < 24) && m.tabsFixed); }), `narrow windows: the header one row down to 960px (the tabs in it above 1420px, along the bottom below), two at most below with no hole: ${JSON.stringify(mid)}`);
     check(Object.values(fits).every((f) => f.inside && f.ends && f.fixed && f.clear), `phone: the tempo's pill one width, on the right beside ⋯ (its slider open, across the row's room); metronome and number on its left, play and Tap on its right, all inside it: ${JSON.stringify(fits)}`);
     check(w.back && w.more && w.tabs, `wider again: the tools, tuner and MIDI are back in the header, no ⋯, tabs in the header: ${JSON.stringify(w)}`);

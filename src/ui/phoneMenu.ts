@@ -1,7 +1,7 @@
-// The header on a phone is one row: instrument, song, tempo, ⋯ and Start. The tools (mixer, lessons, setup,
-// settings), the tuner and MIDI move into a sheet that rises from the bottom (the ⋯ button), and back into the header
+// The header on a phone is one row: instrument, tempo, tuner, ⋯ and Start. The tools (mixer, lessons, setup,
+// settings) and MIDI move into a sheet that rises from the bottom (the ⋯ button), and back into the header
 // when the window widens. The nodes move, not copies: their own listeners, popovers and state go with them, and a
-// popover opens inline in the sheet. The ⋯ button carries MIDI's light and the tuner's red dot.
+// popover opens inline in the sheet. The ⋯ button carries MIDI's light; the tuner stays in the header, its own red dot.
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -10,8 +10,7 @@ export const PHONE = '(max-width: 600px)';
 
 export function initPhoneMenu(): void {
   const btn = $('moreBtn'), sheet = $('moreSheet'), body = $('moreBody');
-  const tuner = document.querySelector<HTMLElement>('header > .tuner-wrap')!;
-  const items = [document.querySelector<HTMLElement>('header > .hdr-tools')!, tuner, $('midiStatus')];
+  const items = [document.querySelector<HTMLElement>('header > .hdr-tools')!, $('midiStatus')];
   // each item's place in the header, kept by a marker so it goes back exactly there
   const marks = items.map((el) => { const m = document.createComment('phone menu'); el.before(m); return m; });
 
@@ -19,7 +18,7 @@ export function initPhoneMenu(): void {
     if (sheet.hidden) return;
     sheet.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
-    document.dispatchEvent(new Event('pointerdown')); // and the mixer or tuner open in it, as a press elsewhere would
+    document.dispatchEvent(new Event('pointerdown')); // and the mixer open in it, as a press elsewhere would
     document.body.classList.remove('more-open');
   };
   const open = (): void => {
@@ -29,7 +28,7 @@ export function initPhoneMenu(): void {
   };
   btn.addEventListener('click', () => { if (sheet.hidden) open(); else close(); btn.blur(); });
   $('moreScrim').addEventListener('click', close);
-  // a press in the sheet isn't a press elsewhere: the mixer or tuner open in it stays open (and the rows under it put)
+  // a press in the sheet isn't a press elsewhere: the mixer open in it stays open (and the rows under it put)
   sheet.querySelector('.more-panel')!.addEventListener('pointerdown', (e) => e.stopPropagation());
   $('moreClose').addEventListener('click', close);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
@@ -44,14 +43,13 @@ export function initPhoneMenu(): void {
   mq.addEventListener('change', place);
   place();
 
-  // MIDI's light and the tuner's red dot, seen on the ⋯ button
-  const midi = $('midiStatus'), tunerBtn = $('tunerBtn');
+  // MIDI's light, seen on the ⋯ button
+  const midi = $('midiStatus');
   const mirror = (): void => {
     btn.classList.toggle('midi-ok', midi.classList.contains('ok'));
     btn.classList.toggle('midi-err', midi.classList.contains('err'));
-    btn.classList.toggle('listening', tunerBtn.classList.contains('on') && getComputedStyle(tuner).display !== 'none');
   };
   const watch = new MutationObserver(mirror);
-  for (const el of [midi, tunerBtn, document.body]) watch.observe(el, { attributes: true, attributeFilter: ['class'] });
+  watch.observe(midi, { attributes: true, attributeFilter: ['class'] });
   mirror();
 }
