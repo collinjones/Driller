@@ -388,6 +388,7 @@ export class App {
     if (this.calib || this.settings.mode === 'monitor') return; // no band on the Monitor tab
     const chart = this.readChart();
     if (!chart) return;
+    this.showSongPop(false); // the chart's in view to play over
     const s0 = this.settings;
     let made: SoloNote[][] | undefined;
     if (soloOn(s0) && isSoloDrill(s0.exercise) && s0.soloSource === 'real') {
@@ -2840,19 +2841,46 @@ export class App {
       slider.dispatchEvent(new Event('input')); // the Time card's slider: the setting, the header's number
     });
     showMode();
-    $('hdrSong').addEventListener('click', (e) => {
-      (e.currentTarget as HTMLElement).blur();
-      const sec = $<HTMLDetailsElement>('secChanges');
-      // pressed again, with the Changes card up: the sidebar folds away again
-      if (!this.session && !this.settings.sideFolded && sec.open) { $('sideFold').click(); return; }
-      this.settings.sideFolded = false; // the Changes card must be in view, not just its icon
-      document.body.classList.remove('side-folded');
-      saveSettings(this.settings);
-      if (!sec.open) { sec.open = true; sec.dispatchEvent(new Event('toggle')); }
-      sec.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      if (!this.session) $('preset').focus({ preventScroll: true });
-    });
+    this.initSongPop();
   }
+
+  /**
+   * The Changes popover: the header's song pill opens it under itself (the progression, its key, the chord text and
+   * the builder, iReal and saving buttons), closed by the pill again, Escape or a press outside it (a dialog it opens
+   * included). Fixed to the screen, so the header's layout never moves for it.
+   */
+  private initSongPop(): void {
+    const pop = $('songPop'), btn = $('hdrSong');
+    const place = () => {
+      const r = btn.getBoundingClientRect(), w = pop.offsetWidth;
+      const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left));
+      Object.assign(pop.style, { left: left + 'px', top: r.bottom + 8 + 'px', maxHeight: `${window.innerHeight - r.bottom - 16}px` });
+    };
+    const show = (on: boolean) => {
+      if (on === !pop.hidden) return;
+      pop.hidden = !on;
+      btn.setAttribute('aria-expanded', String(on));
+      btn.classList.toggle('open', on);
+      if (on) place();
+    };
+    this.showSongPop = show;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      btn.blur();
+      const on = !!pop.hidden;
+      show(on);
+      if (on && !this.session) $('preset').focus({ preventScroll: true });
+    });
+    for (const el of [btn, pop]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.addEventListener('pointerdown', () => show(false));
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden && !document.querySelector('dialog[open]')) show(false); });
+    window.addEventListener('resize', () => { if (!pop.hidden) place(); });
+    // the chord text opening or closing changes its height: keep it on screen
+    new ResizeObserver(() => { if (!pop.hidden) place(); }).observe(pop);
+  }
+
+  /** Opens or closes the Changes popover (set by initSongPop). */
+  private showSongPop: (on: boolean) => void = () => {};
 
   /** Tap tempo: each tap sets the slider from the taps so far; a pause of 2 s starts a new count. */
   private initTapTempo(): void {
@@ -3516,7 +3544,6 @@ export class App {
     $('editChords').title = on ? 'Hide the chord text' : 'Edit the chords';
     $('editChords').setAttribute('aria-expanded', String(on));
     $('editChords').setAttribute('aria-pressed', String(on));
-    if (on) $<HTMLDetailsElement>('secChanges').open = true;
   }
 
   /**
