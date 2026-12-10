@@ -4482,7 +4482,9 @@ export class App {
     const fit = () => this.fitChart();
     addEventListener('resize', fit);
     const ro = new ResizeObserver(fit);
-    for (const el of [document.querySelector('header')!, document.querySelector('main')!]) ro.observe(el);
+    // the cards above it too: one shrinking or hiding (the piano roll, in Play) moves the chart up without main resizing
+    const main = document.querySelector('main')!;
+    for (const el of [document.querySelector('header')!, main, ...main.children]) ro.observe(el);
     fit();
   }
 

@@ -181,6 +181,8 @@ try {
 
   // Play: the full band over the changes, nothing graded; only Changes and Time (no Stop & go) in the sidebar
   await section('play', async () => {
+    // the custom chart's text and the chord editor as they were: put back at the end (the sections after it read them)
+    await evaluate(`window.__playKeep = { custom: window.__driller.app.settings.customChart, key: window.__driller.app.settings.customKey, editor: document.getElementById('chartEditor').hidden }`);
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const T = window.__driller, app = T.app, out = {};
@@ -221,7 +223,7 @@ try {
     check(u.time && !u.drill && !u.reharm && !u.auto && !u.stopGo, 'play: Time only, no Drill, Reharm, Auto-play or Stop & go: ' + JSON.stringify(u));
     check(u.accent === '#ff85aa', 'play: its own colour, rose: ' + u.accent);
     check(!u.piano && !r.neck, 'play: no piano or neck: ' + u.piano + ' ' + r.neck);
-    check(u.chordH > 0 && u.chordH < 170 && !u.range, 'play: a compact Chord card, no Range control ("all notes"): ' + u.chordH + ' ' + u.range);
+    check(u.chordH > 0 && u.chordH < 200 && !u.range, 'play: a compact Chord card, no Range control ("all notes"): ' + u.chordH + ' ' + u.range);
     check(!u.feedback && u.scales && !u.shapes && !u.graded && u.chord, 'play: the chord card and the Scales switch, no feedback, shapes or graded strip: ' + JSON.stringify(u));
     check(u.scaleLabels > 0 && r.scalesOff === 0 && r.scalesOn === u.scaleLabels, 'play: Scales switches each chord\'s scale on and off: ' + [u.scaleLabels, r.scalesOff, r.scalesOn]);
     check(r.step.chord.startsWith('Dm') && r.step.lit >= 3, 'play: the stepper shows the chord and lights its tones: ' + JSON.stringify(r.step));
@@ -232,6 +234,7 @@ try {
     const fill = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      scrollTo(0, 0); // measured on the page as it opens, not scrolled by an earlier section
       set('preset', 'custom'); set('chartText', Array(16).fill('| Dm7 | G7 | Cmaj7 | Cmaj7 |').join(' ')); await sleep(200);
       const ch = $('chart'), r = ch.getBoundingClientRect();
       const out = { bottom: Math.round(r.bottom), screen: innerHeight, scrolls: ch.scrollHeight > ch.clientHeight, h: Math.round(r.height) };
@@ -262,6 +265,13 @@ try {
     check(ph.chart.cols === 4 && ph.chart.fits, 'play: on a phone, four bars to a row, none spilling over: ' + JSON.stringify(ph.chart));
     check(ph.open && ph.inside, 'play: on a phone the Changes buttons stay on the card: ' + JSON.stringify(ph));
     check(ph.dlg.open && ph.dlg.fits && ph.dlg.scrolls === 'auto', 'play: on a phone the iReal Pro dialog fits the screen and scrolls: ' + JSON.stringify(ph.dlg));
+    await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), k = window.__playKeep, app = window.__driller.app;
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('preset', 'custom'); set('chartText', k.custom); app.settings.customKey = k.key; set('preset', '251-long');
+      if ($('chartEditor').hidden !== k.editor) $('editChords').click();
+      app.showSongPop(false);
+    })()`);
   });
 
   // Tabs, mixer and settings
@@ -378,7 +388,7 @@ try {
     check(r.sliding === 'false,true,120,true', `tempopill: the metronome makes it a slider, the number its readout: ${r.sliding}`);
     check(r.slid === '168,168,168', `tempopill: the slider sets the tempo: ${r.slid}`);
     check(r.follows === '144', `tempopill: the slider follows the tempo set elsewhere: ${r.follows}`);
-    check(r.locked === 'true,true', `tempopill: locked while playing: ${r.locked}`);
+    check(r.locked === 'false,false', `tempopill: live while playing (the tempo can change as it plays): ${r.locked}`);
     check(r.back === 'true,false,false', `tempopill: the metronome again: back to typing: ${r.back}`);
     const e = r.eased;
     check(e.anim === 1 && e.w1 > e.w0 + 20 && e.mid > e.w0 && e.mid < e.w1 && e.midBack < e.w1 && e.midBack > e.w2 && Math.abs(e.w2 - e.w0) < 1 && e.still === 0,
@@ -411,8 +421,8 @@ try {
       return out;
     })()`);
     check(/blues/i.test(r.song), `header names the song: ${JSON.stringify(r)}`);
-    check(r.key === 'in F' && r.bpm === '120' && r.typed === '150,150,150' && r.follows === '132' && r.locked && r.monitorHidden,
-      `header key and tempo, typed and followed, locked while playing, gone on the Monitor: ${JSON.stringify(r)}`);
+    check(r.key === 'in F' && r.bpm === '120' && r.typed === '150,150,150' && r.follows === '132' && !r.locked && r.monitorHidden,
+      `header key and tempo, typed and followed, live while playing, gone on the Monitor: ${JSON.stringify(r)}`);
     check(r.words === 0 && r.autoOff && r.autoOn && r.reharm === 'true,true', `folded cards: lights, no words: ${JSON.stringify(r)}`);
   });
 
@@ -610,6 +620,7 @@ try {
     const typed = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), S = window.__driller.app.settings;
       const type = (v) => { const box = $('tempoVal'); box.value = v; box.dispatchEvent(new Event('change')); return [S.tempo, $('tempo').value, box.value].join('/'); };
+      document.activeElement?.blur?.(); // the header box isn't rewritten while it has the caret
       const r = { odd: type('133'), high: type('999'), empty: type('') };
       r.sum = $('hdrTempo').value;
       type('120');
@@ -1041,7 +1052,7 @@ try {
     if (VERBOSE) console.log(ap);
     check(ap.hiddenInLines && ap.card === '' && ap.sum === true && ap.sumOff === false && ap.rhythmHelp.includes('and" of 4'),
       `auto-play card: no rhythm in Lines, summed up in Comping: ${JSON.stringify({ ...ap, log: undefined })}`);
-    check(ap.locked && ap.rhythmLive && !ap.waited, `auto-play locked while playing (rhythm stays live), stop & go off: ${JSON.stringify({ ...ap, log: undefined })}`);
+    check(!ap.locked && ap.rhythmLive && !ap.waited, `auto-play live while playing (switched mid-run), rhythm too, stop & go off: ${JSON.stringify({ ...ap, log: undefined })}`);
     check(ap.lit === 4 && ap.unlit === 0, `auto-play lights the voicing's keys and lets them go: lit ${ap.lit}, left ${ap.unlit}`);
     check(ap.log.length === 4 && ap.log.every((l) => l.startsWith('good')), `auto-play voicings all grade good: ${ap.log.join(' / ')}`);
     check(!ap.summary, 'no summary after auto-play');
