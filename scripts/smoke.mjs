@@ -993,12 +993,13 @@ try {
       out.sub = $('autoRhythmSub').style.display !== 'none' && $('autoRhythmSub').textContent;
       set('tempo', 200);
       if (!$('autoPlay').checked) $('autoPlay').click();
-      const split = window.__driller.app.settings.runSplit;
       const play = async () => {
         const rec = { lh: [], rh: [] };
         $('startBtn').click();
         const S = window.__driller.session;
-        S.cfg.pianoOut = { play: (t, m, d, v) => rec[m < split ? 'lh' : 'rh'].push(v), silence() {} };
+        // each note by the hand that plays it, not its pitch: a left-hand voicing may reach above the split
+        let hand = 'rh'; const lane = S.playAuto; S.playAuto = function (l, ...a) { hand = l.hand; return lane.call(this, l, ...a); };
+        S.cfg.pianoOut = { play: (t, m, d, v) => rec[hand === 'lh' ? 'lh' : 'rh'].push(v), silence() {} };
         await sleep(2500);
         $('startBtn').click();
         await sleep(100);
