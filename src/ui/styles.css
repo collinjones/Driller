@@ -2202,12 +2202,13 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   /* the song and the tempo share what's left, side by side, neither wrapping: the song's pill takes the room, giving way to
      its name's ellipsis; the tempo keeps its own width (its slider short, only when the metronome has it open) */
   header .now-song .hs-song { flex: 1 1 0; min-width: 44px; max-width: none; overflow: hidden; }
-  /* the tempo takes the room the song pill left (the song is on its own line): the pill the row's width between the
-     instrument and ⋯: the metronome and the number on the left, play and Tap on the right; its slider, open, stretched
-     across between them */
-  header .now-song .hs-bpm { flex: 1 1 auto; justify-content: flex-start; padding-inline: 8px; gap: 4px; }
+  /* the tempo (the song is on its own line): a pill of one width on the right beside ⋯, the metronome and the number on
+     its left, play and Tap on its right; with its slider open it grows left across all the row's room, the slider with it */
+  header > .now-song { justify-content: flex-end; }
+  header .now-song .hs-bpm { flex: none; width: 150px; box-sizing: border-box; justify-content: flex-start; padding-inline: 8px; gap: 4px; }
   header .now-song .hs-bpm #hdrMetro { margin-left: auto; }
-  header .now-song .hs-bpm #hdrTempoSlide { flex: 1 1 90px; width: 90px; min-width: 36px; margin: 0 2px; }
+  header .now-song .hs-bpm.sliding { flex: 1 1 auto; width: auto; }
+  header .now-song .hs-bpm #hdrTempoSlide { flex: 1 1 0; width: 0; min-width: 36px; margin: 0 2px; }
   header .now-song .hs-bpm > span { display: none; }
   header .now-song #hdrTempo { flex: none; width: 3ch; min-height: 0; padding: 0; margin: 0; text-align: right; }
   /* the metronome, number, play and Tap tight together, so the pill holds them all and leaves the song its name */

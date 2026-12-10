@@ -1348,8 +1348,11 @@ try {
         const pill = b('hdrBpm'), more = b('moreBtn'), inst = b('instBtn');
         const inside = ['hdrTempoMode', 'hdrTempo', 'hdrMetro', 'hdrTap'].every((id) => { const x = b(id); return x.width > 0 && x.left >= pill.left - 0.5 && x.right <= pill.right + 0.5; });
         // the metronome and number at the pill's left, play and Tap at its right
-        const ends = b('hdrTempoMode').left - pill.left < 14 && pill.right - b('hdrTap').right < 10 && b('hdrMetro').left - b('hdrTempo').right >= 4;
-        return { inside, ends, clear: pill.right <= more.left + 0.5 && inst.right <= pill.left + 0.5 }; })()`);
+        const ends = b('hdrTempoMode').left - pill.left < 14 && pill.right - b('hdrTap').right < 10 && b('hdrMetro').left - b('hdrTempo').right >= 0;
+        // one width, on the right beside ⋯; the slider open, it grows left across the row's room
+        const w0 = pill.width; $('hdrTempoMode').click(); const open = b('hdrBpm'), sw = b('hdrTempoSlide').width; $('hdrTempoMode').click();
+        const fixed = Math.abs(w0 - 150) < 1 && more.left - pill.right < 12 && open.left - inst.right < 12 && Math.abs(open.right - pill.right) < 1 && sw >= open.width - 120;
+        return { inside, ends, fixed, w: Math.round(w0), clear: pill.right <= more.left + 0.5 && inst.right <= pill.left + 0.5 }; })()`);
     }
     await shot('header-mid');
     await resize();
@@ -1363,8 +1366,8 @@ try {
     check(r.closed && r.inline && r.numWhole && r.slid && r.noSpill, `phone: the metronome opens and closes the tempo's slider, in the header; it sets the tempo; the number whole; nothing off the side: ${JSON.stringify(r)}`);
     check(r.tabsBottom && r.tabWorks, `phone: the tabs are a bar along the bottom, and switch tabs: ${JSON.stringify(r)}`);
     check(r.inSheet && r.opened && r.mixInline && r.mixStays && r.closed, `phone: ⋯ opens a sheet with the tools, tuner and MIDI; the mixer opens in it and stays while the sheet is used; Done closes both: ${JSON.stringify(r)}`);
-    check(Object.entries(mid).every(([w, m]) => { const px = +w.replace('bass', ''); return (px > 960 || px <= 600 ? m.rows <= 1 : m.rows <= 2) && !m.spill && (px > 1420 ? !m.tabsFixed : m.gap < 24 && m.tabsFixed); }), `narrow windows: the header one row down to 960px (the tabs in it above 1420px, along the bottom below), two at most below with no hole: ${JSON.stringify(mid)}`);
-    check(Object.values(fits).every((f) => f.inside && f.ends && f.clear), `phone: the tempo's metronome and number on the left of its pill, play and Tap on the right, all inside it, clear of ⋯: ${JSON.stringify(fits)}`);
+    check(Object.entries(mid).every(([w, m]) => { const px = +w.replace('bass', ''); return (px > 960 || px <= 600 ? m.rows <= 1 : m.rows <= 2) && !m.spill && (px > 1420 ? !m.tabsFixed : (px <= 600 || m.gap < 24) && m.tabsFixed); }), `narrow windows: the header one row down to 960px (the tabs in it above 1420px, along the bottom below), two at most below with no hole: ${JSON.stringify(mid)}`);
+    check(Object.values(fits).every((f) => f.inside && f.ends && f.fixed && f.clear), `phone: the tempo's pill one width, on the right beside ⋯ (its slider open, across the row's room); metronome and number on its left, play and Tap on its right, all inside it: ${JSON.stringify(fits)}`);
     check(w.back && w.more && w.tabs, `wider again: the tools, tuner and MIDI are back in the header, no ⋯, tabs in the header: ${JSON.stringify(w)}`);
   });
 
