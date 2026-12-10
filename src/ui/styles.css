@@ -1915,6 +1915,10 @@ header .midi-pill, header .tuner-pill, header .hdr-transport button {
 header .inst-btn, header .hdr-tools, header > .tabs, header .now-song .hs-song, header .now-song .hs-bpm, header .midi-pill, header .tuner-pill {
   background: var(--panel); border: 1px solid var(--line); }
 header .inst-btn { padding-inline: 11px; font-weight: 600; }
+/* the instrument, filled in the tab's colour (Walking green, Monitor orange…): the level above every tool, so it stands apart */
+header .inst-btn { background: var(--accent); color: #0b1320; border-color: var(--accent); }
+header .inst-btn:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+header .inst-btn[aria-expanded=true] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
 header .midi-pill { padding-inline: 12px; font-weight: 500; }
 header .now-song .hs-song, header .now-song .hs-bpm { padding-inline: 12px; }
 header .now-song .hs-bpm { font-size: 12px; }
