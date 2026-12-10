@@ -3,7 +3,7 @@
 // and hands it back with CORS allowed for Driller's own origins. It fetches nothing else (not an open proxy) and keeps
 // the page in Cloudflare's cache for a day. Deployed by hand: Cloudflare dashboard › Workers › Create › paste this.
 const PAGE = 'https://www.irealpro.com/main-playlists/';
-const ORIGINS = ['https://collinjones.github.io'];
+const ORIGINS = ['https://www.driller.cool', 'https://driller.cool', 'https://collinjones.github.io'];
 
 export default {
   async fetch(request) {
