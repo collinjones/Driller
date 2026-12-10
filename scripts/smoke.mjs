@@ -189,32 +189,79 @@ try {
       out.ui = { body: document.body.classList.contains('play'), sel: $('tabPlay').getAttribute('aria-selected'), first: $('tabPlay') === document.querySelector('header .tabs .tab'),
         time: shown('secTime'), drill: shown('secDrill'), reharm: shown('secTension'), auto: shown('secAuto'), stopGo: shown('stopGoRow'),
         feedback: shown('fbMain'), scales: !$('scalesBtn').hidden, shapes: !$('shapesBtn').hidden, graded: !$('gradedStrip').hidden, chord: shown('nowChord'),
-        scaleLabels: document.querySelectorAll('#chart button.sc').length };
+        scaleLabels: document.querySelectorAll('#chart button.sc').length,
+        piano: shown('kbd') || getComputedStyle(document.querySelector('.piano-card')).display !== 'none',
+        accent: getComputedStyle(document.body).getPropertyValue('--accent').trim(),
+        chordH: Math.round(document.querySelector('.chordbox').getBoundingClientRect().height), range: shown('rangeCtl') };
+      app.setInstrument('bass4'); app.setMode('play'); out.neck = shown('fret') || getComputedStyle(document.querySelector('.piano-card')).display !== 'none'; app.setInstrument('piano'); app.setMode('play');
       $('scalesBtn').click(); out.scalesOff = document.querySelectorAll('#chart button.sc').length; $('scalesBtn').click();
       out.scalesOn = document.querySelectorAll('#chart button.sc').length;
       app.stepBy(1); await sleep(20);
       out.step = { chord: $('nowChord').textContent, lit: document.querySelectorAll('#kbd .k.tgt').length };
       if ($('autoPlay').checked === false) $('autoPlay').click(); // Auto-play left on in Comping: Play never auto-plays
       $('tabPlay').click();
+      const walkWas = $('walking').checked;
+      if (!walkWas) $('walking').click(); // Walking bass on: the band's bass walks the Mixed patterns
       $('startBtn').click();
       const S = T.session;
       out.session = { free: S.grading.mode, auto: !!S.cfg.autoPlay };
+      out.band = { lanes: S.lanes.length, piano: S.lanes.some((l) => l.band && !l.bass), walk: S.lanes.some((l) => l.band && l.bass), drill: S.cfg.exerciseId };
+      while (T.heardNow() < S.tempoMap.beatToTime(2)) await sleep(5);
+      out.band.heard = S.lanes.map((l) => l.queue.length + (l.bass ? 'b' : 'p')).join();
       while (T.heardNow() < S.tempoMap.beatToTime(1)) await sleep(5);
       out.notes = S.noteOn(62, performance.now()).length; app.noteOn(62, 90, performance.now()); app.noteOff(62);
       while (window.__driller.session) await sleep(50);
       out.summary = $('summary').open; out.log = $('log').children.length;
+      if ($('walking').checked !== walkWas) $('walking').click();
       $('tabComping').click(); $('autoPlay').click(); $('tabPlay').click();
       return out;
     })()`);
     const u = r.ui;
     check(u.body && u.sel === 'true' && u.first, 'play: the Play tab is first and opens: ' + JSON.stringify(u));
     check(u.time && !u.drill && !u.reharm && !u.auto && !u.stopGo, 'play: Time only, no Drill, Reharm, Auto-play or Stop & go: ' + JSON.stringify(u));
+    check(u.accent === '#ff85aa', 'play: its own colour, rose: ' + u.accent);
+    check(!u.piano && !r.neck, 'play: no piano or neck: ' + u.piano + ' ' + r.neck);
+    check(u.chordH > 0 && u.chordH < 170 && !u.range, 'play: a compact Chord card, no Range control ("all notes"): ' + u.chordH + ' ' + u.range);
     check(!u.feedback && u.scales && !u.shapes && !u.graded && u.chord, 'play: the chord card and the Scales switch, no feedback, shapes or graded strip: ' + JSON.stringify(u));
     check(u.scaleLabels > 0 && r.scalesOff === 0 && r.scalesOn === u.scaleLabels, 'play: Scales switches each chord\'s scale on and off: ' + [u.scaleLabels, r.scalesOff, r.scalesOn]);
     check(r.step.chord.startsWith('Dm') && r.step.lit >= 3, 'play: the stepper shows the chord and lights its tones: ' + JSON.stringify(r.step));
     check(r.session.free === 'free' && !r.session.auto && r.notes === 0, 'play: the band plays, nothing graded, no Auto-play: ' + JSON.stringify(r.session) + ' ' + r.notes);
+    check(r.band.lanes === 2 && r.band.piano && r.band.walk, 'play: the band\'s own piano, and with Walking bass its walking line: ' + JSON.stringify(r.band));
     check(!r.summary && r.log === 0, 'play: no summary or log at the end: ' + r.summary + ' ' + r.log);
     await shot('play');
+    const fill = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('preset', 'custom'); set('chartText', Array(16).fill('| Dm7 | G7 | Cmaj7 | Cmaj7 |').join(' ')); await sleep(200);
+      const ch = $('chart'), r = ch.getBoundingClientRect();
+      const out = { bottom: Math.round(r.bottom), screen: innerHeight, scrolls: ch.scrollHeight > ch.clientHeight, h: Math.round(r.height) };
+      set('preset', '251-long');
+      return out;
+    })()`);
+    check(fill.scrolls && fill.bottom > fill.screen - 40 && fill.bottom <= fill.screen, 'play: a long chart reaches down to the bottom of the screen: ' + JSON.stringify(fill));
+    // a phone: the Changes row wraps, nothing off the card; the iReal Pro dialog fits the screen and scrolls
+    await resize(390, 760); await new Promise((r) => setTimeout(r, 300));
+    const ph = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      ($('songLine').offsetParent ? $('songLine') : document.querySelector('.now-song .hs-song')).click(); await sleep(100);
+      const pop = $('songPop').getBoundingClientRect();
+      const btns = [...$('songPop').querySelectorAll('.preset-row button')].filter((b) => b.offsetParent !== null).map((b) => b.getBoundingClientRect());
+      const out = { open: !$('songPop').hidden, inside: btns.length > 0 && btns.every((b) => b.right <= pop.right - 4 && b.left >= pop.left) };
+      { const ch = $('chart'), cols = getComputedStyle(ch).gridTemplateColumns.split(' ').length;
+        out.chart = { cols, fits: ch.scrollWidth <= ch.clientWidth + 1 }; }
+      $('irealBtn').click(); await sleep(100);
+      const d = $('irealDlg'), db = d.getBoundingClientRect();
+      out.dlg = { open: d.open, fits: db.bottom <= innerHeight && db.top >= 0, scrolls: getComputedStyle(d).overflowY };
+      d.close();
+      return out;
+    })()`);
+    await evaluate(`(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input')); }; set('preset', 'custom'); set('chartText', '| Am7b5 | D7b9 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7alt | Gm6 | Gm6 |'); window.__driller.app.showSongPop(false); })()`);
+    await new Promise((r) => setTimeout(r, 300)); await shot('play-phone');
+    await evaluate(`(() => { const el = document.getElementById('preset'); el.value = '251-long'; el.dispatchEvent(new Event('input')); })()`);
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    check(ph.chart.cols === 4 && ph.chart.fits, 'play: on a phone, four bars to a row, none spilling over: ' + JSON.stringify(ph.chart));
+    check(ph.open && ph.inside, 'play: on a phone the Changes buttons stay on the card: ' + JSON.stringify(ph));
+    check(ph.dlg.open && ph.dlg.fits && ph.dlg.scrolls === 'auto', 'play: on a phone the iReal Pro dialog fits the screen and scrolls: ' + JSON.stringify(ph.dlg));
   });
 
   // Tabs, mixer and settings

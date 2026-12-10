@@ -53,9 +53,12 @@ const MIX: RhythmId[] = ['charleston', 'reverse', 'push', 'charleston', 'twoFour
 
 /** A fixed shuffle of bar numbers, so Mixed is the same every time through. */
 function mixPick(bar: number): RhythmId {
-  let h = (bar + 1) * 2654435761;
-  h = (h ^ (h >>> 15)) >>> 0;
-  return MIX[h % MIX.length];
+  // 32-bit integer mixing (Math.imul): a plain multiply runs past 2^53's exact range and picked only two of the six
+  let h = Math.imul(bar + 1, 0x9e3779b1);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  return MIX[(h >>> 0) % MIX.length];
 }
 
 /**

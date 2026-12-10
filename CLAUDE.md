@@ -52,7 +52,7 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   (what the app needs from Web MIDI, run against every provider; a new native side gets a harness, not new tests).
 - **The instrument is the level above every tool.** `core/instrument` (piano, 4- and 5-string bass, guitar: tuning lowest
   string first as sounding MIDI, frets, range, written an octave up, and the tools (tabs) each offers, the first its home).
-  `settings.instrument`, with the tab last open on each (`instTabs`, `switchInstrument`); every instrument's home is Play (the first tab, and a first visit's); the header's picker (`app.setInstrument`)
+  `settings.instrument`, with the tab last open on each (`instTabs`, `switchInstrument`); every instrument's home is Play (the first tab); every visit lands on Piano · Play (`loadSettings`; the tab left open is kept in `instTabs` for its instrument); the header's picker (`app.setInstrument`)
   shows only that instrument's tabs, puts `inst-<id>` and `inst-<family>` on <body>, and `setMode` opens a tab it lacks as its home.
   Piano is the app as it was; lessons and the wizard are piano-only. Branch on the profile (its tools, its family), not
   on scattered ids. The instrument on screen is an `InstrumentView` (`keyboardView`): the piano (`KeyboardView`) or a neck
@@ -156,6 +156,8 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   `StopGoTempoMap` (Stop & go) holds on a beat while time passes; `PracticeSession` releases it on a valid voicing
   (Comping), or on a Walking note played right (`GraderOptions.stopGo`, `Grader.waitBeat`: held once the beat's timing
   window has passed, so notes in time never stop the band; a late one counts as on time, a wrong one leaves the beat open).
+  A steady tempo is a `ChangeableTempoMap`: the tempo changed while playing (`PracticeSession.setTempo`) takes effect from the first beat
+  the transport hasn't scheduled yet (`Transport.scheduledBeat`), or the beat a pause holds on.
   Every session's map is a `PausableTempoMap` over the chosen one: Pause holds on the next whole beat, Resume counts in
   a bar and shifts later beats; the inner map's clock (`toInner()`) stands still through a pause.
 - **One clock.** Grading compares times on the audio clock *as heard*: `AudioEngine.perfToHeard()` maps
@@ -209,10 +211,23 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   never shrinking for the same layout. The roll stores what it kept
   and the bars it rerolled away in the dice's copy (`SoloGen.fixed`: cells, `stale`), so the solo stays the same after a reload.
 - Play (`settings.mode = 'play'`, the first tab on every instrument): no drill, just the changes to play over, iReal Pro style.
-  The full band plays (bass, comping piano, drums); the session's grading is `{ mode: 'free' }` (`SessionConfig.free`): no grader,
+  The full band plays (bass, comping piano, drums); its piano and walking bass are `core/band` (pure): rootless A/B voicings
+  (`BAND_COMP_DRILL`) in E3–E5 (`BAND_COMP_RANGE`: nothing lower, never muddy), struck in Mixed (bossa in a Brazilian feel), varied chorus by chorus too
+  (`AutoCompOptions.vary`); with Time's Walking bass on (swing), Walking's Mixed patterns with every device (`BAND_WALK`, `walk-mix`).
+  The session plays them as band lanes (`AutoLane.band`: the built-in piano and bass as written, never lit, graded or sent to
+  MIDI out; the backing's own comp and bass step aside). The session's grading is `{ mode: 'free' }` (`SessionConfig.free`): no grader,
   `noteOn`/`tick` return nothing, no hints, marks, log or summary, no Auto-play, no Stop & go. The sidebar shows only Time (body
-  class `play` hides Drill, Reharm, Auto-play; the Feedback card and results too); the Progression keeps its Scales switch, the
-  Chord card and stepper (a stop lights the chord's tones and sounds them close from the root, C3 up).
+  class `play` hides Drill, Reharm, Auto-play; the Feedback card, results, the piano or neck, and the Range control too); the
+  Progression keeps its Scales switch, the Chord card (compact: no targets line); its accent is rose (`#ff85aa`), as Comping's is purple and stepper (a stop sounds the chord close from the root, C3 up).
+- The progression (every tab): its height reaches to the bottom of the screen when there's room (`app.fitChart`: `--chart-fill`, the
+  room under its top, above a phone's fixed tab bar; the max-height takes it when more than 38vh). On a phone (≤560px) it keeps four
+  bars to a row, the bars tighter and their words smaller; the magnifier on the Progression bar (`#zoomBtn`, phone only,
+  `settings.chartBig`, body class `chart-big`) makes them larger, two to a row.
+- While the band plays, the tempo (every tempo control), Walking bass (`SessionConfig.walkingLive`, read per scheduled window)
+  and Auto-play (`autoLive`; its lanes made the first time it's on, `makeAuto`; not with Stop & go, `stopsOn`) stay live; a run
+  that ever had Auto-play on (`autoUsed`) has no summary. A tab clicked while playing stops the band and opens the tab.
+- Play holds its layout still from stopped to playing: the sidebar doesn't fold (the fold rules are `body:is([data-phase=playing]:not(.play), .side-folded)`), the Chord card keeps its size, the bars keep no beat marks.
+- The count-in: the bar the band comes in on (the top, or a chord clicked on the chart) flashes once a count-in beat (`chartView.flash`, `.count-flash`).
 - Timing (the grading window) is no longer a setting: `TIMING_MS` (100 ms) in `ui/settings`; a stored `tol` is dropped on load.
 - Auto-play works on every tab (but Play), with its own switch per tab (`autoPlay` Comping, `autoLines`, `autoTogether`;
   `settings.autoOn()`). The session runs one lane per hand (left: `autoComp` voicings; right: an `autoLine`), sounds

@@ -41,9 +41,9 @@ describe('instrument', () => {
     (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
     localStorage.setItem('driller-settings', JSON.stringify({ instrument: 'bass5', mode: 'together', instTabs: { bass4: 'comping', piano: 'together', nope: 'lines' } }));
     const s = loadSettings();
-    expect(s.instrument).toBe('bass5');
+    expect(s.instrument).toBe('piano'); // every visit lands on Piano · Play
     expect(s.mode).toBe('play');
-    expect(s.instTabs).toEqual({ bass4: 'play', piano: 'together' });
+    expect(s.instTabs).toEqual({ bass4: 'play', bass5: 'play', piano: 'together' }); // bass5's tab: its home, kept for it
     localStorage.setItem('driller-settings', JSON.stringify({ instrument: 'tuba' }));
     expect(loadSettings().instrument).toBe('piano');
     localStorage.setItem('driller-settings', '{}');
@@ -68,19 +68,20 @@ describe('Lines · Invented solo', () => {
   });
 
   it('Hands together has the same sub-tabs, its own: runs by default, each with its right hand\'s drill', () => {
-    const s = load({ mode: 'together' });
+    const tg = (raw: object) => ({ ...load({ mode: 'together', ...raw }), mode: 'together' as const }); // a load lands on Play: open Together
+    const s = tg({});
     expect(s.togetherKind).toBe('runs');
     expect(activeDrill(s)).toBe(s.runDrill);
-    expect(activeDrill(load({ mode: 'together', togetherKind: 'targets', togetherLine: 'chord-quarter' }))).toBe('chord-quarter');
-    expect(activeDrill(load({ mode: 'together', togetherKind: 'solo' }))).toBe('solo-bebop');
+    expect(activeDrill(tg({ togetherKind: 'targets', togetherLine: 'chord-quarter' }))).toBe('chord-quarter');
+    expect(activeDrill(tg({ togetherKind: 'solo' }))).toBe('solo-bebop');
     expect(load({ togetherKind: 'nonsense' as never }).togetherKind).toBe('runs');
     expect(load({ togetherLine: 'run-scale' }).togetherLine).toBe('guide-half'); // a run isn't a targets drill
     // Lines' sub-tab is its own
-    const t = load({ mode: 'together', togetherKind: 'solo', lineKind: 'targets' });
+    const t = tg({ togetherKind: 'solo', lineKind: 'targets' });
     expect(t.lineKind).toBe('targets');
     expect(runsOn(t)).toBe(false);
     expect(soloOn(t)).toBe(true);
-    expect(runsOn(load({ mode: 'together' }))).toBe(true);
+    expect(runsOn(tg({}))).toBe(true);
   });
 
   it('the source and the real bars\' controls, checked', () => {

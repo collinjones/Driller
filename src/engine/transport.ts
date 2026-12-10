@@ -20,6 +20,8 @@ export class Transport {
 
   get running(): boolean { return this.timer !== null; }
   get tempoMap(): TempoMap | null { return this.opts?.tempoMap ?? null; }
+  /** The first beat not yet scheduled: a tempo change from here on is heard as it is. */
+  get scheduledBeat(): number { return this.scheduledTo; }
 
   start(opts: TransportOptions): void {
     this.stop();

@@ -103,7 +103,7 @@
   .timing .lbl { position: absolute; font-size: 10px; color: var(--dim); top: 4px; }
 
   /* the chart reads as a lead sheet: bar lines, not boxes; the whole tune at once (scrolls only while playing) */
-  .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; padding-right: 4px; max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; }
+  .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; padding-right: 4px; max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overscroll-behavior: contain; }
   .bar { position: relative; border-right: 1px solid #47505d; padding: 6px 12px 4px; transition: background .12s; }
   .bar.row-start { border-left: 1px solid #47505d; }
   .bar:last-child { border-right: 4px double #47505d; } /* the end of the tune */
@@ -547,6 +547,8 @@ input[type=checkbox]:focus-visible { outline: 1px solid var(--accent); outline-o
 /* ---------------------------------------------------------------- Hands together */
 body.together { --accent: #45c4d8; }
 body.walking { --accent: #8fcf6a; }
+body.play { --accent: #ff85aa; } /* Play: rose */
+body.play .bar.cur { background: #331d28; }
 /* Walking's drills: a kind (Time, Patterns, Approach, Technique, Walk), then its drills, each with its pattern drawn */
 body:not(.walking) .walk-groups, body:not(.walking) .walk-list, body.walking #secDrill .drill-row { display: none; }
 .walk-groups { gap: 2px; }
@@ -792,6 +794,7 @@ body.monitor .solo-card { display: none; }
 /* Play: the band and the changes, nothing graded: no drill, reharm, Auto-play, feedback or results */
 body.play #secDrill, body.play #secTension, body.play #secAuto, body.play main > .now > .feedback, body.play .bottom, body.play .solo-card { display: none !important; }
 body.play main > .now { grid-template-columns: minmax(0, 1fr); }
+body.play .piano-card { display: none !important; } /* Play: no piano or neck, just the changes */
 .feedback { position: relative; }
 .score .word { cursor: default; }
 /* the score never holds its card open: the page's column and the card shrink with the window, and it's drawn again to fit */
@@ -866,8 +869,8 @@ dialog { max-width: calc(100vw - 24px); }
   aside > details.sec[open] { max-width: 305px; } /* an open card the sidebar's own width (as on the desktop), not the window's */
   .tension-list ul { max-height: none; overflow: visible; } /* WebKit draws no scrolling box inside columns: shown whole */
   /* playing: back to the folded strip of icons */
-  body:is([data-phase=playing], .side-folded) aside { display: flex; columns: auto; border-bottom: none; }
-  body:is([data-phase=playing], .side-folded) aside > * { margin: 0; }
+  body:is([data-phase=playing]:not(.play), .side-folded) aside { display: flex; columns: auto; border-bottom: none; }
+  body:is([data-phase=playing]:not(.play), .side-folded) aside > * { margin: 0; }
   header .pill { max-width: 140px; }
   header h1 { font-size: 0; gap: 0; } /* the logo alone: Start keeps its place on the first row */
   .wiz-lbl { display: none; }
@@ -1051,26 +1054,26 @@ body[data-phase=idle] .bar .marks { display: none; } /* nothing to mark yet: tig
    peeked, aside.peek: the mouse over it, or a tap on it on a touch screen, see app.ts; the controls still live), the chord grows,
    stats and log wait for the end of the run, the chart scrolls in its own frame so the chord stays in view */
 .layout { transition: grid-template-columns .18s ease; }
-body:is([data-phase=playing], .side-folded) .layout { grid-template-columns: 56px 1fr; }
-body:is([data-phase=playing], .side-folded) aside { position: relative; z-index: 20; width: 56px; box-sizing: border-box; overflow: hidden;
+body:is([data-phase=playing]:not(.play), .side-folded) .layout { grid-template-columns: 56px 1fr; }
+body:is([data-phase=playing]:not(.play), .side-folded) aside { position: relative; z-index: 20; width: 56px; box-sizing: border-box; overflow: hidden;
   background: var(--bg); transition: width .18s ease, box-shadow .18s ease; }
-body:is([data-phase=playing], .side-folded) aside.peek, body:is([data-phase=playing], .side-folded) aside:has(:focus-visible) {
+body:is([data-phase=playing]:not(.play), .side-folded) aside.peek, body:is([data-phase=playing]:not(.play), .side-folded) aside:has(:focus-visible) {
   width: 330px; overflow-y: auto; box-shadow: 12px 0 32px rgba(0, 0, 0, .45); }
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec { background: transparent; border-color: transparent; }
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { background: none; border-bottom: none; }
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > :not(summary),
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary > :not(.sec-ico),
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary::before { display: none; }
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { justify-content: center; padding: 10px 0; }
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec { background: transparent; border-color: transparent; }
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { background: none; border-bottom: none; }
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > :not(summary),
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary > :not(.sec-ico),
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary::before { display: none; }
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { justify-content: center; padding: 10px 0; }
 /* folded: the head keeps only the button that unfolds it (none while playing, which folds it anyway) */
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) .aside-head { justify-content: center; padding: 0; }
-body:is([data-phase=playing], .side-folded) aside:not(.peek):not(:has(:focus-visible)) :is(.aside-title, #collapseAll) { display: none; }
-body[data-phase=playing] aside:not(.peek):not(:has(:focus-visible)) .aside-head { display: none; }
-body[data-phase=playing] #sideFold { display: none; }
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .aside-head { justify-content: center; padding: 0; }
+body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) :is(.aside-title, #collapseAll) { display: none; }
+body[data-phase=playing]:not(.play) aside:not(.peek):not(:has(:focus-visible)) .aside-head { display: none; }
+body[data-phase=playing]:not(.play) #sideFold { display: none; }
 body[data-phase=playing] .chordbox, body[data-phase=playing] .feedback { min-height: 210px; }
 body[data-phase=playing] .bigchord { font-size: min(84px, 22cqi); letter-spacing: -2px; }
 body[data-phase=playing] .fb-main { font-size: 38px; }
-body[data-phase=playing] .chart { max-height: 34vh; overflow-y: auto; }
+body[data-phase=playing] .chart { max-height: max(34vh, var(--chart-fill, 0px)); overflow-y: auto; }
 
 /* Lessons and the routine */
 #lessonsBtn { padding: 7px 11px; }
@@ -2332,33 +2335,33 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
      a line under them while a card is open, the open card's body under that. The open <details> lays out as its parts
      (display: contents), so its summary sits among the tabs and its ::details-content takes the next row (order 1).
      No Setup heading, no fold-all (a tab folds itself); the compact button the strip's last cell. */
-  body:not([data-phase=playing]):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: stretch; gap: 0; columns: auto;
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: stretch; gap: 0; columns: auto;
     margin: 0; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--panel); } /* edge to edge, right under the header */
-  body:not([data-phase=playing]):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head { display: contents; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-title, body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #collapseAll { display: none; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-btns { order: 1; flex: none; align-self: stretch; margin: 0; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #sideFold { width: 44px; height: auto; border: none; border-left: 1px solid var(--line); border-radius: 0; background: none; }
-  body:not([data-phase=playing]):not(.side-folded) aside:has(> details.sec[open]) > .aside-head #sideFold { border-bottom: 1px solid var(--line); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec { flex: 1 1 0; min-width: 0; width: auto; max-width: none; border: none; border-radius: 0; background: none; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open], body.monitor:not([data-phase=playing]):not(.side-folded) aside > details#secMonitor[open] { display: contents; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary {
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > .aside-head { display: contents; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > .aside-head .aside-title, body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > .aside-head #collapseAll { display: none; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > .aside-head .aside-btns { order: 1; flex: none; align-self: stretch; margin: 0; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > .aside-head #sideFold { width: 44px; height: auto; border: none; border-left: 1px solid var(--line); border-radius: 0; background: none; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside:has(> details.sec[open]) > .aside-head #sideFold { border-bottom: 1px solid var(--line); }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec { flex: 1 1 0; min-width: 0; width: auto; max-width: none; border: none; border-radius: 0; background: none; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec[open], body.monitor:not([data-phase=playing]):not(.side-folded) aside > details#secMonitor[open] { display: contents; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary {
     flex: 1 1 0; min-width: 0; position: relative; flex-direction: column; justify-content: center; gap: 1px; min-height: 42px; padding: 4px 4px 3px;
     border: none; border-radius: 0; background: none; text-align: center; }
-  body:not([data-phase=playing]):not(.side-folded) aside:has(> details.sec[open]) > details.sec > summary, body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary { border-bottom: 1px solid var(--line); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary:hover { background: var(--panel2); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary::before { display: none; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-ico svg { width: 14px; height: 14px; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-name { font-size: 10px; letter-spacing: .06em; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags { position: absolute; top: 4px; right: 4px; margin: 0; gap: 2px; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags .flag { width: 16px; height: 13px; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags .flag svg { width: 9px; height: 9px; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside:has(> details.sec[open]) > details.sec > summary, body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec[open] > summary { border-bottom: 1px solid var(--line); }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary:hover { background: var(--panel2); }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary::before { display: none; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary .sec-ico svg { width: 14px; height: 14px; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary .sec-name { font-size: 10px; letter-spacing: .06em; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary .sec-flags { position: absolute; top: 4px; right: 4px; margin: 0; gap: 2px; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary .sec-flags .flag { width: 16px; height: 13px; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec > summary .sec-flags .flag svg { width: 9px; height: 9px; }
   /* a closed tab dim (Drill too, elsewhere always lit); the open one lit, underlined in the accent */
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec#secDrill:not([open]) > summary :is(.sec-name, .sec-ico) { color: var(--dim); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary { background: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); } /* 2px, its lower edge on the strip's line */
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary :is(.sec-name, .sec-ico) { color: var(--accent); }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open]::details-content { order: 1; flex: 1 0 100%; box-sizing: border-box; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > .sec-body { padding-top: 10px; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec#secDrill:not([open]) > summary :is(.sec-name, .sec-ico) { color: var(--dim); }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec[open] > summary { background: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); } /* 2px, its lower edge on the strip's line */
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec[open] > summary :is(.sec-name, .sec-ico) { color: var(--accent); }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec[open]::details-content { order: 1; flex: 1 0 100%; box-sizing: border-box; }
+  body:is(:not([data-phase=playing]), .play):not(.side-folded) aside > details.sec[open] > .sec-body { padding-top: 10px; }
 }
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen
    Keys keep one fixed width (26px a white key), frets a width a finger can read (34px): narrower than that, the strip
@@ -2388,3 +2391,62 @@ body:not(.inst-piano) #rangeCtl { display: none; }
 #settingsDlg #midiOutVel { width: 140px; flex: none; margin: 0; }
 #settingsDlg #midiOutVelVal { width: 32px; flex: none; text-align: right; }
 #settingsDlg #settingsClose { width: 180px; height: 32px; }
+
+/* Play: the Chord card only as tall as the chord and what comes next; no range to set */
+body.play .chordbox { min-height: 0 !important; justify-content: flex-start; }
+body.play .chordbox .targets, body.play .chordbox .split-cue { display: none; }
+body.play #rangeCtl { display: none !important; }
+
+/* the Changes popover's row: My sheets / Standards and the chart buttons wrap to a second line rather than run off the card */
+.song-pop .preset-row { flex-wrap: wrap; row-gap: 6px; }
+.song-pop .preset-row .sp-src { flex: 1 1 190px; }
+.song-pop .preset-row .sp-src button { white-space: nowrap; }
+.song-pop .preset-row .icon-actions { flex-wrap: wrap; margin-left: auto; }
+
+/* iReal Pro songs: never taller than the screen, scrolling inside itself (iPad, phone); one column when narrow */
+#irealDlg[open] { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; touch-action: pan-y; }
+#irealDlg .irl-body { height: min(560px, calc(100dvh - 220px)); }
+@media (max-width: 760px) {
+  #irealDlg { padding: 16px; }
+  #irealDlg .irl-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; height: auto; }
+  #irealDlg .irl-list { flex: none; height: 38dvh; }
+}
+
+/* the magnifier on the Progression bar: a phone only (two bars to a row, or four) */
+.zoom-btn { display: none; }
+.zoom-btn .ico { width: 14px; height: 14px; display: block; }
+@media (max-width: 560px) { .zoom-btn { display: inline-flex; align-items: center; padding-top: 2px; padding-bottom: 2px; } }
+
+/* a phone: four bars to a row still (unless the magnifier makes them larger, two to a row), as on the page (chartView's PER_ROW), the bars tighter and their words smaller */
+@media (max-width: 560px) {
+  body:not(.chart-big) .chart { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  body:not(.chart-big) .bar { padding: 5px 4px 3px 5px; }
+  body:not(.chart-big) .bar .chords { font-size: 12.5px; letter-spacing: -.01em; }
+  body:not(.chart-big) .bar .chords span.approach { font-size: 10.5px; }
+  body:not(.chart-big) .bar .chords button.sc { font-size: 9.5px; }
+  body:not(.chart-big) .bar .rep-times { right: 3px; }
+  body:not(.chart-big) #chart .stitches { margin-left: -5px; margin-right: -4px; }
+  /* a repeat's dots and a 1st/2nd ending's label: room for them before the first chord */
+  body:not(.chart-big) .bar.rep-start { padding-left: 11px; }
+  body:not(.chart-big) .bar.rep-end { padding-right: 9px; }
+  body:not(.chart-big) .bar.rep-start::before { left: 1px; }
+  body:not(.chart-big) .bar.rep-end::after { right: 1px; }
+  body:not(.chart-big) #chart .bar.rep-start .stitches { margin-left: -11px; }
+  body:not(.chart-big) #chart .bar.rep-end .stitches { margin-right: -9px; }
+}
+
+/* the count-in: the bar the band comes in on flashes once a beat (four times in 4/4) */
+#chart .bar.count-flash { animation: countFlash .4s ease-out; }
+@keyframes countFlash {
+  0% { background: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
+  100% { background: transparent; box-shadow: inset 0 0 0 2px transparent; }
+}
+
+/* Play: the Chord card keeps its size from stopped to playing: the chord name as large either way, and the stepper's
+   place kept (hidden, not removed) while the band plays */
+body.play .bigchord { font-size: min(84px, 22cqi); letter-spacing: -2px; }
+body.play .chordbox .stepper[hidden] { display: flex; visibility: hidden; }
+/* ...and the progression keeps its height too (other tabs give it up for their larger playing cards) */
+body.play[data-phase=playing] .chart { max-height: max(38vh, var(--chart-fill, 0px)); }
+/* ...and its bars too: no row of beat marks under the chords (shown on other tabs only while playing); the beat is the Chord card's dots */
+body.play #chart .bar .marks { display: none; }

@@ -34,6 +34,8 @@ export interface AutoCompOptions {
   /** The comping rhythm (asked each time, so it can change while playing). Default: one held chord per change. */
   rhythm?: () => Rhythm;
   feel?: Feel;
+  /** A rhythm that varies by bar (Mixed) varies chorus by chorus too, rather than repeating each time round (Play's band). */
+  vary?: boolean;
 }
 
 /** The suggestion for chords[0]: a starting voicing, or the planned (or smoothest) move from `from`. */
@@ -140,7 +142,8 @@ export function createAutoComper(o: AutoCompOptions): AutoComper {
     for (let b = Math.max(0, start - AUTO_LEAD); b < end;) {
       const { bar, beatInBar } = chart.barAt(b);
       const barStart = Math.floor(b) - beatInBar;
-      for (const h of barHits(rhythm, bar.index, bar.beats, o.feel)) {
+      const n = bar.index + (o.vary ? Math.floor(barStart / chart.totalBeats) * chart.bars.length : 0);
+      for (const h of barHits(rhythm, n, bar.beats, o.feel)) {
         const beat = barStart + h.at;
         if (beat >= start - AUTO_LEAD && beat < end - AUTO_LEAD && changeAt(beat + AUTO_LEAD) === c) out.push({ ...h, beat });
       }

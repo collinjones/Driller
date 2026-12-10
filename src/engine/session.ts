@@ -3,6 +3,7 @@ import { normalizeVel, velSpan } from '../core/dynamics';
 import { createAutoComper } from '../core/autoComp';
 import { createAutoLines, createAutoRun, createAutoSolo, createAutoWalk } from '../core/autoLine';
 import { backingEvents, SWING, type Feel } from '../core/backing';
+import { BAND_COMP_DRILL, BAND_COMP_RANGE, BAND_WALK, bandRhythm } from '../core/band';
 import type { Rhythm } from '../core/compRhythms';
 import type { Chart } from '../core/chart';
 import type { Chord } from '../core/chords';
@@ -14,7 +15,7 @@ import type { ScaleChoice } from '../core/scales';
 import { createSolo, soloFromChoruses, type Solo, type SoloNote } from '../core/solo';
 import type { SoloStyle } from '../core/soloStyles';
 import { createSoloGrader, swingFor, type SoloEvent, type SoloGrader } from '../core/soloGrader';
-import { ConstantTempoMap, PausableTempoMap, StopGoTempoMap, type TempoMap } from '../core/tempoMap';
+import { ChangeableTempoMap, ConstantTempoMap, PausableTempoMap, StopGoTempoMap, type TempoMap } from '../core/tempoMap';
 import { mod } from '../core/notes';
 import { createVoicingGrader, type Change, type Suggest, type VoicingEvent, type VoicingGrader } from '../core/voicingGrader';
 import { getVoicingDrill, isVoicingDrill, type Range } from '../core/voicings';
@@ -44,6 +45,10 @@ export interface SessionConfig {
    * keys are not graded. Stop & go is off.
    */
   autoPlay?: boolean;
+  /** Auto-play switched on or off while playing: asked as it goes (default: `autoPlay`). Not with Stop & go. */
+  autoLive?: () => boolean;
+  /** Walking bass switched on or off while playing: asked as it goes (default: `walking`). */
+  walkingLive?: () => boolean;
   /** Lines' split: an auto-played line keeps above it. */
   lineFloor?: number;
   /** Which suggestion auto-play plays (as the hints show it). Default 'plan'. */
@@ -123,6 +128,8 @@ interface AutoLane {
   queue: (Strike & { down: boolean; shift: number })[];
   /** Sounded on the band's bass (Walking), not the piano. */
   bass?: boolean;
+  /** The band's own part (Play): on the built-in sounds as written, never lit, graded or sent out. */
+  band?: boolean;
 }
 
 /** Stop & go: what the clock is stopped for: a chord to voice (Comping), or a note to play (Walking). */
@@ -168,7 +175,7 @@ export class PracticeSession {
     // Stop & go's own clock stands still while paused
     const makeMap = (t0: number): TempoMap =>
       stops ? (this.stopGo = new StopGoTempoMap(t0, cfg.bpm, () => this.tempoMap.toInner(audio.ctx.currentTime)))
-      : cfg.tempoMap ? cfg.tempoMap(t0) : new ConstantTempoMap(t0, cfg.bpm);
+      : cfg.tempoMap ? cfg.tempoMap(t0) : new ChangeableTempoMap(t0, cfg.bpm); // the tempo can change while it plays
     let inner = makeMap(startTime);
     // starting mid-chart: shift the map so the start beat (not beat 0) sounds after the count-in
     if (this.startBeat > 0) inner = makeMap(startTime + startTime - inner.beatToTime(this.startBeat));
@@ -222,9 +229,37 @@ export class PracticeSession {
         }),
       };
     this.out = audio.createSessionOutput();
-    if (cfg.autoPlay && !cfg.free) this.lanes = this.autoLanes();
+    // Auto-play's hands: made the first time it's on (at the start, or switched on while playing; not with Stop & go)
+    if (cfg.free) this.lanes = this.bandLanes();
+    this.makeAuto();
     if (this.stopGo && this.grading.mode === 'voicing') this.waitAt(this.grading.grader.nextStop(null));
     if (this.stopGo && this.grading.mode === 'line') this.lineWait = this.holdLine(this.grading.grader);
+  }
+
+  private autoMade = false;
+  /** Auto-play's hands, once it's on: they keep their place in the queue from then on, on or off. */
+  private makeAuto(): void {
+    if (!this.autoNow) return;
+    this.autoUsed = true;
+    if (this.autoMade) return;
+    this.autoMade = true;
+    this.lanes.push(...this.autoLanes());
+  }
+
+  /** Auto-play on now (it can be switched while playing). */
+  get autoNow(): boolean { return !this.cfg.free && !this.stopGo && (this.cfg.autoLive?.() ?? !!this.cfg.autoPlay); }
+  /** Auto-play was on at some point: the run isn't the player's own to sum up. */
+  autoUsed = false;
+  /** Stop & go is on: the clock waits for the player (Auto-play can't be switched then). */
+  get stopsOn(): boolean { return this.stopGo !== null; }
+  private walkingNow(): boolean { return this.cfg.walkingLive?.() ?? this.cfg.walking; }
+
+  /** A new tempo while playing: from the first beat not yet scheduled (or the beat a pause holds on). */
+  setTempo(bpm: number): void {
+    const inner = this.tempoMap.inner;
+    if (this.stopped || !(inner instanceof ChangeableTempoMap)) return;
+    const from = this.paused ? this.tempoMap.heldBeat! : Math.max(this.transport.scheduledBeat, Math.ceil(this.heardBeat()));
+    inner.setTempo(from, bpm);
   }
 
   /** Auto-play's hands: voicings in the left, a line in the right, each fed to the grader that grades it. */
@@ -247,7 +282,7 @@ export class PracticeSession {
     const line = (auto: ReturnType<typeof createAutoLines>, feed: (m: number, t: number) => SessionEvent[], bass = false) => {
       const strike = (n: { i: number; beat: number; dur: number; vel: number; midi: number }): Strike => ({ key: String(n.i), beat: n.beat, dur: n.dur, vel: n.vel, notes: [n.midi] });
       lanes.push({
-        hand: 'rh', feed, off: () => {}, queue: [], bass, span: bass ? undefined : velSpan(auto.between(-1e9, 1e9).map((n) => n.vel)),
+        hand: 'rh', feed, off: () => {}, queue: [], bass, span: bass ? undefined : velSpan(auto.between(-1e9, Number.isFinite(cfg.choruses) ? 1e9 : cfg.chart.totalBeats * 4).map((n) => n.vel)), // ∞: the first four choruses
         between: (a, b) => auto.between(a, b).map(strike),
         at: (b) => { const n = auto.at(b); return n && strike(n); },
       });
@@ -282,6 +317,33 @@ export class PracticeSession {
         return r ? [r] : [];
       });
       if (g.mode === 'together') comper(cfg.together!.lhDrill, (m, t) => g.voicing.noteOn(m, t), (m) => g.voicing.noteOff(m));
+    }
+    return lanes;
+  }
+
+  /**
+   * Play's band: the piano comps in plain rootless voicings in a varied rhythm; with Walking bass on (swing), the bass
+   * walks Walking's Mixed patterns, every device in the vocabulary. Nothing is graded.
+   */
+  private bandLanes(): AutoLane[] {
+    const cfg = this.cfg;
+    const comp = createAutoComper({
+      chart: cfg.chart, drill: getVoicingDrill(BAND_COMP_DRILL), range: BAND_COMP_RANGE, choruses: cfg.choruses, suggest: 'plan',
+      rhythm: () => bandRhythm(cfg.feel), feel: cfg.feel, vary: true,
+    });
+    const lanes: AutoLane[] = [{
+      hand: 'lh', band: true, feed: () => [], off: () => {}, queue: [],
+      between: (a, b) => comp.between(a, b).map((v) => ({ ...v, key: `${v.c}:${v.hit}` })),
+      at: (b) => { const v = comp.at(b); return v && { ...v, key: `${v.c}:${v.hit}` }; },
+    }];
+    if (cfg.feel !== 'brazilian') { // ready either way: Walking bass can be switched while playing
+      const walk = createAutoWalk({ chart: cfg.chart, drillId: BAND_WALK, choruses: cfg.choruses });
+      const strike = (n: { i: number; beat: number; dur: number; vel: number; midi: number }): Strike => ({ key: String(n.i), beat: n.beat, dur: n.dur, vel: n.vel, notes: [n.midi] });
+      lanes.push({
+        hand: 'rh', band: true, bass: true, feed: () => [], off: () => {}, queue: [],
+        between: (a, b) => walk.between(a, b).map(strike),
+        at: (b) => { const n = walk.at(b); return n && strike(n); },
+      });
     }
     return lanes;
   }
@@ -353,7 +415,8 @@ export class PracticeSession {
     // in the other modes (and under Hands together's line or solo) you are the comping
     // Walking: you are the bass, and the piano comps for you
     const bassist = !this.cfg.free && isWalkDrill(this.cfg.exerciseId);
-    const comp = bassist || g.mode === 'free' || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
+    const bandWalk = this.lanes.some((l) => l.band && l.bass); // Play: the band's walking line, while Walking bass is on
+    const comp = g.mode !== 'free' && bassist || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
     const opts = { walking, feel, comp, bass: !bassist, countInBeats: this.countInBeats, endBeat: this.endBeat };
     this.transport.start({
       tempoMap: this.tempoMap,
@@ -361,13 +424,17 @@ export class PracticeSession {
       toBeat: this.endBeat,
       now: () => this.audio.ctx.currentTime,
       onWindow: (from, to) => {
-        let events = backingEvents(chart, from, to, opts);
+        // Walking bass and Auto-play as they are now (switched while playing)
+        const walkOn = this.walkingNow();
+        const o = { ...opts, walking: walkOn, bass: opts.bass && !(bandWalk && walkOn && feel !== 'brazilian') };
+        this.makeAuto();
+        let events = backingEvents(chart, from, to, o);
         if (from === this.resumeFrom) {
           // coming back in mid-chord: the bass and piano of the chord already under way, from here on
           this.resumeFrom = null;
           const segStart = from - mod(from, chart.totalBeats) + chart.segAt(from).startBeat;
           if (segStart < from) {
-            const held = backingEvents(chart, segStart, segStart + 1, opts)
+            const held = backingEvents(chart, segStart, segStart + 1, o)
               .filter((e) => (e.instrument === 'bass' || e.instrument === 'comp') && e.beat + e.dur > from + 0.05)
               .map((e) => (e.beat >= from ? e : { ...e, beat: from, dur: e.beat + e.dur - from }));
             events = [...held, ...events];
@@ -382,14 +449,15 @@ export class PracticeSession {
 
   /** Auto-play: sound a hand's strikes in [from, to) and queue them for the grader. */
   private playAuto(lane: AutoLane, from: number, to: number): void {
-    const shift = this.cfg.autoShift?.() ?? 0;
-    const gain = this.cfg.autoGain?.(lane.hand) ?? 1;
-    const range = lane.span && this.cfg.autoRange?.(lane.hand);
+    if (lane.band ? lane.bass && !this.walkingNow() : !this.autoNow) return; // switched off: nothing new from this hand
+    const shift = lane.band ? 0 : this.cfg.autoShift?.() ?? 0;
+    const gain = lane.band ? 1 : this.cfg.autoGain?.(lane.hand) ?? 1;
+    const range = !lane.band && lane.span && this.cfg.autoRange?.(lane.hand);
     const sound = (v: Strike, beat: number) => {
       const vel = (range ? normalizeVel(v.vel, lane.span!, range) : v.vel) * gain;
       const t = this.tempoMap.beatToTime(beat);
       const dur = this.tempoMap.beatToTime(v.beat + v.dur) - t;
-      const piano = this.cfg.pianoOut;
+      const piano = lane.band ? undefined : this.cfg.pianoOut; // the band's piano is the band's
       // both hands on the piano (its volume: the Comping piano slider), or on the player's keyboard (MIDI out);
       // a walking line on the band's bass, as written (no octave up: it's the bass)
       for (const n of v.notes) {
@@ -420,10 +488,10 @@ export class PracticeSession {
         const on = this.tempoMap.beatToTime(q.beat);
         if (!q.down && on <= now) {
           q.down = true;
-          for (const m of q.notes) { out.push(...lane.feed(m, on)); this.cfg.onAutoNote?.(m + q.shift, true, lane.hand); }
+          for (const m of q.notes) { out.push(...lane.feed(m, on)); if (!lane.band) this.cfg.onAutoNote?.(m + q.shift, true, lane.hand); }
         }
         if (q.down && this.tempoMap.beatToTime(q.beat + q.dur) <= now) {
-          for (const m of q.notes) { lane.off(m); this.cfg.onAutoNote?.(m + q.shift, false, lane.hand); }
+          for (const m of q.notes) { lane.off(m); if (!lane.band) this.cfg.onAutoNote?.(m + q.shift, false, lane.hand); }
           lane.queue.splice(lane.queue.indexOf(q), 1);
         }
       }
@@ -434,7 +502,7 @@ export class PracticeSession {
   /** Auto-play: let go of every key (stopping). */
   private releaseAuto(): void {
     for (const lane of this.lanes) {
-      for (const q of lane.queue) if (q.down) for (const m of q.notes) this.cfg.onAutoNote?.(m + q.shift, false, lane.hand);
+      for (const q of lane.queue) if (q.down && !lane.band) for (const m of q.notes) this.cfg.onAutoNote?.(m + q.shift, false, lane.hand);
       lane.queue = [];
     }
   }
@@ -487,7 +555,7 @@ export class PracticeSession {
   private gradeTime(heard: number): number { return heard - this.cfg.latencyOffsetMs / 1000; }
 
   noteOn(midi: number, perfTs: number): SessionEvent[] {
-    if (this.stopped || this.paused || this.lanes.length || this.grading.mode === 'free') return []; // auto-play: the app is the one playing; Play: nothing graded
+    if (this.stopped || this.paused || this.autoNow || this.grading.mode === 'free') return []; // auto-play: the app is the one playing; Play: nothing graded
     const t = this.gradeTime(this.audio.perfToHeard(perfTs));
     if (this.grading.mode === 'together') {
       if (midi < this.cfg.together!.split) return this.grading.voicing.noteOn(midi, t);
@@ -503,7 +571,7 @@ export class PracticeSession {
   }
 
   noteOff(midi: number): void {
-    if (this.lanes.length) return;
+    if (this.autoNow || this.grading.mode === 'free') return;
     if (this.grading.mode === 'voicing') this.grading.grader.noteOff(midi);
     if (this.grading.mode === 'together' && midi < this.cfg.together!.split) this.grading.voicing.noteOff(midi);
     if ((this.grading.mode === 'line' || this.grading.mode === 'solo') && this.grading.lh && midi < this.cfg.lh!.split) this.grading.lh.noteOff(midi);

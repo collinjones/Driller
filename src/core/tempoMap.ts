@@ -21,6 +21,38 @@ export class ConstantTempoMap implements TempoMap {
   secondsPerBeatAt(): number { return this.spb; }
 }
 
+/**
+ * A steady tempo that can be changed while it plays: from a beat on, the new tempo (the beats before keep their times).
+ * Beats before the first change (the count-in too) run at the starting tempo.
+ */
+export class ChangeableTempoMap implements TempoMap {
+  private segs: { beat: number; time: number; spb: number }[];
+  constructor(startTime: number, bpm: number) {
+    if (!(bpm > 0)) throw new Error('bpm must be positive');
+    this.segs = [{ beat: 0, time: startTime, spb: 60 / bpm }];
+  }
+  private segAtBeat(beat: number) {
+    let s = this.segs[0];
+    for (const x of this.segs) if (x.beat <= beat) s = x;
+    return s;
+  }
+  beatToTime(beat: number): number { const s = this.segAtBeat(beat); return s.time + (beat - s.beat) * s.spb; }
+  timeToBeat(time: number): number {
+    let s = this.segs[0];
+    for (const x of this.segs) if (x.time <= time) s = x;
+    return s.beat + (time - s.time) / s.spb;
+  }
+  secondsPerBeatAt(beat: number): number { return this.segAtBeat(beat).spb; }
+  /** From `beat` on, `bpm` (a later change made before is dropped). */
+  setTempo(beat: number, bpm: number): void {
+    if (!(bpm > 0)) throw new Error('bpm must be positive');
+    const time = this.beatToTime(beat);
+    this.segs = this.segs.filter((s) => s.beat < beat);
+    if (!this.segs.length) this.segs = [{ beat, time, spb: 60 / bpm }];
+    else this.segs.push({ beat, time, spb: 60 / bpm });
+  }
+}
+
 export interface TempoAnchor { beat: number; time: number }
 
 /**

@@ -143,6 +143,7 @@ const ICONS = {
   moves: head(3.2, 4, 1.3) + head(3.2, 8.4, 1.3) + head(3.2, 12.8, 1.3) + head(12.8, 2.6, 1.3) + head(12.8, 7.2, 1.3) + head(12.8, 13.6, 1.3)
     + '<path class="thin" d="M6 3.8 10 2.9M6 8.2 10 7.4M6 12.9 10 13.4"/>',
   /** Range: a stretch of keys between two ends. */
+  zoom: '<circle cx="6.8" cy="6.8" r="4.3"/>' + P('M10 10l4 4M4.9 6.8h3.8M6.8 4.9v3.8'),
   range: P('M2 2.4h12M2 2.4v2.2M14 2.4v2.2') + '<rect x="2" y="7" width="12" height="7" rx=".8"/>' + P('M6 7v7M10 7v7'),
   /** Hand span: an open hand. */
   hand: P(HAND),

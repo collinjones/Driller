@@ -419,7 +419,7 @@ export class App {
       chart, free, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, choruses: chorusCount(s),
       toleranceMs: TIMING_MS, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
       stopGo: (s.mode === 'comping' || s.mode === 'walking') && s.stopGo,
-      autoPlay: !free && autoOn(s), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
+      autoPlay: !free && autoOn(s), autoLive: () => !free && autoOn(this.settings), walkingLive: () => this.settings.walking, suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
       autoRhythm: () => this.currentRhythm(),
       autoShift: () => (this.settings.autoOctave ? 12 : 0),
       autoGain: (hand) => {
@@ -456,6 +456,7 @@ export class App {
     this.scoreMarks.clear();
     this.scoreKey = '';
     this.lastBeat = null;
+    this.flashK = null;
     this.chorus = 0;
     this.renderChart(chart);
     $('log').innerHTML = '';
@@ -505,9 +506,9 @@ export class App {
     this.chartView.clearHighlight();
     $('targets').innerHTML = '';
     $('stepper').hidden = false;
-    if (!s.cfg.autoPlay) this.lessons.addPractice(performance.now() - this.sessionStartedAt);
+    if (!s.autoUsed) this.lessons.addPractice(performance.now() - this.sessionStartedAt);
     const g = s.grading;
-    if (!showSummary || s.cfg.autoPlay || g.mode === 'free') return; // auto-play is a demo, Play is free: nothing of yours to sum up
+    if (!showSummary || s.autoUsed || g.mode === 'free') return; // auto-play is a demo, Play is free: nothing of yours to sum up
     $('sumReport').innerHTML = '';
     // the lesson being Practiced: right drill, played to the end, scored as the summary's headline figure
     const lesson = this.lessons.activeLesson;
@@ -566,6 +567,9 @@ export class App {
     }
   }
 
+  /** The count-in beat the start bar last flashed on. */
+  private flashK: number | null = null;
+
   private frame(): void {
     const s = this.session;
     if (!s || !this.chart) return;
@@ -590,8 +594,15 @@ export class App {
       return;
     }
     const pos = s.heardBeat();
+    if (s.paused && pos < s.startBeat) { // paused in the count-in: it stops where it is (the clock runs on to the start beat, silent)
+      this.chartView.stopFlash();
+      requestAnimationFrame(() => this.frame());
+      return;
+    }
     if (pos < s.startBeat) {
       const k = Math.floor(pos - s.startBeat);
+      // where the band comes in: a flash a count-in beat (not the moment before the count-in starts)
+      if (k !== this.flashK && k >= -s.countInBeats) { this.flashK = k; this.chartView.flash(s.startBeat); }
       $('countin').textContent = String(k + s.countInBeats + 1);
       this.showBeatDots(s.countInBeats, mod(k, s.countInBeats));
       if (this.lastBeat === null) {
@@ -651,7 +662,7 @@ export class App {
     if (this.calib) { this.calib.tap(perfTs); return; }
     if ((s.mode === 'monitor' || s.mode === 'walking' || s.mode === 'play') && this.keyboard === this.fretboard) this.fretboard.pluck(midi, vel);
     if (s.mode === 'monitor') { this.monitor.noteOn(midi); return; }
-    if (!this.session || !this.graded(midi) || this.session.cfg.autoPlay) return;
+    if (!this.session || !this.graded(midi) || this.session.autoNow) return;
     for (const r of this.session.noteOn(midi, perfTs)) this.handleResult(r);
     // a note before the line starts (the count-in) isn't part of it: the line is still to come, from its first note
     if (s.mode === 'walking' && this.session.heardBeat() < this.session.startBeat - 0.5) this.fretboard.restartPlan();
@@ -2016,9 +2027,11 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'tempo', 'tempoVal', 'hdrTempo', 'hdrTempoSlide', 'hdrTempoMode', 'tapBtn', 'hdrTap', 'hdrMetro', 'feel', 'choruses', 'calBtn', 'tabPlay', 'tabLines', 'tabComping', 'tabTogether', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'autoPlay', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'hdrMetro', 'feel', 'choruses', 'calBtn', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
+    // the tempo, the tabs and Walking bass stay live while the band plays; Auto-play too, but not while Stop & go waits on the player
+    $<HTMLInputElement>('autoPlay').disabled = on && !!this.session?.stopsOn;
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
     if (on) $('soloMixPanel').hidden = true;
     this.real.lock(on);
@@ -2214,7 +2227,13 @@ export class App {
     this.showFeel();
     this.showRhythm();
     for (const [tab] of TAB_IDS) {
-      $(tab).addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.setMode($(tab).dataset.mode as Mode); });
+      $(tab).addEventListener('click', (e) => {
+        (e.currentTarget as HTMLElement).blur();
+        const mode = $(tab).dataset.mode as Mode;
+        if (this.session && mode === this.settings.mode) return;
+        if (this.session) this.stop(false); // another tab while the band plays: it stops there, and the tab opens
+        this.setMode(mode);
+      });
     }
     for (const tab of ['handLeft', 'handWide']) {
       $(tab).addEventListener('click', (e) => {
@@ -3682,6 +3701,19 @@ export class App {
       saveSettings(this.settings);
       this.showStitches();
     });
+    const showZoom = () => {
+      document.body.classList.toggle('chart-big', this.settings.chartBig);
+      $('zoomBtn').setAttribute('aria-pressed', String(this.settings.chartBig));
+      $('zoomBtn').setAttribute('aria-label', this.settings.chartBig ? 'Smaller bars' : 'Larger bars');
+      $('zoomBtn').dataset.tip = this.settings.chartBig ? 'Smaller bars: four to a row' : 'Larger bars: two to a row instead of four';
+    };
+    showZoom();
+    $('zoomBtn').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.settings.chartBig = !this.settings.chartBig;
+      saveSettings(this.settings);
+      showZoom();
+    });
     $('scalesBtn').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.chartScales = !this.settings.chartScales;
@@ -4433,9 +4465,31 @@ export class App {
     this.showGraded();
   }
 
+  /**
+   * The progression reaches down to the bottom of the screen when there's room (above the phone's tab bar, fixed
+   * along the bottom): `--chart-fill`, the room from its top, which its max-height takes when that's more than the usual.
+   */
+  private fitChart(): void {
+    const el = $('chart');
+    const top = el.getBoundingClientRect().top + scrollY;
+    const tabs = document.querySelector<HTMLElement>('header .tabs');
+    const bar = tabs && getComputedStyle(tabs).position === 'fixed' ? tabs.getBoundingClientRect().height : 0;
+    const room = Math.max(0, Math.floor(innerHeight - top - bar - 16));
+    if (el.style.getPropertyValue('--chart-fill') !== room + 'px') el.style.setProperty('--chart-fill', room + 'px');
+  }
+
+  private initChartFit(): void {
+    const fit = () => this.fitChart();
+    addEventListener('resize', fit);
+    const ro = new ResizeObserver(fit);
+    for (const el of [document.querySelector('header')!, document.querySelector('main')!]) ro.observe(el);
+    fit();
+  }
+
   private initGraded(): void {
     const s = this.settings, dlg = $<HTMLDialogElement>('gradedDlg');
     new ResizeObserver(() => this.fitGradedStrip()).observe($('gradedStrip'));
+    this.initChartFit();
     $('gradedStrip').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-strict]');
       if (b) { this.setStrictness(b.dataset.strict as Strictness); return; } // the switch, not the dialog
@@ -4610,6 +4664,7 @@ export class App {
     if (id === 'soloStyle') this.settings.soloMix = { ...getSoloStyle(this.settings.soloStyle).mix }; // the player's vocabulary
     if (id === 'soloStyle') saveSettings(this.settings);
     if (id === 'soloMix' || id === 'soloSeed' || id === 'soloStyle' || id === 'soloSource') this.showSolo();
+    if (id === 'tempo') this.session?.setTempo(this.settings.tempo); // heard from the next beat not yet scheduled
     if (id === 'runSplit') { this.keyboard.markSplit(this.settings.runSplit); this.showRange(); }
     if (id === 'runTop') this.showRange();
     if (id === 'runSplit' || id === 'runTop') this.showHandsPreview();

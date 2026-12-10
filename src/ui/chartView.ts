@@ -617,7 +617,24 @@ export class ChartView {
     }
   }
 
+  /** The count-in: the bar the band comes in on flashes, once a beat (the animation restarted each time). */
+  flash(globalBeat: number): void {
+    if (!this.chart) return;
+    const b = this.barEls.get(this.chart.barAt(globalBeat).bar.index);
+    if (!b) return;
+    b.classList.remove('count-flash');
+    void b.offsetWidth;
+    b.classList.add('count-flash');
+    this.revealBar(b);
+  }
+
+  /** The count-in's flash off (paused, or stopped). */
+  stopFlash(): void {
+    this.el.querySelectorAll('.count-flash').forEach((x) => x.classList.remove('count-flash'));
+  }
+
   clearHighlight(): void {
+    this.stopFlash();
     const was = this.lastPlayed;
     this.lastPlayed = -1;
     if (was >= 0) this.onPass?.();
