@@ -2191,6 +2191,11 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   header .now-song .hs-bpm #hdrTempoSlide { flex: 0 1 90px; width: 90px; min-width: 36px; margin: 0 2px; }
   header .now-song .hs-bpm > span { display: none; }
   header .now-song #hdrTempo { flex: none; width: 3ch; min-height: 0; padding: 0; margin: 0; text-align: right; }
+  /* the metronome, number, play and Tap tight together, so the pill holds them all and leaves the song its name */
+  header .now-song .hs-bpm:not(.sliding) { padding-inline: 6px 4px; gap: 3px; }
+  header .now-song .hs-play { width: 24px; margin: 0; }
+  header .now-song .hs-tap { width: 32px; margin: 0; font-size: 12px; }
+
   header > .spacer { display: none; }
   /* ⋯: MIDI's light on its corner, and the tuner's red dot while it listens */
   header .more-btn { display: inline-flex; position: relative; flex: none; width: var(--hh); height: var(--hh); padding: 0; border-radius: var(--hr);
@@ -2240,6 +2245,15 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   body:not([data-phase=playing]):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec:not([open]) { flex: 1 1 auto; width: auto; }
   aside > details.sec:not([open]) > summary { min-height: 36px; padding: 5px 10px; gap: 7px; }
+}
+
+/* the narrowest phones (an iPhone SE, mini): Start its symbol alone, as Pause is, and the gaps closer, so the tempo with
+   its Tap fits and the song keeps a few words */
+@media (max-width: 400px) {
+  header, header > .now-song, header .hdr-transport { gap: 4px; }
+  header #startBtn { min-width: 0; width: 46px; padding: 0; font-size: 0; }
+  header #startBtn::before { content: '\25B6\FE0E'; font-size: 14px; }
+  header #startBtn.stop::before { content: '\25A0\FE0E'; }
 }
 
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen

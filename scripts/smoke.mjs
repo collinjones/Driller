@@ -1328,6 +1328,16 @@ try {
     await evaluate(`document.getElementById('hdrTempoMode').click()`);
     await evaluate(`(() => { const m = document.querySelector('#midiStatus .midi-name'); m.textContent = m.dataset.was; window.__driller.app.setInstrument('piano'); })()`);
     mid[680] = await rows(680);
+    // the slider closed (Tap shown): the tempo's controls all inside its pill, clear of ⋯, the song's pill still readable
+    const fits = {};
+    for (const pw of [360, 375, 390, 402, 430, 600]) {
+      await resize(pw, 874); await new Promise((r) => setTimeout(r, 300));
+      fits[pw] = await evaluate(`(() => { const $ = (id) => document.getElementById(id), b = (id) => $(id).getBoundingClientRect();
+        if ($('hdrBpm').classList.contains('sliding')) $('hdrTempoMode').click();
+        const pill = b('hdrBpm'), more = b('moreBtn'), song = b('hdrSong');
+        const inside = ['hdrTempoMode', 'hdrTempo', 'hdrMetro', 'hdrTap'].every((id) => { const x = b(id); return x.width > 0 && x.left >= pill.left - 0.5 && x.right <= pill.right + 0.5; });
+        return { inside, clear: pill.right <= more.left + 0.5 && song.right <= pill.left + 0.5, song: Math.round(song.width) }; })()`);
+    }
     await shot('header-mid');
     await resize();
     await new Promise((r) => setTimeout(r, 300));
@@ -1340,6 +1350,7 @@ try {
     check(r.tabsBottom && r.tabWorks, `phone: the tabs are a bar along the bottom, and switch tabs: ${JSON.stringify(r)}`);
     check(r.inSheet && r.opened && r.mixInline && r.mixStays && r.closed, `phone: ⋯ opens a sheet with the tools, tuner and MIDI; the mixer opens in it and stays while the sheet is used; Done closes both: ${JSON.stringify(r)}`);
     check(Object.entries(mid).every(([w, m]) => { const px = +w.replace('bass', ''); return (px > 960 || px <= 600 ? m.rows <= 1 : m.rows <= 2) && !m.spill && (px > 1420 ? !m.tabsFixed : m.gap < 24 && m.tabsFixed); }), `narrow windows: the header one row down to 960px (the tabs in it above 1420px, along the bottom below), two at most below with no hole: ${JSON.stringify(mid)}`);
+    check(Object.values(fits).every((f) => f.inside && f.clear && f.song >= 74), `phone: the tempo's metronome, number, play and Tap inside its pill, clear of ⋯, the song's pill readable: ${JSON.stringify(fits)}`);
     check(w.back && w.more && w.tabs, `wider again: the tools, tuner and MIDI are back in the header, no ⋯, tabs in the header: ${JSON.stringify(w)}`);
   });
 
