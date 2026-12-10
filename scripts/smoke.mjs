@@ -1146,6 +1146,9 @@ try {
   });
 
   await section('midiout', async () => {
+    await evaluate(`document.getElementById('settingsBtn').click()`);
+    await shot('settings');
+    await evaluate(`document.getElementById('settingsDlg').close()`);
     const mo = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
@@ -4097,6 +4100,15 @@ try {
       // its skips: the Skip on row only with a skip in the mix, kept apart from the skip drills' own
       out.mix.skipHidden = $('walkSkipBox').hidden;
       $('walkAll').click(); out.mix.all = app.settings.walkMix; await sleep(200);
+      // Clear: no technique, no line (the score says so, Start does nothing); All greys out only with every one in
+      out.clear = { allOff: $('walkAll').disabled, clearOn: !$('walkClear').disabled, label: $('walkMixBox').querySelector('.grow').textContent };
+      $('walkClear').click(); await sleep(300);
+      out.clear.saved = JSON.stringify(app.settings.walkMix); out.clear.msg = $('fbScore').textContent; out.clear.staff = !!$('fbScore').querySelector('svg');
+      out.clear.allOn = !$('walkAll').disabled; out.clear.clearOff = $('walkClear').disabled;
+      $('startBtn').click(); await sleep(100); out.clear.noSession = !T.session;
+      $('walkMoves').querySelector('[data-wm="enc"]').click(); await sleep(400);
+      out.clear.one = JSON.stringify(app.settings.walkMix); out.clear.back = $('fbScore').querySelectorAll('.vf-stavenote').length > 0;
+      $('walkAll').click(); await sleep(200);
       out.mix.skipShown = !$('walkSkipBox').hidden && $('walkSkipAt').querySelector('[aria-pressed=true]')?.dataset.v === 'each';
       $('walkSkipAt').querySelector('[data-v="1"]').click(); await sleep(300);
       out.mix.skipId = app.walkId(); out.mix.skipOwn = app.settings.walkSkip;
@@ -4195,6 +4207,8 @@ try {
       'walking: a phrase clicked plays alone on the bass with the metronome, and stops on a second click: ' + JSON.stringify(r.hear));
     check(r.uneven < 2, 'walking: the beat being played is marked in place, the marks all one width: ' + r.uneven);
     check(r.mix.skipHidden && r.mix.skipShown && /^walk-mix~[\w.]+~\d+~1$/.test(r.mix.skipId) && r.mix.skipOwn === 2, 'walking: Mixed patterns picks where its skips fall: ' + JSON.stringify({ h: r.mix.skipHidden, s: r.mix.skipShown, id: r.mix.skipId, own: r.mix.skipOwn }));
+    check(r.clear.allOff && r.clear.clearOn && r.clear.label === 'Vocabulary Used' && r.clear.saved === '[]' && /Enable at least 1 vocabulary device/.test(r.clear.msg) && !r.clear.staff
+      && r.clear.allOn && r.clear.clearOff && r.clear.noSession && r.clear.one === '["enc"]' && r.clear.back, 'walking: Clear empties the vocabulary (the score asks for one, Start waits), All greys out with every technique in: ' + JSON.stringify(r.clear));
     check(r.mix.shown && r.mix.chips === 17 && r.mix.dots && r.mix.saved === '["dbl","enc"]' && r.mix.bands === 'chromatic,enclosure' && r.mix.rolled && r.mix.all === null,
       'walking: your mix draws only on what you pick, each in its colour; the dice rolls again; All resets: ' + JSON.stringify(r.mix));
     check(r.lit && r.lit.hit >= 1 && r.lit.bad === 1 && r.lit.warn === 1 && r.lit.now >= 1, 'walking: the staff lights the note being played, right, wrong and unresolved: ' + JSON.stringify(r.lit));

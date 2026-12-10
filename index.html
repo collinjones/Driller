@@ -160,8 +160,9 @@
         <div class="seg walk-groups" id="walkGroups" role="group" aria-label="Kind of drill"></div>
         <div class="walk-list" id="walkList" role="group" aria-label="Drill"></div>
         <div class="walk-mix" id="walkMixBox" hidden>
-          <div class="row"><span class="row-ico" data-icon="sliders" data-tip="Your mix: the techniques Mixed patterns draws on, a bar at a time. Each is shaded in its colour on the staff."></span><span class="grow">Your mix</span>
+          <div class="row"><span class="row-ico" data-icon="vocab" data-tip="Vocabulary used: the techniques Mixed patterns draws on, a bar at a time. Each is shaded in its colour on the staff."></span><span class="grow">Vocabulary Used</span>
             <button type="button" id="walkAll" class="pick-btn" data-tip="Every technique">All</button>
+            <button type="button" id="walkClear" class="pick-btn" data-tip="None: then pick the ones you want">Clear</button>
             <button type="button" id="walkDice" class="icon-btn solo-new" data-icon="dice" data-tip="Another arrangement of the same techniques" aria-label="Another arrangement"></button></div>
           <div id="walkMoves" class="walk-moves" role="group" aria-label="Techniques in the mix"></div>
         </div>
@@ -354,7 +355,7 @@
     <div class="card named piano-card"><span class="card-name" id="instCardName">Piano</span>
       <div class="fret-bar" id="fretBar">
         <span class="fret-nokey" id="fretNoKey">Pick a key to see its scale</span>
-        <div class="popwrap fret-wrap"><button type="button" id="fretMore" class="shapes-btn fret-more" aria-haspopup="true" aria-expanded="false" data-tip="Settings for the neck: what it shows and how a note played lights"><span class="fm-ico" data-icon="sliders"></span>Settings</button>
+        <div class="popwrap fret-wrap"><button type="button" id="fretMore" class="shapes-btn fret-more" aria-haspopup="true" aria-expanded="false" data-tip="Settings for the neck: what it shows and how a note played lights"><span class="fm-ico" data-icon="gear"></span>Settings</button>
           <div id="fretPanel" class="card popover fret-panel" hidden><h3>Settings</h3>
           <div class="fret-grp"><span class="fret-lbl">Scale</span><div class="seg fret-show" role="radiogroup" aria-label="Show the scale"><button type="button" data-fshow="box" role="radio" data-tip="Hand: the scale in one hand position, under your hand">Hand</button><button type="button" data-fshow="neck" role="radio" data-tip="The whole neck: every note of the scale">Neck</button><button type="button" data-fshow="off" role="radio" data-tip="Off: no scale on the neck, only the notes you play">Off</button></div></div>
           <div class="fret-grp fret-pos" id="fretPos"><span class="fret-lbl">Position</span><button type="button" id="fretPrev" class="icon-btn ghost" aria-label="Down the neck" data-tip="Move the hand down the neck">‹</button><span id="fretPosName" class="fret-val"></span><button type="button" id="fretNext" class="icon-btn ghost" aria-label="Up the neck" data-tip="Move the hand up the neck">›</button></div>
@@ -547,22 +548,18 @@
 <dialog id="settingsDlg">
   <h2>Settings</h2>
   <h3>MIDI</h3>
-  <label class="row"><span>Input</span><select id="midiInput"><option value="all">All MIDI inputs</option></select></label>
-  <div class="help">No MIDI device? Play with the computer keys A W S E D F T G Y H U J K (Z / X change octave).</div>
-  <label class="row"><span>Output</span><select id="midiOutput"><option value="">None (built-in synth)</option></select></label>
-  <label class="row"><span>Send my notes (instead of the "My notes" synth)</span><input id="midiOutMine" type="checkbox"></label>
-  <label class="row"><span>Send Auto-play's voicings</span><input id="midiOutAuto" type="checkbox"></label>
-  <label class="row" title="How hard Auto-play strikes your keyboard (its accents vary around this)"><span>Auto-play velocity</span><input id="midiOutVel" type="range" min="10" max="127" step="1"><span class="val" id="midiOutVelVal"></span></label>
-  <div class="help" id="midiOutHelp">Pick your keyboard to have it play the notes. If what you play sounds twice, turn off its Local Control or untick "Send my notes".</div>
-  <h3>My hands</h3>
-  <label class="row pic" id="handSpanRow"><span class="art" id="artSpan" data-tip="Hand span: your widest stretch. Nothing wider is suggested or accepted."></span><span>Hand span</span><select id="handSpan"></select></label>
-  <div class="help">Your widest stretch, in one hand: no left-hand voicing wider than it is suggested or accepted.</div>
+  <label class="row"><span class="row-ico" data-icon="info" data-tip="No MIDI device? Computer keys A W S E D F T G Y H U J K play; Z / X change octave."></span><span>Input</span><select id="midiInput"><option value="all">All MIDI inputs</option></select></label>
+  <label class="row"><span class="row-ico" data-icon="info" data-tip="Your keyboard plays the notes. Hear them twice? Turn off its Local Control, or untick Send my notes."></span><span>Output</span><select id="midiOutput"><option value="">None (built-in synth)</option></select></label>
+  <label class="row"><span class="row-ico" data-icon="info" data-tip="Your notes go out to the Output instead of the My notes synth."></span><span>Send my notes</span><input id="midiOutMine" type="checkbox"></label>
+  <label class="row"><span class="row-ico" data-icon="info" data-tip="Auto-play's voicings go out to the Output."></span><span>Send Auto-play</span><input id="midiOutAuto" type="checkbox"></label>
+  <label class="row"><span class="row-ico" data-icon="info" data-tip="How hard Auto-play strikes your keyboard; its accents vary around this."></span><span>Auto-play Velocity</span><input id="midiOutVel" type="range" min="10" max="127" step="1"><span class="val" id="midiOutVelVal"></span></label>
+  <h3 id="handSpanHead">My hands</h3>
+  <label class="row pic" id="handSpanRow"><span class="art" id="artSpan" data-tip="Hand span: your widest stretch in one hand. No left-hand voicing wider is suggested or accepted."></span><span>Hand span</span><select id="handSpan"></select></label>
   <h3>Latency</h3>
-  <label class="row"><span>Latency offset (ms)</span><input id="cal" type="number" step="1" style="width:70px"><button id="calBtn">Calibrate</button></label>
-  <div id="calMsg" class="help">Calibrate plays 12 clicks: play any key exactly on each. It measures the delay in your keyboard, computer and audio so you aren't marked late for it. Redo it when your setup changes.</div>
+  <label class="row"><span class="row-ico" data-icon="info" data-tip="Calibrate: 12 clicks; play any key on each. Measures your setup's delay so you aren't marked late. Redo when your setup changes."></span><span>Offset (ms)</span><input id="cal" type="number" step="1" ><button id="calBtn">Calibrate</button></label>
+  <div id="calMsg" class="help" aria-live="polite"></div>
   <h3>Space bar</h3>
-  <label class="row"><span>While playing, Space</span><select id="spaceKey"><option value="pause">pauses and resumes</option><option value="stop">stops</option></select></label>
-  <div class="help">Space always starts. A resume counts in a bar, then goes on from the next beat.</div>
+  <label class="row"><span class="row-ico" data-icon="info" data-tip="Space always starts. A resume counts in a bar, then goes on from the next beat."></span><span>While playing</span><select id="spaceKey"><option value="pause">Pause / resume</option><option value="stop">Stop</option></select></label>
   <div class="dlg-actions"><button id="settingsClose" class="primary">Done</button></div>
 </dialog>
 

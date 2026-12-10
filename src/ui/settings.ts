@@ -35,7 +35,7 @@ export interface Settings {
   lineRun: string; // Lines · Runs: the right hand's run, alone
   lineKind: LineKind; // which Lines sub-tab is open
   walkDrill: string; // Walking (bass): the walking drill (core/walking)
-  walkMix: string[] | null; // Walking · Mixed patterns: the moves it draws on (null: all)
+  walkMix: string[] | null; // Walking · Mixed patterns: the moves it draws on (null: all; []: none, no line)
   walkSeed: number; // ...and which arrangement of them (the dice)
   walkMixSkip: SkipAt; // ...and Mixed patterns' skips (default: by the dice)
   walkSkip: SkipAt; // Walking · the skip drills: the beat whose "and" the skip falls on, or 'each' bar by the dice
@@ -188,7 +188,7 @@ export function loadSettings(): Settings {
     if (!(TOOLS as readonly string[]).includes(s.mode)) s.mode = 'lines';
     if (!isWalkDrill(s.walkDrill) || s.walkDrill.includes('~')) s.walkDrill = DEFAULTS.walkDrill;
     s.walkMix = Array.isArray(s.walkMix) ? s.walkMix.filter((m) => WALK_MOVES.some((x) => x.id === m)) : null;
-    if (s.walkMix && !s.walkMix.length) s.walkMix = null;
+    // [] is kept: every technique cleared, no line till one is picked
     if (!(Number.isInteger(s.walkSeed) && s.walkSeed > 0)) s.walkSeed = 1;
     if (!SKIP_AT.includes(s.walkSkip)) s.walkSkip = 2;
     if (!SKIP_AT.includes(s.walkMixSkip)) s.walkMixSkip = 'each';

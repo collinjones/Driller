@@ -162,14 +162,18 @@ const ICONS = {
 const TEXT_ICONS = {
   /** A/B forms. */
   ab: 'A/B',
+  /** Vocabulary: a serif aA, as a dictionary sets it. */
+  vocab: 'aA',
 } as const;
+/** Text icons set in a serif (Times New Roman), not the page's font. */
+const SERIF = new Set<string>(['vocab']);
 
 export type IconName = keyof typeof ICONS | keyof typeof TEXT_ICONS;
 
 export const iconNames = [...Object.keys(ICONS), ...Object.keys(TEXT_ICONS)] as IconName[];
 
 export function icon(name: IconName): string {
-  if (name in TEXT_ICONS) return `<span class="ico ico-text" aria-hidden="true">${TEXT_ICONS[name as keyof typeof TEXT_ICONS]}</span>`;
+  if (name in TEXT_ICONS) return `<span class="ico ico-text${SERIF.has(name) ? ' ico-serif' : ''}" aria-hidden="true">${TEXT_ICONS[name as keyof typeof TEXT_ICONS]}</span>`;
   return `<svg class="ico" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name as keyof typeof ICONS]}</svg>`;
 }
 

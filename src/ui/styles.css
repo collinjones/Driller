@@ -446,6 +446,7 @@ svg.ico .fill { fill: currentColor; stroke: none; }
 svg.ico .thin { stroke-width: 1.1; }
 /* An icon that is a word (A/B), in the page's font: as tall as a drawn icon, as wide as its letters. */
 .ico-text { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 16px; font-size: 11.5px; font-weight: 700; line-height: 1; letter-spacing: -.02em; white-space: nowrap; }
+.ico-serif { font-family: 'Times New Roman', Times, serif; font-weight: 400; font-size: 14px; letter-spacing: 0; }
 .gr-ico > .ico.ico-text { width: auto; min-width: 18px; height: 18px; font-size: 12.5px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; }
 .icon-btn[hidden] { display: none; }
@@ -2367,3 +2368,21 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
 
 /* no zooming the page, by pinching or double-tapping (iOS ignores the viewport's user-scalable=no): fingers only scroll */
 html { touch-action: pan-x pan-y; }
+
+#calMsg:empty { display: none; }
+#walkAll:disabled, #walkClear:disabled { opacity: .4; cursor: default; }
+body:not(.inst-piano) #rangeCtl { display: none; }
+#walkMixBox .row .grow { white-space: nowrap; min-width: 0; }
+#walkMixBox .row .pick-btn { padding: 3px 8px; font-size: 12.5px; }
+/* Settings: the ⓘ, its label beside it, the control on the right */
+#settingsDlg label.row { justify-content: flex-start; min-height: 32px; }
+#settingsDlg label.row > span:not(.row-ico):not(.art):not(.val) { flex: 1; min-width: 0; text-align: left; }
+#settingsDlg label.row > .row-ico { width: 22px; }
+/* Settings: every control in one 180px column on the right, all 32px tall */
+#settingsDlg label.row { gap: 8px; }
+#settingsDlg label.row select { width: 180px; max-width: none; height: 32px; box-sizing: border-box; flex: none; }
+#settingsDlg #cal { width: 64px; height: 32px; box-sizing: border-box; flex: none; }
+#settingsDlg #calBtn { width: 108px; height: 32px; box-sizing: border-box; flex: none; }
+#settingsDlg #midiOutVel { width: 140px; flex: none; margin: 0; }
+#settingsDlg #midiOutVelVal { width: 32px; flex: none; text-align: right; }
+#settingsDlg #settingsClose { width: 180px; height: 32px; }

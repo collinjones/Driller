@@ -391,6 +391,7 @@ export class App {
     this.stopHearing();
     this.stopMetronome(); // the band counts its own
     if (this.calib || this.settings.mode === 'monitor') return; // no band on the Monitor tab
+    if (this.noVocab()) { this.updateScore(); return; } // no technique to walk with
     const chart = this.readChart();
     if (!chart) return;
     this.showSongPop(false); // the chart's in view to play over
@@ -2516,7 +2517,8 @@ export class App {
       : s.mode === 'together' ? `split ${name(s.runSplit)}`
       : s.split > 0 ? `from ${name(s.split)}` : 'all notes';
     $('rangeVal').textContent = text;
-    $('rangeCtl').hidden = s.mode === 'monitor';
+    // on a neck there's no piano to drag a range on
+    $('rangeCtl').hidden = s.mode === 'monitor' || getInstrument(s.instrument).family !== 'piano';
     $('rangeBtn').setAttribute('aria-pressed', String(this.rangeEdit));
     $('rangeMore').hidden = !this.rangeSource();
     $('rangeBtn').dataset.tip = s.mode === 'comping' ? `Range ${text}: click, then drag its ends on the piano`
@@ -3262,7 +3264,9 @@ export class App {
     if (mix) {
       const on = s.walkMix ?? WALK_MOVES.map((m) => m.id);
       $('walkMoves').innerHTML = WALK_MOVES.map((m) => `<button type="button" data-wm="${m.id}" aria-pressed="${on.includes(m.id)}" style="--ink:${wordInk(moveWord(m.id))}" data-tip="${attr(m.name)}"><i></i><span class="wd-pat">${walkTokens(m.tokens)}</span></button>`).join('');
-      $('walkAll').hidden = !s.walkMix;
+      // All greys out when every technique is in, Clear when none is
+      ($('walkAll') as HTMLButtonElement).disabled = !s.walkMix;
+      ($('walkClear') as HTMLButtonElement).disabled = !!s.walkMix && !s.walkMix.length;
     }
     $('walkList').innerHTML = WALK_DRILLS.filter((d) => d.group === g).map((d) =>
       `<button type="button" class="walk-drill" data-wd="${d.id}" aria-pressed="${d.id === s.exercise}" data-tip="${attr(d.name + ': ' + d.description)}"><span class="wd-name">${d.name}</span><span class="wd-pat" aria-hidden="true">${walkTokens(d.tokens)}</span></button>`).join('');
@@ -3286,18 +3290,19 @@ export class App {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-wd]');
       if (b) pick(b.dataset.wd!);
     });
-    // your mix: a technique in or out (one stays in), all of them, another roll
+    // the vocabulary used: a technique in or out, all of them, none, another roll
     const mixed = () => { saveSettings(this.settings); this.showWalkDrills(); this.showStitches(); this.updateHints(); };
     $('walkMoves').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-wm]');
       if (!b || this.session) return;
       const s = this.settings, all = WALK_MOVES.map((m) => m.id);
       const on = new Set(s.walkMix ?? all);
-      if (on.has(b.dataset.wm!)) { if (on.size > 1) on.delete(b.dataset.wm!); } else on.add(b.dataset.wm!);
+      if (on.has(b.dataset.wm!)) on.delete(b.dataset.wm!); else on.add(b.dataset.wm!);
       s.walkMix = on.size === all.length ? null : all.filter((m) => on.has(m));
       mixed();
     });
     $('walkAll').addEventListener('click', () => { if (this.session) return; this.settings.walkMix = null; mixed(); });
+    $('walkClear').addEventListener('click', () => { if (this.session) return; this.settings.walkMix = []; mixed(); });
     $('walkSkipAt').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-v]');
       if (!b || this.session) return;
@@ -3457,7 +3462,7 @@ export class App {
     $<HTMLSelectElement>('compRange').value = custom ? 'custom' : p!.id;
     $('compRangeRow').style.display = s.mode === 'comping' ? '' : 'none';
     $('compCustomRow').style.display = 'none'; // a custom range is dragged on the piano
-    $('handSpanRow').style.display = (s.mode === 'comping' && !wide) || s.mode === 'together' ? '' : 'none';
+    $('handSpanRow').style.display = $('handSpanHead').style.display = (s.mode === 'comping' && !wide) || s.mode === 'together' ? '' : 'none';
     this.showHandsPreview(); // the range's handles
     this.keyboard.markRange(s.mode === 'comping' ? this.compRange() : null);
     $<HTMLSelectElement>('compLo').value = String(k.lo);
@@ -3821,7 +3826,7 @@ export class App {
     if (this.stitchTimer) { clearTimeout(this.stitchTimer); this.stitchTimer = 0; }
     this.stitchPieces = [];
     this.srcShown = -2;
-    if (!chart) { this.stitchPiece = null; this.chartView.setStitches(null); return; }
+    if (!chart || this.noVocab()) { this.stitchPiece = null; this.chartView.setStitches(null); return; }
     const ps = walkPhrases(chart, getWalkDrill(this.walkId()));
     this.stitchPiece = (beat) => ps.findIndex((p) => beat >= p.start - 1e-9 && beat < p.start + p.beats - 1e-9);
     if (!s.chartStitches) { this.chartView.setStitches(null); return; }
@@ -3915,6 +3920,12 @@ export class App {
     el.hidden = !on;
     const chart = this.session?.cfg.chart ?? this.chart;
     if (!on || !chart) { this.scoreKey = ''; this.scoreSolo = null; this.scoreTall = null; el.style.minHeight = ''; el.classList.remove('building'); return; }
+    if (walk && this.noVocab()) {
+      el.textContent = 'Enable at least 1 vocabulary device to generate a bassline.';
+      el.classList.remove('building'); el.style.minHeight = '';
+      this.scoreKey = ''; this.scoreSolo = null; this.scoreTall = null; this.walkShown = null;
+      return;
+    }
     const shown = walk ? this.walkToShow(chart) : this.soloToShow(chart);
     if (!shown) {
       // a new solo stitching: the one before stays up, dimmed, so nothing jumps
@@ -4102,6 +4113,11 @@ export class App {
   /** Walking: the drill's line written out (as Auto-play plays it), an octave up as bass is written; kept till it changes. */
   private walkShown: { solo: Solo; total: number; choruses: number; id: string } | null = null;
   /** Walking: the drill as played (Mixed patterns: with your mix and the dice in its id). */
+  /** Walking · Mixed patterns with every technique cleared: no line to make till one is picked. */
+  private noVocab(): boolean {
+    const s = this.settings;
+    return s.mode === 'walking' && s.exercise === 'walk-mix' && !!s.walkMix && !s.walkMix.length;
+  }
   private walkId(): string {
     const s = this.settings;
     return s.exercise === 'walk-mix' ? mixId(s.walkMix, s.walkSeed, s.walkMixSkip) : isSkipDrill(s.exercise) ? skipId(s.exercise, s.walkSkip) : s.exercise;
