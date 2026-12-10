@@ -5,7 +5,7 @@ import { ALL_DEVICES, mixOf, type Mix, approachesInto, bebopPcs, FIGURE_DEVICE, 
 import { mod } from './notes';
 import { parseChord } from './chords';
 import { chartScales } from './scales';
-import { createSolo, type SoloNote, type SoloOptions } from './solo';
+import { createSolo, soloFromChoruses, type SoloNote, type SoloOptions } from './solo';
 import { familyOf, readWords } from './stitch';
 import { getSoloStyle, SOLO_STYLES, type SoloStyle } from './soloStyles';
 import { createSoloGrader, swungBeat, type SoloEvent } from './soloGrader';
@@ -285,6 +285,21 @@ suite('solo grader', () => {
     const { evs, g } = feedAuto(createSolo(opts()), 1, 16);
     expect(evs.every((e) => (e.kind === 'solo' && e.verdict === 'good') || e.kind === 'soloGrace')).toBe(true);
     expect(g.stats.correct).toBe(createSolo(opts()).chorus(0).filter((n) => n.beat >= 16).length);
+  });
+
+  it('a fast run, many notes in half a beat (a real solo\'s): each note graded right, none taken for its neighbour', () => {
+    // twelve notes an eighth of a beat apart, as a player played them (their own timing: `feel`)
+    const run: SoloNote[] = Array.from({ length: 12 }, (_, k) => ({ beat: 4 + k / 8, len: 1 / 8, midi: 72 - k, fig: 'scale' as const, group: 1, feel: 0.01, held: 0.12 }));
+    const solo = soloFromChoruses([[{ beat: 0, len: 1, midi: 60, fig: 'target', group: 0, feel: 0 }, ...run, { beat: 8, len: 2, midi: 59, fig: 'target', group: 2, feel: 0, end: true }]], CHART.totalBeats);
+    const g = createSoloGrader({ chart: CHART, solo, tempoMap: map, swing: SWING, tolerance: 0.1 });
+    const evs: SoloEvent[] = [];
+    for (const n of createAutoSolo(solo, CHART, 1, SWING).between(-1, CHART.totalBeats)) {
+      const r = g.noteOn(n.midi, map.beatToTime(n.beat)); if (r) evs.push(r);
+      evs.push(...g.tick(map.beatToTime(n.beat) + 0.01));
+    }
+    evs.push(...g.tick(1e9));
+    expect(g.stats.correct).toBe(14);
+    expect([g.stats.missed, g.stats.offbeat, g.stats.wrong, g.stats.extras]).toEqual([0, 0, 0, 0]);
   });
 
   it('grades octaves, wrong notes, misses and notes in a rest', () => {

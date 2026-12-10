@@ -60,6 +60,8 @@ export interface SoloNote {
    * own swing, push and lay-back. Auto-play plays it there (in a swing feel), inside the grader's window.
    */
   feel?: number;
+  /** How long it was held, in beats from where it was played, when it comes from a real solo: Auto-play holds it so. */
+  held?: number;
 }
 
 /** A grace note sounds this far (beats) before its note. */

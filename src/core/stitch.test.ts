@@ -3,8 +3,8 @@ import { beforeAll, describe as suite, expect, it } from 'vitest';
 import { parseChartText } from './chart';
 import { soloFromChoruses } from './solo';
 import { createAutoSolo } from './autoLine';
-import { playedBeat, swungBeat } from './soloGrader';
-import { cellsOf, chartTarget, DEFAULT_STITCH_STYLE, familyOf, encloses, fitLine, keepCells, pieceAsPlayed, pieceCells, prepareStitch, scaleMask, readWords, stitch, stitchSolo, type Family, type StitchBank, type StitchData } from './stitch';
+import { playedBeat, swingFor, swungBeat } from './soloGrader';
+import { realize, cellsOf, chartTarget, DEFAULT_STITCH_STYLE, familyOf, encloses, fitLine, keepCells, pieceAsPlayed, pieceCells, prepareStitch, scaleMask, readWords, stitch, stitchSolo, type Family, type StitchBank, type StitchData } from './stitch';
 import { parseChord } from './chords';
 import { chartScales } from './scales';
 import parity from './fixtures/stitch-parity.json';
@@ -563,5 +563,30 @@ suite('stitched solo: keeping some pieces', () => {
       ...(k > 0 ? Array.from({ length: a.pieces[k].last - a.pieces[k].first + 1 }, (_, i) => a.pieces[k].first + i) : []),
     ]);
     expect(pieceCells(a.pieces, [99])).toEqual([]);
+  });
+});
+
+suite('stitched solo: Auto-play plays it as the players did', () => {
+  const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 | Gm7 | C7 | Fmaj7 | Fmaj7 | Cm7 | F7 | Bbmaj7 | Bbmaj7 | Em7b5 | A7b9 | Dm7 | % |');
+  const scales = chartScales(chart).map((c) => c.scale.rels);
+  const made = (seed: number, tempo: number) => stitchSolo(bank, chart, { ...base, tempo, seed, scales, choruses: 1 });
+
+  it('no note lost: every note of the line is a note or a grace note (a fast run is played, not folded away)', () => {
+    for (const seed of [1, 2, 3, 4, 5]) for (const tempo of [140, 220]) {
+      const st = made(seed, tempo), line = realize(bank, st.picks, st.cells);
+      const notes = st.choruses[0];
+      expect(notes.length + notes.filter((n) => n.grace !== undefined).length).toBe(line.length);
+    }
+  });
+
+  it('notes held as long as the player held them (to the next as played), not cut to the grid', () => {
+    let heard = 0, played = 0;
+    for (const seed of [1, 2, 3, 4, 5]) for (const tempo of [140, 220]) {
+      const st = made(seed, tempo), auto = createAutoSolo(soloFromChoruses(st.choruses, chart.totalBeats), chart, 1, swingFor(tempo));
+      const strikes = auto.between(-1, chart.totalBeats + 1).filter((x) => Number.isInteger(x.i)); // graces aside
+      for (const p of st.pieces) if (!p.rest && !p.cut) for (const n of pieceAsPlayed(bank, st.picks, p).notes) heard += n.dur;
+      for (const x of strikes) played += x.dur;
+    }
+    expect(played / heard).toBeGreaterThan(0.95);
   });
 });

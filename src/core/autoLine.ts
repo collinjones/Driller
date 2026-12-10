@@ -272,9 +272,9 @@ export function createAutoSolo(solo: Solo, chart: Chart, choruses: number, swing
     const slot = swung(n.beat);
     let main: AutoNote;
     if (n.feel !== undefined) {
-      // as the player played it: their own timing and length
-      const beat = played(i);
-      main = { i, beat, dur: Math.max(0.06, (next && !n.end ? Math.min(n.len, played(i + 1) - beat) : n.len) * 0.95), vel, midi: n.midi };
+      // as the player played it: their own timing and length (`held`, to the next note as played), legato
+      const beat = played(i), held = n.held ?? n.len * 0.95;
+      main = { i, beat, dur: Math.max(0.06, next ? Math.min(held, played(i + 1) - beat - 0.01) : held), vel, midi: n.midi };
     } else {
       const laid = (!and && !trip ? 0.015 : 0) + (hash(i + 13) - 0.5) * 0.02; // a hair behind the beat
       main = { i, beat: slot + laid, dur: Math.max(0.06, (swung(n.beat + n.len) - slot) * art), vel, midi: n.midi };

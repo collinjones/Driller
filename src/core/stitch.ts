@@ -776,6 +776,8 @@ function diverse(states: State[], k: number): State[] {
 /** A note of the stitched line, global beats. */
 export interface StitchedNote {
   grid: number; exact: number; pitch: number; dur: number; vel: number; bar: number; pstart: boolean;
+  /** How long it was held as played (beats), up to the next note as played: `dur` is cut to the next note's grid spot. */
+  held?: number;
   /** A chord tone of the chord its player played it over (what Fit moves into the scale), and on a beat or held. */
   ct?: boolean; strong?: boolean;
 }
@@ -800,7 +802,7 @@ export function realize(bank: StitchBank, picks: readonly [number, number][], ta
   for (const n of notes) {
     const last = clean[clean.length - 1];
     if (last && n.grid - last.grid < 1e-6) continue;
-    if (last) last.dur = Math.min(last.dur, n.grid - last.grid);
+    if (last) { last.held = Math.min(last.held ?? last.dur, n.exact - last.exact); last.dur = Math.min(last.dur, n.grid - last.grid); }
     clean.push(n);
   }
   return clean;
@@ -1059,8 +1061,12 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
     const n = line[k], r = read[k];
     for (const w of r.words) barWords[n.bar].add(w);
     const nx = line[k + 1];
-    // a grace note: a quick note crushed into the next, a step or less away
-    if (nx && n.dur < 0.15 && nx.grid - n.grid <= 0.26 && Math.abs(nx.pitch - n.pitch) <= 2 && phrase[k + 1] === phrase[k]) {
+    // a grace note: a quick note crushed into the next, a step or less away; not a note of a fast run (a note just
+    // before it, or the next one crushed into another): those are played, each of them
+    const pv = line[k - 1], nn = line[k + 2];
+    const crushed = (a: StitchedNote, b: StitchedNote | undefined) => !!b && a.dur < 0.15 && b.grid - a.grid <= 0.26 && Math.abs(b.pitch - a.pitch) <= 2;
+    const inRun = (pv && n.grid - pv.grid < 0.3 && phrase[k - 1] === phrase[k]) || (nx && crushed(nx, nn));
+    if (nx && crushed(n, nx) && !inRun && phrase[k + 1] === phrase[k]) {
       (line[k + 1] as StitchedNote & { grace?: number }).grace = n.pitch;
       continue;
     }
@@ -1075,6 +1081,7 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
     choruses[c].push({
       beat: n.grid - c * T, len: Math.max(0.05, Math.min(n.dur, (c + 1) * T - n.grid)), midi: n.pitch, fig: r.fig, group, vel: n.vel, feel: Math.round((at - n.grid) * 1000) / 1000,
       ...(end && { end: true }), ...(grace !== undefined && { grace }), ...(movedAt.has(n.grid) && { moved: movedAt.get(n.grid) }),
+      held: Math.max(0.05, Math.round((n.held ?? n.dur) * 1000) / 1000),
     });
   }
   const S = bank.data.solos;

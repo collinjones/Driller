@@ -4167,10 +4167,17 @@ try {
       if (!$('autoPlay').checked) $('autoPlay').click();
       $('startBtn').click();
       for (let i = 0; i < 100 && !window.__driller.session; i++) await sleep(30);
-      const g = window.__driller.session?.grading;
+      const g = window.__driller.session?.grading, bad = [];
+      if (g?.grader) { // what goes wrong, if anything: the verdicts that aren't right
+        const G = g.grader, on = G.noteOn.bind(G), tick = G.tick.bind(G), map = window.__driller.session.tempoMap;
+        const note = (e, t) => { if (e && e.kind !== 'soloGrace' && !(e.kind === 'solo' && e.verdict === 'good') && bad.length < 6) bad.push({ kind: e.kind, midi: e.midi, dev: e.dev, want: e.slot?.sn?.midi, at: t === undefined ? undefined : +map.timeToBeat(t).toFixed(3) }); };
+        G.noteOn = (m, t) => { const r = on(m, t); note(r, t); return r; };
+        G.tick = (t) => { const rs = tick(t); rs.forEach((e) => note(e)); return rs; };
+      }
       while (window.__driller.session) await sleep(30);
       $('autoPlay').click();
-      return { per, err: $('fbSub')?.textContent ?? '', mode: g?.mode, notes: g?.solo.firstOf(1), correct: g?.grader.stats.correct };
+      const st = g?.grader.stats;
+      return { per, err: $('fbSub')?.textContent ?? '', mode: g?.mode, notes: g?.solo.firstOf(1), correct: st?.correct, missed: st?.missed, wrong: st?.wrong, extras: st?.extras, offbeat: st?.offbeat, bad: JSON.stringify(bad).slice(0, 900) };
     })()`);
     check(JSON.stringify(odd.per) === '[1,1,1,1,1,1,2,1]' && odd.mode === 'solo' && odd.notes > 8 && odd.correct === odd.notes,
       `a waltz with a bar of 5: a ribbon cell per bar, two in the 5/4 bar, and it plays: ${JSON.stringify(odd)}`);

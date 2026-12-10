@@ -140,12 +140,15 @@ export function createSoloGrader(o: SoloGraderOptions): SoloGrader {
     return sl;
   }
 
-  /** The slot nearest a time (by its swung time). */
+  /**
+   * The slot nearest a time (by its swung time): every note from half a beat before it to half a beat after, however
+   * many (a fast run of a real solo puts eight or more in a beat).
+   */
   function nearestSlot(time: number): number {
     const beat = map.timeToBeat(time);
-    const i = solo.indexAt(beat + 0.5); // the slot at or just after the beat is among these
+    const i = solo.indexAt(beat + 0.5), i0 = Math.max(0, solo.indexAt(beat - 0.5) - 1);
     let best = Math.max(0, i), bestD = Infinity;
-    for (let s = Math.max(0, i - 2); s <= i + 1; s++) {
+    for (let s = i0; s <= i + 1; s++) {
       if (s >= total) break;
       const d = Math.abs(time - slotTime(s));
       if (d < bestD) { bestD = d; best = s; }

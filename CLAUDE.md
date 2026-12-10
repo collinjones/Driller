@@ -121,7 +121,7 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   keeping the player's rhythm and velocity; a beam search costs smooth joins (seam surprisal tables), real phrase starts and ends,
   the same next chord, tempo, runs from one source, language strength and vocabulary running across a join; `readWords` names each
   note's figure (enclosure, double chromatic, arpeggio, pivot (3 notes at least, a major chord read as 1 3 5 7 or 1 3 5 6; rare in WJD, ~0.5% of bars), 1-2-3-5, ♭9, bebop, blues, 4ths, triplets; grace notes fold into
-  `SoloNote.grace`); `StitchStyle`: words favoured/avoided (`WORD_COST`: a favoured word pulls its bar in, any tempo; a bar of notes without one costs a
+  `SoloNote.grace`: only a lone note crushed into the next, never a note of a fast run, which is played whole; each note keeps how long it was held, to the next as played, `SoloNote.held`, and Auto-play holds it so, legato; the grader's `nearestSlot` looks at every note within half a beat, however many); `StitchStyle`: words favoured/avoided (`WORD_COST`: a favoured word pulls its bar in, any tempo; a bar of notes without one costs a
   little), eras and players (strict: only their bars, over the chords as written or, where they have too few, over chords with the
   same notes, `SAME_SCALE`: Dm7 takes their G7 bars a 4th up, Cmaj7 a 5th up…, `Piece.over`; a bar may repeat at a price; anyone's
   only where they have nothing), language, busy, phrase, run, fit (the chart's chord scales, `scales`
