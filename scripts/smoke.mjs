@@ -633,43 +633,29 @@ try {
       `iReal songs: ${JSON.stringify(r)}`);
   });
 
-  // Getting a playlist in without a keyboard: Paste link reads the clipboard; refused, the box to paste into;
-  // a link dropped on the dialog
+  // Other playlists, with no buttons for them: a link pasted into the dialog (Ctrl/Cmd-V) or dropped on it loads; the
+  // dialog has no Paste link, file or paste box, only iReal Pro's playlists
   await section('irealpaste', async () => {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       localStorage.removeItem('driller-ireal');
       const link = (name) => 'irealbook://' + encodeURIComponent('Song A=Smith John=Medium Swing=F=n=[T44F^7 |C7 Z===' + name);
-      const clip = navigator.clipboard, read = clip?.readText;
-      const stub = (fn) => Object.defineProperty(navigator, 'clipboard', { value: { readText: fn }, configurable: true });
       const out = {};
       $('irealBtn').click(); await sleep(30);
       const dlg = $('irealDlg');
-      out.empty = ($('irlEmpty').hidden || !$('irlBoxRow').hidden) && !$('irlPaste').hidden; // (an earlier section's playlist may still be up)
-      stub(async () => link('Copied List'));
-      $('irlPaste').click(); await sleep(30);
-      out.pasted = $('irlName').textContent === 'Copied List' && $('irlBoxRow').hidden && $('irlErr').hidden;
-      stub(async () => { throw new DOMException('denied', 'NotAllowedError'); });
-      $('irlPaste').click(); await sleep(30);
-      out.refused = !$('irlBoxRow').hidden && !$('irlErr').hidden;
-      const box = $('irlBox');
-      box.value = 'just typing'; box.dispatchEvent(new Event('input'));
-      out.typing = box.value === 'just typing' && $('irlName').textContent === 'Copied List';
-      box.value = link('Boxed List'); box.dispatchEvent(new Event('input'));
-      out.boxed = $('irlName').textContent === 'Boxed List' && box.value === '' && $('irlBoxRow').hidden && $('irlErr').hidden;
+      out.only = !$('irlPaste') && !$('irlFile') && !$('irlBox') && !!$('irlMain') && dlg.querySelectorAll('.irl-get button, .irl-get input, .irl-get label').length === 1;
+      const pdt = new DataTransfer(); pdt.setData('text/plain', link('Pasted List'));
+      dlg.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pdt, bubbles: true, cancelable: true })); await sleep(30);
+      out.pasted = $('irlName').textContent === 'Pasted List';
       const dt = new DataTransfer(); dt.setData('text/plain', link('Dropped List'));
       dlg.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); await sleep(30);
       out.dropped = $('irlName').textContent === 'Dropped List';
-      Object.defineProperty(navigator, 'clipboard', { value: clip, configurable: true });
-      if (clip && read) clip.readText = read;
       $('irlClose').click();
       localStorage.removeItem('driller-ireal');
       return out;
     })()`);
-    check(r.empty, `Paste link is always there, and the paste box whenever the steps are: ${JSON.stringify(r)}`);
-    check(r.pasted, `Paste link reads the copied link: ${JSON.stringify(r)}`);
-    check(r.refused && r.typing && r.boxed, `the clipboard refused: the box shows, typing in it does nothing, a link pasted in it loads: ${JSON.stringify(r)}`);
-    check(r.dropped, `a link dropped on the dialog loads: ${JSON.stringify(r)}`);
+    check(r.only, `the dialog's only way in is iReal Pro's playlists (no Paste link, file or paste box): ${JSON.stringify(r)}`);
+    check(r.pasted && r.dropped, `a link pasted into the dialog or dropped on it loads: ${JSON.stringify(r)}`);
   });
 
   // iReal Pro's playlists: its page fetched (stubbed here), each playlist on it a button that loads it; unreachable, a message
@@ -685,7 +671,7 @@ try {
       window.fetch = async (url) => { out.tried = [...(out.tried || []), String(url)]; throw new TypeError('Failed to fetch'); };
       $('irealBtn').click(); await sleep(30);
       $('irlMain').click(); await sleep(50);
-      out.failed = !$('irlErr').hidden && $('irlErr').textContent.includes('irealpro.com/main-playlists') && $('irlMainRow').hidden;
+      out.failed = !$('irlErr').hidden && $('irlErr').textContent.includes('irealpro.com') && $('irlMainRow').hidden;
       // the dev server's proxy answering: only it is asked (the Worker is the GitHub Pages build's way)
       window.fetch = async (url) => { out.urls.push(String(url)); return new Response(page); };
       $('irlMain').click(); await sleep(50);
@@ -705,7 +691,7 @@ try {
       return out;
     })()`);
     check(r.failed && r.tried.length === 3 && r.tried[0].endsWith('/irealpro/main-playlists/') && r.tried[1].endsWith('.workers.dev/') && r.tried[2] === 'https://www.irealpro.com/main-playlists/',
-      `unreachable: tried the dev proxy, the Worker, then irealpro.com; says so, with the page to copy from: ${JSON.stringify(r)}`);
+      `unreachable: tried the dev proxy, the Worker, then irealpro.com; says so: ${JSON.stringify(r)}`);
     check(r.shown && r.listed === 'Jazz 14603 songs|Blues 502 songs' && r.urls.length === 1 && r.urls[0].endsWith('/irealpro/main-playlists/'),
       `the main playlists listed from irealpro.com: ${JSON.stringify(r)}`);
     check(r.loaded === 'Jazz 1460 3 songs' && r.rowGone && r.second === 'Blues 50' && r.urls.length === 1 && r.real > 1000,
@@ -1284,6 +1270,7 @@ try {
       const hdr = box(document.querySelector('header'));
       const row = ['instBtn', 'hdrBpm', 'moreBtn', 'startBtn'].map((id) => box($(id)));
       out.pillGone = box($('hdrSong')).width === 0;
+      out.noZoom = getComputedStyle(document.documentElement).touchAction === 'pan-x pan-y' && /maximum-scale=1/.test(document.querySelector('meta[name=viewport]').content);
       out.oneRow = row.every((b) => b.width > 0 && Math.abs((b.top + b.bottom) / 2 - (row[0].top + row[0].bottom) / 2) < 3 && b.bottom <= hdr.bottom);
       // the song's name on its own line under the row, the screen's width, opening the Changes under itself
       const line = box($('songLine')), name = $('songLineName');
@@ -1379,6 +1366,7 @@ try {
       tabs: getComputedStyle(document.querySelector('header > .tabs')).position !== 'fixed' }))()`);
     check(r.pillGone && r.songLine && r.lineOpens && r.lineCloses, `phone: no song pill; the song (icon, name, key in green) on a line of its own under the header's row; it opens and closes the Changes: ${JSON.stringify(r)}`);
     check(r.oneRow && r.pauseHidden, `phone: the header is one row (instrument, tempo, ⋯, Start), no Pause till it plays: ${JSON.stringify(r)}`);
+    check(r.noZoom, `phone: the page can't be zoomed: pinch and double-tap off (touch-action), no zoom on a field's focus (maximum-scale): ${JSON.stringify(r)}`);
     check(r.tabsFull, `phone: the tabs fill the bar's width: ${JSON.stringify(r)}`);
     check(r.closed && r.inline && r.numWhole && r.slid && r.noSpill, `phone: the metronome opens and closes the tempo's slider, in the header; it sets the tempo; the number whole; nothing off the side: ${JSON.stringify(r)}`);
     check(r.tabsBottom && r.tabWorks, `phone: the tabs are a bar along the bottom, and switch tabs: ${JSON.stringify(r)}`);

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Driller</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <meta name="color-scheme" content="dark">
@@ -523,18 +523,11 @@
 
 <dialog id="irealDlg" aria-label="iReal Pro songs">
   <div class="bld-head"><h2 id="irlName">iReal Pro songs</h2><span class="help" id="irlCount"></span>
-    <span class="irl-get"><button type="button" id="irlMain" title="Jazz 1460 and iReal Pro's other main playlists, straight from irealpro.com">iReal Pro's playlists</button><button type="button" id="irlPaste" class="primary" title="Read an irealb:// link you copied">Paste link</button><label class="irl-file" title="An iReal Pro export: Share › HTML (or a text file with the link)"><input type="file" id="irlFile" accept=".html,.htm,.txt,.rtf,text/*">Open a file…</label></span></div>
+    <span class="irl-get"><button type="button" id="irlMain" class="primary" title="Jazz 1460 and iReal Pro's other main playlists, straight from irealpro.com">iReal Pro's playlists</button></span></div>
   <p class="err" id="irlErr" hidden></p>
   <div id="irlEmpty" class="help irl-empty">
     <p>Charts from iReal Pro play here as they are: repeats, endings, D.C. and codas written out, each chord where it falls in the bar.</p>
-    <ol class="irl-steps">
-      <li>For Jazz 1460 and iReal Pro's other main playlists, tap <b>iReal Pro's playlists</b> and pick one.</li>
-      <li>Any other playlist: copy its irealb:// link (on a computer, right-click it, Copy Link), then tap <b>Paste link</b>.</li>
-    </ol>
-    <p>Or open an iReal Pro HTML export with <b>Open a file…</b>, or drop the file or the link onto this window. The playlist is kept for next time.</p>
-  </div>
-  <div class="irl-box" id="irlBoxRow" hidden>
-    <textarea id="irlBox" rows="2" placeholder="…or press and hold here, then Paste" aria-label="Paste an irealb:// link here" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <p>Tap <b>iReal Pro's playlists</b> for Jazz 1460 and the others, and pick one. The playlist is kept for next time.</p>
   </div>
   <div class="irl-main" id="irlMainRow" hidden><span class="help" id="irlMainMsg"></span><div class="irl-main-list" id="irlMainList"></div></div>
   <div class="irl-body" id="irlBody" hidden>

@@ -1,4 +1,4 @@
-// iReal Pro songs: a playlist (an irealb:// link, pasted or in an export file) browsed and searched, each song
+// iReal Pro songs: a playlist (one of iReal Pro's main playlists, or an irealb:// link pasted or dropped) browsed and searched, each song
 // shown as a lead sheet as the app reads it, and opened as one of the player's progressions.
 // The reading is core/ireal; this is the dialog and the sheet. The last playlist loaded is kept for next time.
 import { irealLinks, irealToChartText, parseIReal, type IRealLinkInfo, type IRealPlaylist, type IRealSong } from '../core/ireal';
@@ -7,6 +7,8 @@ import { noteLbl, pretty } from './format';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const STORE = 'driller-ireal';
+/** A mouse, not a finger: focusing the search is welcome (on a phone it would bring up the keyboard). */
+const FINE = () => matchMedia('(pointer: fine)').matches;
 /** iReal Pro's page of its main playlists (Jazz 1460, Brazilian 220, Latin 50, Blues 50, Pop 400, Country 50), each a link. */
 export const MAIN_PLAYLISTS = 'https://www.irealpro.com/main-playlists/';
 /** The same page through the dev server (vite.config's proxy): irealpro.com doesn't let another site read it. */
@@ -112,31 +114,17 @@ export class IRealLibrary {
     $('irlList').addEventListener('dblclick', (e) => {
       if ((e.target as HTMLElement).closest('[data-i]')) this.openSelected();
     });
-    $<HTMLInputElement>('irlFile').addEventListener('change', async (e) => {
-      const input = e.target as HTMLInputElement;
-      const file = input.files?.[0];
-      input.value = '';
-      if (file) this.load(await file.text(), file.name);
-    });
     this.dlg.addEventListener('paste', (e) => {
       const t = e.clipboardData?.getData('text') ?? '';
       if (/irealb(ook)?:\/\//.test(t)) { e.preventDefault(); this.load(t, 'the link pasted'); }
     });
-    // Paste link: the clipboard read in one tap (Safari asks with its Paste bubble, Chrome once for permission); where the
-    // browser won't, the box to long-press and paste into instead
-    $('irlPaste').addEventListener('click', () => void this.pasteClipboard());
     // iReal Pro's playlists: its page fetched (a phone can't copy an irealb:// link: tapping one opens iReal Pro), each
     // playlist on it a button
     $('irlMain').addEventListener('click', () => void this.showMain());
     $('irlMainList').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-m]');
       const pl = b && this.main?.[+b.dataset.m!];
-      if (pl && this.load(pl.link, pl.name)) $<HTMLInputElement>('irlSearch').focus();
-    });
-    const box = $<HTMLTextAreaElement>('irlBox');
-    box.addEventListener('input', () => {
-      const t = box.value.trim();
-      if (/irealb(ook)?:\/\//.test(t) && this.load(t, 'the text pasted')) box.value = '';
+      if (pl && this.load(pl.link, pl.name) && FINE()) $<HTMLInputElement>('irlSearch').focus();
     });
     // dropped onto the dialog: an export file, or the link itself
     this.dlg.addEventListener('dragover', (e) => { e.preventDefault(); this.dlg.classList.add('irl-drop'); });
@@ -161,22 +149,8 @@ export class IRealLibrary {
     if (text) this.load(text, 'the link pasted');
     else this.render();
     if (!this.dlg.open) this.dlg.showModal();
-    // the search, once there's a list to search (focused with none, a phone's keyboard would cover the steps)
-    if (this.list) $<HTMLInputElement>('irlSearch').focus(); else $('irlPaste').focus();
-  }
-
-  /** Paste link: the clipboard's link read straight in; refused or unreadable, the box to paste into by hand. */
-  private async pasteClipboard(): Promise<void> {
-    let text: string | null = null;
-    try { text = await navigator.clipboard?.readText() ?? null; } catch { /* refused: the box below */ }
-    if (text === null) {
-      this.showBox();
-      this.error('This browser won\'t let the app read what you copied: press and hold the box below, then Paste.');
-      $('irlBox').focus();
-      return;
-    }
-    if (!text.trim()) { this.error('Nothing copied yet: copy a playlist\'s irealb:// link first (press and hold it, then Copy Link).'); return; }
-    this.load(text, 'what you copied');
+    // the search, once there's a list to search, with a mouse (a finger: no keyboard popping up over the list)
+    if (this.list && FINE()) $<HTMLInputElement>('irlSearch').focus(); else $('irlMain').focus({ preventScroll: true });
   }
 
   /** iReal Pro's main playlists, once fetched; and whether their row is up. */
@@ -200,7 +174,7 @@ export class IRealLibrary {
         row.hidden = true;
         this.mainWanted = false;
         this.error(navigator.onLine === false ? 'No connection: the playlists come from irealpro.com.'
-          : `Couldn't get the playlists from irealpro.com just now. Try again in a moment, or open ${MAIN_PLAYLISTS} on a computer, right-click a playlist, Copy Link, then Paste link here.`);
+          : 'Couldn\'t get the playlists from irealpro.com just now. Try again in a moment.');
         return;
       }
     }
@@ -214,20 +188,15 @@ export class IRealLibrary {
     err.hidden = false;
   }
 
-  /** The paste box: always there with no playlist yet; with one, only once Paste link couldn't read the clipboard. */
-  private boxWanted = false;
-  private showBox(): void { this.boxWanted = true; $('irlBoxRow').hidden = false; }
-
   /** Read a playlist from text (a link, or an export file around one) and keep it for next time. */
   load(text: string, from: string): boolean {
     const list = parseIReal(text);
     const err = $('irlErr');
     if (!list) {
-      this.error(`No iReal Pro songs in ${from}. Pick one of iReal Pro's playlists, paste a playlist's irealb:// link, or open an iReal Pro HTML export.`);
+      this.error(`No iReal Pro songs in ${from}. Pick one of iReal Pro's playlists.`);
       return false;
     }
     err.hidden = true;
-    this.boxWanted = false;
     this.mainWanted = false;
     this.list = list;
     try {
@@ -244,7 +213,6 @@ export class IRealLibrary {
     $('irlName').textContent = this.list?.name ?? 'iReal Pro songs';
     $('irlBody').hidden = !has;
     $('irlEmpty').hidden = has;
-    $('irlBoxRow').hidden = has && !this.boxWanted;
     $('irlMainRow').hidden = !this.mainWanted;
     this.filter();
   }

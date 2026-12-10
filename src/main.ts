@@ -13,6 +13,9 @@ function hideSplash(): void {
   });
 }
 
+// no pinch zoom on iOS Safari, which ignores user-scalable=no (touch-action in the CSS stops the rest)
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+
 bootPlatform(); // before the app asks for MIDI
 migrateStorage(); // the Toolshed keys, before anything loads
 
