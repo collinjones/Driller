@@ -1265,12 +1265,15 @@ try {
       const shown = (el) => el.offsetParent !== null || getComputedStyle(el).position === 'fixed';
       const out = {};
       const hdr = box(document.querySelector('header'));
-      const row = ['instBtn', 'hdrSong', 'hdrTempo', 'moreBtn', 'startBtn'].map((id) => box($(id)));
+      const row = ['instBtn', 'hdrBpm', 'moreBtn', 'startBtn'].map((id) => box($(id)));
+      out.pillGone = box($('hdrSong')).width === 0;
       out.oneRow = row.every((b) => b.width > 0 && Math.abs((b.top + b.bottom) / 2 - (row[0].top + row[0].bottom) / 2) < 3 && b.bottom <= hdr.bottom);
       // the song's name on its own line under the row, the screen's width, opening the Changes under itself
       const line = box($('songLine')), name = $('songLineName');
       out.songLine = line.top >= Math.max(...row.map((b) => b.bottom)) && line.width > innerWidth - 40 && line.bottom <= hdr.bottom
-        && name.textContent.length > 0 && name.textContent === $('hdrSongName').textContent && hdr.height < 100;
+        && name.textContent.length > 0 && name.textContent === $('hdrSongName').textContent && hdr.height < 100
+        && $('songLineKey').textContent === $('hdrKey').textContent && getComputedStyle($('songLineKey')).color === getComputedStyle(document.body).getPropertyValue('--accent').trim().replace(/^#(..)(..)(..)$/, (_m, r, g, b) => \`rgb(\${parseInt(r, 16)}, \${parseInt(g, 16)}, \${parseInt(b, 16)})\`)
+        && !!document.querySelector('#songLine .hs-ico svg');
       $('songLine').click(); await sleep(250); // its slide-in done
       out.lineAt = [Math.round(box($('songPop')).top), Math.round(box($('songLine')).bottom), $('songPop').hidden];
       out.lineOpens = !$('songPop').hidden && Math.abs(box($('songPop')).top - box($('songLine')).bottom - 8) < 2 && $('songLine').getAttribute('aria-expanded') === 'true';
@@ -1289,9 +1292,8 @@ try {
       if (sliding()) $('hdrTempoMode').click();
       out.closed = box($('hdrTempoSlide')).width === 0;
       $('hdrTempoMode').click();
-      const pill = box($('hdrBpm')), sl = $('hdrTempoSlide'), sb = box(sl), sg = box($('hdrSong'));
+      const pill = box($('hdrBpm')), sl = $('hdrTempoSlide'), sb = box(sl);
       out.inline = sliding() && sb.width >= 36 && sb.top >= hdr.top && sb.bottom <= hdr.bottom && sb.left >= pill.left && sb.right <= pill.right;
-      out.side = Math.abs(sg.top - pill.top) < 2 && pill.left - sg.right < 12 && pill.left >= sg.right && sg.width >= 44;
       sl.value = '150'; sl.dispatchEvent(new Event('input', { bubbles: true })); await sleep(50);
       const num = $('hdrTempo'); out.numWhole = num.scrollWidth <= num.clientWidth + 1 && box(num).right <= pill.right;
       out.slid = window.__driller.app.settings.tempo === 150 && $('hdrTempo').value === '150';
@@ -1343,9 +1345,9 @@ try {
       await resize(pw, 874); await new Promise((r) => setTimeout(r, 300));
       fits[pw] = await evaluate(`(() => { const $ = (id) => document.getElementById(id), b = (id) => $(id).getBoundingClientRect();
         if ($('hdrBpm').classList.contains('sliding')) $('hdrTempoMode').click();
-        const pill = b('hdrBpm'), more = b('moreBtn'), song = b('hdrSong');
+        const pill = b('hdrBpm'), more = b('moreBtn'), inst = b('instBtn');
         const inside = ['hdrTempoMode', 'hdrTempo', 'hdrMetro', 'hdrTap'].every((id) => { const x = b(id); return x.width > 0 && x.left >= pill.left - 0.5 && x.right <= pill.right + 0.5; });
-        return { inside, clear: pill.right <= more.left + 0.5 && song.right <= pill.left + 0.5, song: Math.round(song.width) }; })()`);
+        return { inside, clear: pill.right <= more.left + 0.5 && inst.right <= pill.left + 0.5 }; })()`);
     }
     await shot('header-mid');
     await resize();
@@ -1353,14 +1355,14 @@ try {
     const w = await evaluate(`(() => ({ back: !!document.querySelector('header > .hdr-tools') && !!document.querySelector('header > .tuner-wrap') && document.getElementById('midiStatus').parentElement.tagName === 'HEADER',
       more: getComputedStyle(document.getElementById('moreBtn')).display === 'none',
       tabs: getComputedStyle(document.querySelector('header > .tabs')).position !== 'fixed' }))()`);
-    check(r.songLine && r.lineOpens && r.lineCloses, `phone: the song's name on a line of its own under the header's row; it opens and closes the Changes: ${JSON.stringify(r)}`);
-    check(r.oneRow && r.pauseHidden, `phone: the header is one row (instrument, song, tempo, ⋯, Start), no Pause till it plays: ${JSON.stringify(r)}`);
+    check(r.pillGone && r.songLine && r.lineOpens && r.lineCloses, `phone: no song pill; the song (icon, name, key in green) on a line of its own under the header's row; it opens and closes the Changes: ${JSON.stringify(r)}`);
+    check(r.oneRow && r.pauseHidden, `phone: the header is one row (instrument, tempo, ⋯, Start), no Pause till it plays: ${JSON.stringify(r)}`);
     check(r.tabsFull, `phone: the tabs fill the bar's width: ${JSON.stringify(r)}`);
-    check(r.closed && r.inline && r.side && r.numWhole && r.slid && r.noSpill, `phone: the metronome opens and closes the tempo's slider, in the header beside the song; it sets the tempo; the number whole; nothing off the side: ${JSON.stringify(r)}`);
+    check(r.closed && r.inline && r.numWhole && r.slid && r.noSpill, `phone: the metronome opens and closes the tempo's slider, in the header; it sets the tempo; the number whole; nothing off the side: ${JSON.stringify(r)}`);
     check(r.tabsBottom && r.tabWorks, `phone: the tabs are a bar along the bottom, and switch tabs: ${JSON.stringify(r)}`);
     check(r.inSheet && r.opened && r.mixInline && r.mixStays && r.closed, `phone: ⋯ opens a sheet with the tools, tuner and MIDI; the mixer opens in it and stays while the sheet is used; Done closes both: ${JSON.stringify(r)}`);
     check(Object.entries(mid).every(([w, m]) => { const px = +w.replace('bass', ''); return (px > 960 || px <= 600 ? m.rows <= 1 : m.rows <= 2) && !m.spill && (px > 1420 ? !m.tabsFixed : m.gap < 24 && m.tabsFixed); }), `narrow windows: the header one row down to 960px (the tabs in it above 1420px, along the bottom below), two at most below with no hole: ${JSON.stringify(mid)}`);
-    check(Object.values(fits).every((f) => f.inside && f.clear && f.song >= 44), `phone: the tempo's metronome, number, play and Tap inside its pill, clear of ⋯, the song's pill (its key) there: ${JSON.stringify(fits)}`);
+    check(Object.values(fits).every((f) => f.inside && f.clear), `phone: the tempo's metronome, number, play and Tap inside its pill, clear of ⋯: ${JSON.stringify(fits)}`);
     check(w.back && w.more && w.tabs, `wider again: the tools, tuner and MIDI are back in the header, no ⋯, tabs in the header: ${JSON.stringify(w)}`);
   });
 

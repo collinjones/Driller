@@ -2183,23 +2183,29 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   header .inst-btn { width: 40px; padding-inline: 0; }
   header > .now-song { flex: 1 1 0; min-width: 0; gap: 6px; }
   header .now-song .hs-song { padding-inline: 10px; }
-  /* the song's name on a line of its own under the row, the width of the screen; the pill in the row keeps the key */
+  /* the song, its key, on a line of its own under the row, the width of the screen, in the song pill's place */
   header { flex-wrap: wrap; row-gap: 2px; padding-bottom: 4px; }
   header > .song-line { display: flex; order: 99; flex: 1 0 100%; align-items: center; gap: 8px; min-width: 0; min-height: 0; height: 26px;
     margin: 0; padding: 0 4px; background: none; border: none; border-radius: 6px; color: var(--text); font-size: 14px; text-align: left; cursor: pointer; }
   header > .song-line b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   header > .song-line .hs-caret { flex: none; width: 6px; height: 6px; margin: -3px 1px 0; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s, margin .15s; }
+  header > .song-line .hs-ico { display: inline-flex; flex: none; color: var(--dim); }
+  header > .song-line .hs-ico svg { width: 15px; height: 15px; }
+  header > .song-line .hs-key { flex: none; color: var(--accent); font-weight: 700; white-space: nowrap; }
+  header > .song-line .hs-key[hidden] { display: none; }
   header > .song-line.open .hs-caret { transform: rotate(225deg); margin-top: 3px; border-color: var(--accent); }
   header > .song-line:active { background: var(--panel2); }
   body.monitor header > .song-line { display: none; }
-  header .now-song .hs-song #hdrSongName { display: none; }
-  header .now-song .hs-song { justify-content: center; }
+  header .now-song .hs-song { display: none; }
+
   body.monitor header > .now-song { display: flex; visibility: hidden; } /* the Monitor has none: its room stays, so ⋯ keeps its place */
   /* the song and the tempo share what's left, side by side, neither wrapping: the song's pill takes the room, giving way to
      its name's ellipsis; the tempo keeps its own width (its slider short, only when the metronome has it open) */
   header .now-song .hs-song { flex: 1 1 0; min-width: 44px; max-width: none; overflow: hidden; }
-  header .now-song .hs-bpm { flex: 0 1 auto; padding-inline: 8px; gap: 4px; }
-  header .now-song .hs-bpm #hdrTempoSlide { flex: 0 1 90px; width: 90px; min-width: 36px; margin: 0 2px; }
+  /* the tempo takes the room the song pill left (the song is on its own line): the pill the row's width between the
+     instrument and ⋯, its controls in the middle; its slider, open, stretched across it */
+  header .now-song .hs-bpm { flex: 1 1 auto; justify-content: center; padding-inline: 8px; gap: 4px; }
+  header .now-song .hs-bpm #hdrTempoSlide { flex: 1 1 90px; width: 90px; min-width: 36px; margin: 0 2px; }
   header .now-song .hs-bpm > span { display: none; }
   header .now-song #hdrTempo { flex: none; width: 3ch; min-height: 0; padding: 0; margin: 0; text-align: right; }
   /* the metronome, number, play and Tap tight together, so the pill holds them all and leaves the song its name */
@@ -2245,7 +2251,7 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   .more-body .tuner-wrap { display: flex; flex-direction: column; }
   body.inst-piano .more-body .tuner-wrap, body.monitor .more-body .tuner-wrap { display: none; }
   .more-body #lessonsBtn { padding: 0 14px; }
-  body[data-phase=playing] header .hs-key { display: none; } /* Pause takes its room: the song's name keeps what's left */
+  body[data-phase=playing] header .now-song .hs-key { display: none; } /* Pause takes its room: the song's name keeps what's left */
   /* a popover (the mixer, the tuner) opens in place, under its row */
   .more-body .popover { position: static; width: auto; margin-top: 6px; box-shadow: none; }
   .more-body .popover[hidden] { display: none; }
@@ -2256,15 +2262,6 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   body:not([data-phase=playing]):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
   body:not([data-phase=playing]):not(.side-folded) aside > details.sec:not([open]) { flex: 1 1 auto; width: auto; }
   aside > details.sec:not([open]) > summary { min-height: 36px; padding: 5px 10px; gap: 7px; }
-}
-
-/* the narrowest phones (an iPhone SE, mini): Start its symbol alone, as Pause is, and the gaps closer, so the tempo with
-   its Tap fits and the song keeps a few words */
-@media (max-width: 400px) {
-  header, header > .now-song, header .hdr-transport { gap: 4px; }
-  header #startBtn { min-width: 0; width: 46px; padding: 0; font-size: 0; }
-  header #startBtn::before { content: '\25B6\FE0E'; font-size: 14px; }
-  header #startBtn.stop::before { content: '\25A0\FE0E'; }
 }
 
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen

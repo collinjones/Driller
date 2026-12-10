@@ -99,8 +99,8 @@
     <button id="pauseBtn" disabled title="Pause: the band stops; Resume counts you in again">Pause</button>
     <button id="startBtn" class="primary">Start</button>
   </div>
-  <!-- a phone: the song's name on a line of its own under the header's row (the pill there keeps the key); opens the Changes -->
-  <button type="button" id="songLine" class="song-line" aria-haspopup="dialog" aria-expanded="false"><b id="songLineName"></b><span class="hs-caret" aria-hidden="true"></span></button>
+  <!-- a phone: the song, its key, on a line of its own under the header's row, in the song pill's place; opens the Changes -->
+  <button type="button" id="songLine" class="song-line" aria-haspopup="dialog" aria-expanded="false"><span class="hs-ico" data-icon="bars"></span><b id="songLineName"></b><span class="hs-key" id="songLineKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
 </header>
 <div id="moreSheet" class="more-sheet" hidden>
   <div class="more-scrim" id="moreScrim"></div>

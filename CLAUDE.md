@@ -282,6 +282,6 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   piano's handles on; ▾ picks a preset: Comping's ranges, Lines' graded-from) and Suggest. The Piano card keeps Targets alone.
   Hand span is the player's own: Settings › My hands. The range's selects (`compRange`, `compLo`/`compHi`, `split`, `runSplit`/`runTop`)
   stay in the DOM, hidden, as the sources the wizard, lessons and What's graded drive.
-  On a phone (≤600px, `PHONE` in `ui/phoneMenu`) the header is one row (instrument, song and key, the tempo (its slider when the metronome has it open), ⋯, Start; Pause
-  only while playing), the tabs a bar fixed along the bottom, and `ui/phoneMenu` moves the tool group, the tuner and the MIDI pill
+  On a phone (≤600px, `PHONE` in `ui/phoneMenu`) the header is one row (instrument, the tempo filling the row's room (its slider, stretched, when the metronome has it open), ⋯, Start; Pause
+  only while playing) and under it the song's line (`#songLine`: icon, name, key in the accent colour; opens the Changes popover under itself; the song pill is hidden), the tabs a bar fixed along the bottom, and `ui/phoneMenu` moves the tool group, the tuner and the MIDI pill
   (the nodes themselves, listeners and all) into the ⋯ sheet, where a popover opens inline; back into the header when it widens.

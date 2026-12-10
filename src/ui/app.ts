@@ -4344,6 +4344,8 @@ export class App {
     const song = songInfo(s, this.saved);
     $('hdrSongName').textContent = song.song;
     $('songLineName').textContent = song.song;
+    $('songLineKey').textContent = song.key;
+    $('songLineKey').hidden = !song.key;
     $('songLine').setAttribute('aria-label', `${song.song} ${song.key}: pick other changes`);
     $('hdrSong').setAttribute('aria-label', `${song.song} ${song.key}: pick other changes`);
     $('hdrKey').textContent = song.key;
