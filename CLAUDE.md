@@ -213,7 +213,7 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
 - Play (`settings.mode = 'play'`, the first tab on every instrument): no drill, just the changes to play over, iReal Pro style.
   The full band plays (bass, comping piano, drums); its piano and walking bass are `core/band` (pure): rootless A/B voicings
   (`BAND_COMP_DRILL`) in E3–E5 (`BAND_COMP_RANGE`: nothing lower, never muddy), struck in Mixed (bossa in a Brazilian feel), varied chorus by chorus too
-  (`AutoCompOptions.vary`); with Time's Walking bass on (swing), Walking's Mixed patterns with every device (`BAND_WALK`, `walk-mix`).
+  (`AutoCompOptions.vary`); with Time's Walking bass on (swing), Walking's Mixed patterns with every device (`BAND_WALK`, `walk-mix`). The band's walking bass is the same in every mode it plays the bass in (Comping, Lines, Together…: `Session.bandWalkLane`, taking the backing's plain walk out; not in Walking, where you're the bass); Auto-play's tests use `autoMade`, not that lanes exist.
   The session plays them as band lanes (`AutoLane.band`: the built-in piano and bass as written, never lit, graded or sent to
   MIDI out; the backing's own comp and bass step aside). The session's grading is `{ mode: 'free' }` (`SessionConfig.free`): no grader,
   `noteOn`/`tick` return nothing, no hints, marks, log or summary, no Auto-play, no Stop & go. The sidebar shows only Time (body

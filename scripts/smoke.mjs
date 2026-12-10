@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -391,6 +391,41 @@ try {
     })()`);
     check(r.names === 'Piano,Tenor,Trumpet,Flute' && r.saved === 'tenor' && r.pressed === 'tenor' && r.lick, `melody voice: buttons, saved, one pressed, a lick in it: ${JSON.stringify(r)}`);
     check(r.dry[0] === 0 && r.dry[1] === 0 && r.wet[0] === 0.5 && r.wet[1] > 0.4 && r.saved2 === 0.5, `melody reverb: the slider sets the send, saved: ${JSON.stringify(r)}`);
+  });
+
+  // The band's bass with Walking bass on walks Walking's whole vocabulary in every mode it plays the bass in (Comping,
+  // Lines, Together), not the backing's plain walk: every bass note heard is the vocabulary line's; Walking has none
+  await section('bandwalk', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__driller, app = T.app, A = app.audio, out = {};
+      const realBass = A.bass.bind(A);
+      const walkWas = app.settings.walking, autoWas = $('autoPlay').checked;
+      if (autoWas) $('autoPlay').click();
+      for (const [mode, setup] of [['comping', () => $('tabComping').click()], ['lines', () => { $('tabLines').click(); $('lineTargets').click(); }],
+        ['together', () => $('tabTogether').click()], ['walking', () => { app.setInstrument('bass4'); app.setMode('walking'); }]]) {
+        setup(); await sleep(150);
+        if (!$('walking').checked && !$('walking').disabled) $('walking').click();
+        const heard = [];
+        A.bass = (t, midi, dur, dest) => { heard.push([t, midi]); return realBass(t, midi, dur, dest); };
+        $('startBtn').click();
+        for (let i = 0; i < 100 && !T.session; i++) await sleep(20);
+        const S = T.session, lane = S.lanes.find((l) => l.band && l.bass);
+        while (T.heardNow() < S.tempoMap.beatToTime(8)) await sleep(10);
+        const line = lane ? lane.between(0, 7.9).map((x) => x.notes[0] + '@' + x.beat.toFixed(2)) : [];
+        const bass = heard.map(([t, m]) => [S.tempoMap.timeToBeat(t), m]).filter(([b]) => b >= -0.01 && b < 7.9).map(([b, m]) => m + '@' + b.toFixed(2));
+        app.stop(false); await sleep(100);
+        if ($('summary').open) $('summary').close();
+        A.bass = realBass;
+        out[mode] = { lane: !!lane, heard: bass.length, same: bass.length > 0 && JSON.stringify([...bass].sort()) === JSON.stringify([...line].sort()) };
+      }
+      app.setInstrument('piano'); app.setMode('comping');
+      if ($('walking').checked !== walkWas) $('walking').click();
+      if ($('autoPlay').checked !== autoWas) $('autoPlay').click();
+      return out;
+    })()`);
+    for (const m of ['comping', 'lines', 'together']) check(r[m].lane && r[m].same, `${m}: Walking bass walks the whole vocabulary (every bass note the band's vocabulary line): ${JSON.stringify(r[m])}`);
+    check(!r.walking.lane, `walking: no band bass (you're the bass): ${JSON.stringify(r.walking)}`);
   });
 
   // Compact the sidebar whenever: its head's button folds it to the icon strip (playing never does), saved; it unfolds

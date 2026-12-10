@@ -232,7 +232,9 @@ export class PracticeSession {
       };
     this.out = audio.createSessionOutput();
     // Auto-play's hands: made the first time it's on (at the start, or switched on while playing; not with Stop & go)
+    // the band: Play's own piano; and in every mode the band's bass walks Walking's vocabulary (not in Walking: you're the bass)
     if (cfg.free) this.lanes = this.bandLanes();
+    else if (!isWalkDrill(cfg.exerciseId)) this.lanes = this.bandWalkLane();
     this.makeAuto();
     if (this.stopGo && this.grading.mode === 'voicing') this.waitAt(this.grading.grader.nextStop(null));
     if (this.stopGo && this.grading.mode === 'line') this.lineWait = this.holdLine(this.grading.grader);
@@ -325,7 +327,7 @@ export class PracticeSession {
 
   /**
    * Play's band: the piano comps in plain rootless voicings in a varied rhythm; with Walking bass on (swing), the bass
-   * walks Walking's Mixed patterns, every device in the vocabulary. Nothing is graded.
+   * walks Walking's Mixed patterns, every device in the vocabulary (`bandWalkLane`). Nothing is graded.
    */
   private bandLanes(): AutoLane[] {
     const cfg = this.cfg;
@@ -338,16 +340,24 @@ export class PracticeSession {
       between: (a, b) => comp.between(a, b).map((v) => ({ ...v, key: `${v.c}:${v.hit}` })),
       at: (b) => { const v = comp.at(b); return v && { ...v, key: `${v.c}:${v.hit}` }; },
     }];
-    if (cfg.feel !== 'brazilian') { // ready either way: Walking bass can be switched while playing
-      const walk = createAutoWalk({ chart: cfg.chart, drillId: BAND_WALK, choruses: cfg.choruses });
-      const strike = (n: { i: number; beat: number; dur: number; vel: number; midi: number }): Strike => ({ key: String(n.i), beat: n.beat, dur: n.dur, vel: n.vel, notes: [n.midi] });
-      lanes.push({
-        hand: 'rh', band: true, bass: true, feed: () => [], off: () => {}, queue: [],
-        between: (a, b) => walk.between(a, b).map(strike),
-        at: (b) => { const n = walk.at(b); return n && strike(n); },
-      });
-    }
-    return lanes;
+    return [...lanes, ...this.bandWalkLane()];
+  }
+
+  /**
+   * The band's bass, with Walking bass on (swing), in any mode the band plays the bass in: it walks Walking's Mixed
+   * patterns, every device in the vocabulary, instead of the backing's plain walk. Nothing is graded. Made either way:
+   * Walking bass can be switched while playing.
+   */
+  private bandWalkLane(): AutoLane[] {
+    const cfg = this.cfg;
+    if (cfg.feel === 'brazilian') return [];
+    const walk = createAutoWalk({ chart: cfg.chart, drillId: BAND_WALK, choruses: cfg.choruses });
+    const strike = (n: { i: number; beat: number; dur: number; vel: number; midi: number }): Strike => ({ key: String(n.i), beat: n.beat, dur: n.dur, vel: n.vel, notes: [n.midi] });
+    return [{
+      hand: 'rh', band: true, bass: true, feed: () => [], off: () => {}, queue: [],
+      between: (a, b) => walk.between(a, b).map(strike),
+      at: (b) => { const n = walk.at(b); return n && strike(n); },
+    }];
   }
 
   private waitAt(ch: Change | null): void {
@@ -417,7 +427,7 @@ export class PracticeSession {
     // in the other modes (and under Hands together's line or solo) you are the comping
     // Walking: you are the bass, and the piano comps for you
     const bassist = !this.cfg.free && isWalkDrill(this.cfg.exerciseId);
-    const bandWalk = this.lanes.some((l) => l.band && l.bass); // Play: the band's walking line, while Walking bass is on
+    const bandWalk = this.lanes.some((l) => l.band && l.bass); // the band's walking line (every mode but Walking), while Walking bass is on
     const comp = g.mode !== 'free' && bassist || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
     const opts = { walking, feel, comp, bass: !bassist, countInBeats: this.countInBeats, endBeat: this.endBeat };
     this.transport.start({
@@ -587,7 +597,7 @@ export class PracticeSession {
     const t = this.gradeTime(this.audio.heardNow());
     const fed = this.lanes.length ? this.feedAuto(t) : [];
     if (this.grading.mode === 'together') return [...fed, ...this.grading.run.tick(t), ...this.grading.voicing.tick(t)];
-    if (this.grading.mode === 'voicing' && this.lanes.length) return [...fed, ...this.grading.grader.tick(t)];
+    if (this.grading.mode === 'voicing' && this.autoMade) return [...fed, ...this.grading.grader.tick(t)]; // Auto-play's hands (the band's bass is no reason)
     if (this.grading.mode === 'line' || this.grading.mode === 'solo') return [...fed, ...this.grading.grader.tick(t), ...(this.grading.lh?.tick(t) ?? [])];
     if (this.grading.mode === 'run') return [...fed, ...this.grading.grader.tick(t)];
     if (this.grading.mode === 'free') return [];
