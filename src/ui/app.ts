@@ -3610,7 +3610,7 @@ export class App {
     const syncSide = (): void => {
       const folded = this.settings.sideFolded;
       document.body.classList.toggle('side-folded', folded);
-      sideBtn.setAttribute('aria-pressed', String(folded));
+      sideBtn.setAttribute('aria-pressed', String(!folded)); // lit while the whole sidebar shows, plain when compacted
       sideBtn.dataset.tip = folded ? 'Show the whole sidebar ([)' : 'Compact the sidebar to its icons ([)';
       sideBtn.setAttribute('aria-label', folded ? 'Show the whole sidebar' : 'Compact the sidebar');
     };
@@ -3721,6 +3721,8 @@ export class App {
     };
     showZoom(); syncRow();
     narrow.addEventListener('change', syncRow);
+    this.initFolds();
+    this.initCardOrder();
     $('zoomBtn').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.chartBig = !this.settings.chartBig;
@@ -4479,16 +4481,247 @@ export class App {
   }
 
   /**
-   * The progression reaches down to the bottom of the screen when there's room (above the phone's tab bar, fixed
-   * along the bottom): `--chart-fill`, the room from its top, which its max-height takes when that's more than the usual.
+   * The progression, at the top of the page, takes the room the cards under it leave (the Chord card, the bass line, the
+   * keyboard or neck; not the Stats and Log, read after a run) down to the bottom of the screen (above the phone's tab
+   * bar, fixed along the bottom): `--chart-fill`, which its max-height takes when that's more than the usual.
    */
   private fitChart(): void {
     const el = $('chart');
     const top = el.getBoundingClientRect().top + scrollY;
+    // the header's height (one row, or two on a narrower screen): the page's layout reaches from under it to the screen's foot
+    const hh = Math.round(document.querySelector('header')!.getBoundingClientRect().height) + 'px';
+    if (document.documentElement.style.getPropertyValue('--hdr-h') !== hh) document.documentElement.style.setProperty('--hdr-h', hh);
     const tabs = document.querySelector<HTMLElement>('header .tabs');
     const bar = tabs && getComputedStyle(tabs).position === 'fixed' ? tabs.getBoundingClientRect().height : 0;
-    const room = Math.max(0, Math.floor(innerHeight - top - bar - 16));
+    // the cards drawn under it, in whatever order the player put them (a phone's Chord and bass line each a block)
+    const main = el.parentElement!, ct = el.getBoundingClientRect();
+    let lowest = ct.bottom;
+    for (const n of [...main.children, ...main.querySelector(':scope > .now')!.children] as HTMLElement[]) {
+      if (n === el || n.classList.contains('bottom') || n.classList.contains('now') || n.offsetParent === null) continue;
+      const pos = getComputedStyle(n).position;
+      if (pos === 'absolute' || pos === 'fixed') continue;
+      const r = n.getBoundingClientRect();
+      if (r.height && r.top >= ct.bottom - 1) lowest = Math.max(lowest, r.bottom);
+    }
+    const under = lowest - ct.bottom;
+    const room = Math.max(0, Math.floor(innerHeight - top - bar - 16 - under));
     if (el.style.getPropertyValue('--chart-fill') !== room + 'px') el.style.setProperty('--chart-fill', room + 'px');
+  }
+
+  /**
+   * Each main card folds to its name: its whole top row is a button with a chevron (its own buttons over it), a tap on a
+   * folded card opens it; the progression folds to its button row (a tap on the row, not its buttons). Kept in
+   * `settings.foldedCards`, on every screen.
+   */
+  private initFolds(): void {
+    const main = document.querySelector('main')!;
+    const card = (sel: string) => main.querySelector<HTMLElement>(sel);
+    const cards: [string, string][] = [['solo', '#soloCard'], ['chord', ':scope > .now > .chordbox'], ['feedback', ':scope > .now > .feedback'],
+      ['monChord', '#monitorPane'], ['inst', ':scope > .piano-card'], ['scales', '#csCard'], ['history', ':scope > .hist-card'],
+      ['stats', ':scope > .bottom > .card:nth-child(1)'], ['log', ':scope > .bottom > .card:nth-child(2)']];
+    const folds: [string, HTMLElement | null, HTMLElement | null][] = [
+      ['prog', card(':scope > .pane-name'), card(':scope > .pane-name > .pn-title')],
+      ...cards.map(([k, sel]): [string, HTMLElement | null, HTMLElement | null] => { const c = card(sel); return [k, c, c?.querySelector<HTMLElement>(':scope > .card-name') ?? null]; }),
+    ];
+    const show = () => {
+      for (const [key, box, name] of folds) {
+        if (!box || !name) continue;
+        const folded = this.settings.foldedCards.includes(key);
+        box.dataset.fold = key;
+        box.classList.toggle('folded', folded);
+        name.setAttribute('role', 'button'); name.tabIndex = 0; name.setAttribute('aria-expanded', String(!folded));
+        name.title = folded ? 'Show this card' : 'Fold this card to its name';
+      }
+    };
+    const toggle = (key: string) => {
+      const f = this.settings.foldedCards;
+      this.settings.foldedCards = f.includes(key) ? f.filter((k) => k !== key) : [...f, key];
+      saveSettings(this.settings);
+      show();
+      dispatchEvent(new Event('resize')); // what was folded measures itself again (the keyboard, the neck, the staff)
+      this.fitChart();
+    };
+    for (const [key, box, name] of folds) {
+      if (!box || !name) continue;
+      if (key === 'prog') { // its whole row, not its buttons
+        box.addEventListener('click', (e) => {
+          const t = e.target as HTMLElement;
+          if (t !== name && t.closest('button, input, select, label, a, textarea')) return;
+          toggle(key);
+        });
+      } else name.addEventListener('click', (e) => { e.stopPropagation(); toggle(key); }); // the card's top row
+      name.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault(); e.stopPropagation(); // Space folds the card, doesn't start the band
+        toggle(key);
+      });
+      if (key !== 'prog') box.addEventListener('click', () => { if (box.classList.contains('folded')) toggle(key); });
+    }
+    show();
+  }
+
+  /**
+   * The main cards' order, the player's: each has a grip (the progression's on its bar) dragged up or down, or moved by
+   * the arrow keys; kept in `settings.cardOrder`. Laid out by CSS `order` on main's children: a phone's Chord card and
+   * bass line (Feedback) are blocks of their own (`.now` is `display: contents` there); a wider screen keeps them side by
+   * side, the pair moving as one. Stats and Log stay last; Settings › Card order resets it.
+   */
+  private initCardOrder(): void {
+    const DEFAULT = ['prog', 'solo', 'chord', 'feedback', 'monChord', 'inst', 'scales', 'history'];
+    const narrow = matchMedia('(max-width: 560px)'), main = document.querySelector('main')!, now = main.querySelector<HTMLElement>(':scope > .now')!;
+    const q = (sel: string) => main.querySelector<HTMLElement>(sel)!;
+    // what each key lays out (order), and the card its grip sits on
+    const parts: Record<string, HTMLElement[]> = {
+      prog: [q(':scope > .pane-name'), $('gradedStrip'), $('chart'), $('chartTip'), $('scalePick')],
+      solo: [$('soloCard')], chord: [q(':scope > .now > .chordbox')], feedback: [q(':scope > .now > .feedback')],
+      monChord: [$('monTop')], inst: [q(':scope > .piano-card')], scales: [$('csCard')], history: [q(':scope > .hist-card')],
+    };
+    const gripOn: Record<string, HTMLElement> = { ...Object.fromEntries(Object.entries(parts).map(([k, els]) => [k, els[0]])), monChord: $('monitorPane') };
+    const label: Record<string, string> = { prog: 'Progression', solo: 'Solo', chord: 'Chord', feedback: 'bass line or Feedback', monChord: 'Chord', inst: 'keyboard or neck', scales: 'Scales', history: 'History' };
+    const order = (): string[] => {
+      const o = this.settings.cardOrder.filter((k) => DEFAULT.includes(k));
+      for (const k of DEFAULT) if (!o.includes(k)) o.splice(Math.min(DEFAULT.indexOf(k), o.length), 0, k);
+      return o;
+    };
+    const lay = () => {
+      const o = order(), at = (k: string) => String(o.indexOf(k));
+      for (const [k, els] of Object.entries(parts)) for (const el of els) el.style.order = at(k);
+      // a wide screen: the Chord card and the bass line one row, placed by the first of them; a phone: each its own
+      now.style.order = String(Math.min(o.indexOf('chord'), o.indexOf('feedback')));
+      for (const k of ['chord', 'feedback']) parts[k][0].style.order = narrow.matches ? at(k) : '';
+      q(':scope > .bottom').style.order = '99';
+      this.fitChart();
+    };
+    // what moves together: a wide screen moves the Chord card and the bass line as one
+    const unitOf = (k: string) => (!narrow.matches && (k === 'chord' || k === 'feedback') ? ['chord', 'feedback'] : [k]);
+    const flow = (els: HTMLElement[]) => els.filter((el) => { const p = getComputedStyle(el).position; return p !== 'fixed' && p !== 'absolute'; });
+    const shown = (els: HTMLElement[]) => els.some((el) => el.offsetParent !== null && el.getBoundingClientRect().height > 0);
+    // where a block sits in the layout, less any slide it's in the middle of
+    const shift = (el: HTMLElement) => { const m = getComputedStyle(el).transform; return m && m !== 'none' ? new DOMMatrixReadOnly(m).m42 : 0; };
+    const placed = (el: HTMLElement) => { const r = el.getBoundingClientRect(), d = shift(el); return { top: r.top - d, bottom: r.bottom - d, h: r.height }; };
+    const unitEls = (keys: string[]) => (keys.length > 1 ? [now] : flow(parts[keys[0]]));
+    const units = () => {
+      const seen = new Set<string>(), out: { keys: string[]; top: number; mid: number }[] = [];
+      for (const k of order()) {
+        if (seen.has(k)) continue;
+        const keys = unitOf(k); keys.forEach((x) => seen.add(x));
+        const els = unitEls(keys);
+        if (!shown(els)) continue;
+        const rs = els.map(placed).filter((r) => r.h > 0);
+        const top = Math.min(...rs.map((r) => r.top)), bottom = Math.max(...rs.map((r) => r.bottom));
+        out.push({ keys, top, mid: (top + bottom) / 2 });
+      }
+      return out.sort((a, b) => a.top - b.top);
+    };
+    // the blocks that move on the page: a phone's Chord card and bass line each, a wider screen's row of them as one
+    const blocks = () => {
+      const out: HTMLElement[] = narrow.matches ? [] : [now];
+      for (const [k, els] of Object.entries(parts)) if (narrow.matches || (k !== 'chord' && k !== 'feedback')) out.push(...flow(els));
+      return out.filter((el) => el.offsetParent !== null || el === now);
+    };
+    // a change of order slides the cards from where they were to where they go (FLIP), bar the one being dragged
+    const settle = new WeakMap<HTMLElement, number>();
+    const slide = (el: HTMLElement, from: number) => {
+      el.style.transition = 'none';
+      el.style.transform = '';
+      const d = from - el.getBoundingClientRect().top;
+      if (Math.abs(d) < 1) return;
+      el.style.transform = `translateY(${d}px)`;
+      void el.offsetHeight; // the start, laid out before the slide
+      el.style.transition = 'transform .18s cubic-bezier(.2, .7, .3, 1)';
+      el.style.transform = '';
+      const n = (settle.get(el) ?? 0) + 1;
+      settle.set(el, n);
+      setTimeout(() => { if (settle.get(el) === n) el.style.transition = ''; }, 220);
+    };
+    const flip = (change: () => void, still: HTMLElement[] = []) => {
+      const bs = blocks().filter((el) => !still.includes(el));
+      const was = new Map(bs.map((el) => [el, el.getBoundingClientRect().top]));
+      change();
+      for (const el of bs) slide(el, was.get(el)!);
+    };
+    const move = (keys: string[], target: string[], after: boolean, still: HTMLElement[] = []) => flip(() => {
+      const o = order().filter((k) => !keys.includes(k));
+      const i = after ? Math.max(...target.map((k) => o.indexOf(k))) + 1 : Math.min(...target.map((k) => o.indexOf(k)));
+      o.splice(i, 0, ...keys);
+      this.settings.cardOrder = o;
+      lay();
+    }, still);
+    const step = (key: string, dir: -1 | 1): boolean => {
+      const keys = unitOf(key), us = units(), i = us.findIndex((u) => u.keys.includes(key)), other = us[i + dir];
+      if (i < 0 || !other) return false;
+      move(keys, other.keys, dir > 0);
+      return true;
+    };
+    for (const key of DEFAULT) {
+      const host = gripOn[key];
+      const grip = document.createElement('button');
+      grip.type = 'button';
+      grip.className = 'card-grip';
+      grip.dataset.grip = key;
+      grip.setAttribute('aria-label', `Move the ${label[key]} card: drag it, or the up and down arrow keys`);
+      grip.dataset.tip = 'Drag to move this card up or down';
+      if (key === 'prog') host.prepend(grip); else { host.classList.add('has-grip'); host.appendChild(grip); }
+      grip.addEventListener('click', (e) => e.stopPropagation()); // not a fold
+      grip.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault(); e.stopPropagation();
+        if (step(key, e.key === 'ArrowUp' ? -1 : 1)) { saveSettings(this.settings); grip.focus(); grip.scrollIntoView({ block: 'nearest' }); }
+      });
+      grip.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        grip.setPointerCapture(e.pointerId);
+        // the card (a wider screen: the Chord card and bass line's row) follows the pointer, lifted; the rest slide round it
+        const keys = unitOf(key), carried = unitEls(keys), lifted = keys.length > 1 ? [parts.chord[0], parts.feedback[0]] : carried;
+        // measured by its shown parts: a hidden one (the progression's graded strip) has no place, it would read as the page's top
+        const top = () => Math.min(...carried.filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height > 0).map((el) => placed(el).top));
+        const grabY = e.clientY, grabTop = top();
+        let scroller = 0, lastY = e.clientY;
+        for (const el of lifted) el.classList.add('card-moving');
+        for (const el of carried) { el.style.position = 'relative'; el.style.zIndex = '5'; el.style.transition = 'none'; }
+        document.body.classList.add('cards-moving');
+        const carry = () => {
+          const at = top();
+          for (const el of carried) el.style.transform = `translateY(${grabTop + (lastY - grabY) - at}px)`;
+        };
+        const follow = () => {
+          const us = units(), i = us.findIndex((u) => u.keys.includes(key));
+          if (i < 0) return;
+          if (us[i - 1] && lastY < us[i - 1].mid) move(keys, us[i - 1].keys, false, carried);
+          else if (us[i + 1] && lastY > us[i + 1].mid) move(keys, us[i + 1].keys, true, carried);
+          carry();
+        };
+        // near the screen's top or bottom edge the page scrolls, the card carried along
+        const edge = () => {
+          const d = lastY < 70 ? -1 : lastY > innerHeight - 90 ? 1 : 0;
+          if (d) { scrollBy(0, d * 10); follow(); }
+          scroller = requestAnimationFrame(edge);
+        };
+        scroller = requestAnimationFrame(edge);
+        const onMove = (ev: PointerEvent) => { lastY = ev.clientY; follow(); };
+        const done = () => {
+          cancelAnimationFrame(scroller);
+          grip.removeEventListener('pointermove', onMove);
+          grip.removeEventListener('pointerup', done);
+          grip.removeEventListener('pointercancel', done);
+          // dropped: it settles into its place
+          for (const el of carried) { el.style.transition = 'transform .2s cubic-bezier(.2, .7, .3, 1)'; el.style.transform = ''; }
+          document.body.classList.remove('cards-moving');
+          setTimeout(() => {
+            for (const el of lifted) el.classList.remove('card-moving');
+            for (const el of carried) { el.style.transition = ''; el.style.position = ''; el.style.zIndex = ''; }
+          }, 220);
+          saveSettings(this.settings);
+        };
+        grip.addEventListener('pointermove', onMove);
+        grip.addEventListener('pointerup', done);
+        grip.addEventListener('pointercancel', done);
+      });
+    }
+    $('resetOrder').addEventListener('click', () => { flip(() => { this.settings.cardOrder = []; lay(); }); saveSettings(this.settings); });
+    narrow.addEventListener('change', lay);
+    lay();
   }
 
   private initChartFit(): void {
@@ -4497,7 +4730,7 @@ export class App {
     const ro = new ResizeObserver(fit);
     // the cards above it too: one shrinking or hiding (the piano roll, in Play) moves the chart up without main resizing
     const main = document.querySelector('main')!;
-    for (const el of [document.querySelector('header')!, main, ...main.children]) ro.observe(el);
+    for (const el of [document.querySelector('header')!, main, ...main.children, ...main.querySelector(':scope > .now')!.children]) ro.observe(el);
     fit();
   }
 

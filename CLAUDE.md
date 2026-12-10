@@ -13,7 +13,7 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm run typecheck`: `tsc --noEmit`, strict
 - `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
   one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, play, ui, header, songpop, tempopill, metronome, range, sections, sidefold, repeats, layout, sidecard, pianowidth, phone, feel, tap,
-  progressions, play, ireal, irealpaste, irealmain, keys, comping, report, stopgo, pause, hover, touch, autoplay, octave, autovel, rhythms, midiout, bridge, tips, practice, tension, together, togethersolo, pagestill, lineruns, autolines, solo, realsolo, stitches, locks, startat, stepper, charts, halfbeat, form, levels, rules, graded, strictness, rootok, voicings, shapes, forms, why, upper, monitor, monscale, chordscales, glance, wizard, lessons, instrument, walking, fretboard, tuner, fretpitch, fretsame, walktab, walkneck, walkstop, clickplay); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots. `SMOKE_PORT=9447` uses another Chrome debug port, so two runs at once don't drive each other's page.
+  progressions, play, ireal, irealpaste, irealmain, keys, comping, report, stopgo, pause, hover, touch, autoplay, octave, autovel, rhythms, midiout, bridge, tips, practice, tension, together, togethersolo, pagestill, lineruns, autolines, solo, realsolo, stitches, locks, startat, stepper, charts, halfbeat, form, levels, rules, graded, strictness, rootok, voicings, shapes, forms, why, upper, monitor, monscale, chordscales, glance, wizard, lessons, instrument, walking, fretboard, tuner, fretpitch, fretsame, walktab, walkneck, walkstop, walkcard, folds, reorder, clickplay); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots. `SMOKE_PORT=9447` uses another Chrome debug port, so two runs at once don't drive each other's page.
 - `npm run smoke:webkit`: the same smoke sections in WebKit (Safari's engine, as on the iPad) through Playwright
   (`npx playwright install webkit` once). Run it too when a change could behave differently in Safari (audio, CSS, dialogs, events).
 - `npm run build`: typecheck + production build to `dist/`
@@ -219,8 +219,16 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   `noteOn`/`tick` return nothing, no hints, marks, log or summary, no Auto-play, no Stop & go. The sidebar shows only Time (body
   class `play` hides Drill, Reharm, Auto-play; the Feedback card, results, the piano or neck, and the Range control too); the
   Progression keeps its Scales switch, the Chord card (compact: no targets line); its accent is rose (`#ff85aa`), as Comping's is purple and stepper (a stop sounds the chord close from the root, C3 up).
-- The progression (every tab): its height reaches to the bottom of the screen when there's room (`app.fitChart`: `--chart-fill`, the
-  room under its top, above a phone's fixed tab bar; the max-height takes it when more than 38vh). On a phone (≤560px) it keeps four
+- The page, every tab: the progression first (its bar and chart at the top of `main`), then the Chord card (with the bass
+  line or Feedback beside it, or under it on a phone), then the keyboard or neck, then Stats and Log. The progression takes
+  the room the cards under it leave, down to the bottom of the screen (`app.fitChart`: `--chart-fill`, the room under its top
+  less theirs (not Stats/Log), above a phone's fixed tab bar; the max-height takes it when more than 38vh). Each main card
+  folds to its name, on every screen (`app.initFolds`: its whole 28px top row a button with a chevron, its own buttons over
+  it; `data-fold` keys in `settings.foldedCards`; a tap on a folded card opens it; the progression folds to its button row).
+  The order is the player's (`app.initCardOrder`): each card's grip (`.card-grip`, six dots by its name; the progression's
+  on its bar) dragged up or down (it follows the pointer, the others slide round it: FLIP), or its arrow keys; kept in `settings.cardOrder`, laid out by CSS `order` on main's
+  children (a phone's `.now` is `display: contents`, so the Chord card and the bass line move apart; a wider screen moves
+  them as one row); Stats and Log stay last; Settings › Layout › Card order resets it. On a phone (≤560px) it keeps four
   bars to a row, the bars tighter and their words smaller; the magnifier on the Progression bar (`#zoomBtn`, phone only,
   `settings.chartBig`, body class `chart-big`) makes them larger, two to a row.
 - While the band plays, the tempo (every tempo control), Walking bass (`SessionConfig.walkingLive`, read per scheduled window)

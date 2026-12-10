@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -39,7 +39,7 @@ const check = (ok, what) => {
 try {
   // A driver: evaluate an expression in the page (awaiting promises), screenshots, page errors. Chrome over the
   // DevTools protocol; WebKit through Playwright (it doesn't speak that protocol).
-  let evaluate, shot, closeDriver, hover; // hover(x, y): a real mouse move, so CSS :hover applies
+  let evaluate, shot, closeDriver, hover, drag; // hover(x, y): a real mouse move, so CSS :hover applies; drag(x, y, toY): a real press, moves, release
   let resize; // resize(w, h): the page's viewport, as a phone's; resize() puts the desktop's back
   if (ENGINE === 'chrome') {
     let page;
@@ -72,6 +72,14 @@ try {
     };
     closeDriver = async () => ws.close();
     hover = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    drag = async (x, y, toY, held) => { // held(): looked at before the release
+      const m = (type, yy, buttons) => send('Input.dispatchMouseEvent', { type, x, y: yy, button: 'left', buttons, clickCount: 1 });
+      await m('mouseMoved', y, 0); await m('mousePressed', y, 1);
+      for (let i = 1; i <= 12; i++) { await m('mouseMoved', y + ((toY - y) * i) / 12, 1); await new Promise((r) => setTimeout(r, 16)); }
+      const r = held && (await held());
+      await m('mouseReleased', toY, 0);
+      return r;
+    };
     resize = (w, h) => w ? send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: false }) : send('Emulation.clearDeviceMetricsOverride');
     await send('Runtime.enable');
     await send('Page.enable');
@@ -93,6 +101,7 @@ try {
     };
     closeDriver = async () => {};
     hover = (x, y) => page.mouse.move(x, y);
+    drag = async (x, y, toY, held) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, toY, { steps: 12 }); const r = held && (await held()); await page.mouse.up(); return r; };
     resize = (w, h) => page.setViewportSize(w ? { width: w, height: h } : { width: 1440, height: 1000 });
   }
   await sleep(1500);
@@ -237,11 +246,12 @@ try {
       scrollTo(0, 0); // measured on the page as it opens, not scrolled by an earlier section
       set('preset', 'custom'); set('chartText', Array(16).fill('| Dm7 | G7 | Cmaj7 | Cmaj7 |').join(' ')); await sleep(200);
       const ch = $('chart'), r = ch.getBoundingClientRect();
-      const out = { bottom: Math.round(r.bottom), screen: innerHeight, scrolls: ch.scrollHeight > ch.clientHeight, h: Math.round(r.height) };
+      const last = document.querySelector('main > .now').getBoundingClientRect(); // the progression on top: it takes what the Chord card under it leaves
+      const out = { bottom: Math.round(last.bottom), screen: innerHeight, scrolls: ch.scrollHeight > ch.clientHeight, h: Math.round(r.height) };
       set('preset', '251-long');
       return out;
     })()`);
-    check(fill.scrolls && fill.bottom > fill.screen - 40 && fill.bottom <= fill.screen, 'play: a long chart reaches down to the bottom of the screen: ' + JSON.stringify(fill));
+    check(fill.scrolls && fill.bottom > fill.screen - 40 && fill.bottom <= fill.screen, 'play: a long chart takes the room the Chord card under it leaves, down to the bottom of the screen: ' + JSON.stringify(fill));
     // a phone: the Changes row wraps, nothing off the card; the iReal Pro dialog fits the screen and scrolls
     await resize(390, 760); await new Promise((r) => setTimeout(r, 300));
     const ph = await evaluate(`(async () => {
@@ -375,7 +385,7 @@ try {
       return out;
     })()`);
     if (VERBOSE) console.log(r);
-    check(r.open > 250 && r.folded.w === 56 && r.folded.cls && r.folded.saved === true && r.folded.pressed === 'true', `compact button folds the sidebar to icons, saved: ${JSON.stringify(r)}`);
+    check(r.open > 250 && r.folded.w === 56 && r.folded.cls && r.folded.saved === true && r.folded.pressed === 'false', `compact button folds the sidebar to icons (its light off), saved: ${JSON.stringify(r)}`);
     check(r.folded.btnShown && r.folded.titleHidden && r.folded.icons >= 3, `folded strip: section icons and the unfold button: ${JSON.stringify(r.folded)}`);
     check(r.back.w > 250 && !r.back.cls && r.back.saved === false, `the button unfolds it again: ${JSON.stringify(r.back)}`);
     check(r.key === 56 && r.keyBack > 250, `[ folds and unfolds: ${r.key} ${r.keyBack}`);
@@ -966,6 +976,120 @@ try {
   });
 
   // Stop & go on Walking: the band waits on each beat until its note is played right (by MIDI or the mic's Listen)
+  // Walking on a phone: the Chord card as short as its words (no 13 → alt line, the hint one line, the stepper beside
+  // "next:"), the same height stopped and playing
+  await section('walkcard', async () => {
+    await resize(390, 760); await new Promise((r) => setTimeout(r, 300));
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__driller.app, card = document.querySelector('.chordbox'), rect = (id) => $(id).getBoundingClientRect();
+      app.setInstrument('bass4'); app.setMode('walking'); await sleep(200);
+      $('stepNext').click(); await sleep(150);
+      const step = { h: Math.round(card.getBoundingClientRect().height), next: rect('nextChord'), stepper: rect('stepper'), targets: rect('targets'), nextText: $('nextChord').firstChild ? (() => { const rg = document.createRange(); rg.selectNodeContents($('nextChord')); return rg.getBoundingClientRect().right; })() : 0 };
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await sleep(50);
+      $('startBtn').click(); await sleep(2500);
+      const playH = Math.round(card.getBoundingClientRect().height);
+      app.stop(false); await sleep(100);
+      app.setInstrument('piano'); app.setMode('play');
+      return { h: step.h, playH, besideNext: step.stepper.top < step.next.bottom && step.stepper.bottom > step.next.top, clearOfText: step.stepper.left > step.nextText + 4, clearOfTargets: step.stepper.bottom <= step.targets.top + 1 };
+    })()`);
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    check(r.h < 190 && Math.abs(r.h - r.playH) <= 2 && r.besideNext && r.clearOfText && r.clearOfTargets, 'walking on a phone: a short Chord card, one height stopped and playing, the stepper beside next: ' + JSON.stringify(r));
+  });
+
+  // the page top to bottom: the progression, then the Chord card (and the bass line, the feedback), then the keyboard or
+  // neck; on a phone each folds to its name, kept; a wider screen shows them all and its names aren't buttons
+  await section('folds', async () => {
+    const order = await evaluate(`(async () => {
+      const app = window.__driller.app, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), top = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top);
+      app.setInstrument('bass4'); app.setMode('walking'); await sleep(200);
+      const out = { walk: [top('#chart'), top('.now > .chordbox'), top('.now > .feedback'), top('main > .piano-card')], deskBtn: document.querySelector('.chordbox > .card-name').getAttribute('role') };
+      { const c = document.querySelector('.now > .chordbox'), f = document.querySelector('.now > .feedback'), h = (e) => Math.round(e.getBoundingClientRect().height), fh = h(f);
+        c.querySelector(':scope > .card-name').click(); await sleep(100);
+        out.deskFold = { chord: h(c), feedbackKept: Math.abs(h(f) - fh) <= 1 };
+        c.click(); await sleep(100); out.deskFold.back = !c.classList.contains('folded'); }
+      app.setInstrument('piano'); app.setMode('lines'); await sleep(200);
+      out.lines = [top('#chart'), top('.now > .chordbox'), top('main > .piano-card')];
+      return out;
+    })()`);
+    const asc = (xs) => xs.every((x, i) => i === 0 || x > xs[i - 1]);
+    check(asc([order.walk[0], order.walk[1], order.walk[3]]) && order.walk[2] > order.walk[0] && order.walk[2] < order.walk[3] && asc(order.lines) && order.deskBtn === 'button' && order.deskFold.chord <= 30 && order.deskFold.feedbackKept && order.deskFold.back,
+      'the progression on top, the Chord card and bass line under it, the neck or keyboard under those; a wide screen folds a card too, beside the other: ' + JSON.stringify(order));
+    await resize(390, 760); await new Promise((r) => setTimeout(r, 300));
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), app = window.__driller.app;
+      app.setInstrument('bass4'); app.setMode('walking'); await sleep(200);
+      const chord = document.querySelector('.now > .chordbox'), name = chord.querySelector(':scope > .card-name'), h = (e) => Math.round(e.getBoundingClientRect().height);
+      const out = { btn: name.getAttribute('role'), open: h(chord) };
+      // the whole top row is the button, centred; the buttons in it still take their own taps
+      const at = (x, y) => document.elementFromPoint(x, y), cb = chord.getBoundingClientRect(), nb = name.getBoundingClientRect();
+      chord.scrollIntoView({ block: 'center' }); await sleep(50);
+      const fb = document.querySelector('.now > .feedback'), fr = fb.getBoundingClientRect(), c = (el) => { const r = el.getBoundingClientRect(); return at(r.left + r.width / 2, r.top + r.height / 2); };
+      const cr = chord.getBoundingClientRect();
+      out.row = { far: at(cr.right - 30, cr.top + 15) === name, wide: Math.round(nb.width) >= Math.round(cb.width) - 2, words: c($('scoreWords'))?.closest('button')?.id,
+        settings: null };
+      document.querySelector('main > .piano-card').scrollIntoView({ block: 'center' }); await sleep(50);
+      { const fm = document.querySelector('main > .piano-card .fret-more'); out.row.settings = c(fm)?.closest('button') === fm; }
+      name.click(); await sleep(100);
+      out.folded = { h: h(chord), cls: chord.classList.contains('folded'), expanded: name.getAttribute('aria-expanded'), saved: app.settings.foldedCards.join() };
+      // the progression folds to its buttons; the neck by Space on its name, which doesn't start the band
+      document.querySelector('main > .pane-name').click(); await sleep(100); // its row, not just its name
+      out.prog = { chartHidden: $('chart').offsetParent === null, scales: $('scalesBtn').offsetParent !== null };
+      const inst = document.querySelector('main > .piano-card');
+      inst.querySelector(':scope > .card-name').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); await sleep(100);
+      out.space = { folded: inst.classList.contains('folded'), session: !!window.__driller.session };
+      // a tap anywhere on a folded card opens it
+      chord.click(); inst.click(); document.querySelector('.pane-name > .pn-title').click(); await sleep(150);
+      out.reopened = { chord: h(chord), inst: !inst.classList.contains('folded'), chart: $('chart').offsetParent !== null, saved: app.settings.foldedCards.join() };
+      app.setInstrument('piano'); app.setMode('play');
+      return out;
+    })()`);
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    check(r.row.far && r.row.wide && r.row.words === 'scoreWords' && r.row.settings, 'on a phone a card\'s whole top row folds it, its own buttons still theirs: ' + JSON.stringify(r.row));
+    check(r.btn === 'button' && r.folded.cls && r.folded.h <= 32 && r.folded.expanded === 'false' && r.folded.saved === 'chord', 'on a phone a card folds to its name, kept: ' + JSON.stringify(r));
+    check(r.prog.chartHidden && r.prog.scales && r.space.folded && !r.space.session, 'the progression folds to its buttons; Space on a card\'s name folds it, the band not started: ' + JSON.stringify(r));
+    check(r.reopened.chord === r.open && r.reopened.inst && r.reopened.chart && r.reopened.saved === '', 'a tap on a folded card opens it as it was: ' + JSON.stringify(r.reopened));
+  });
+
+  // the cards' order, the player's: dragged by a grip (a real press and moves), or its arrow keys; kept; a wide screen moves
+  // the Chord card and the bass line as one, a phone each on its own; Settings › Card order resets it
+  await section('reorder', async () => {
+    const tops = `(() => { const t = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top); return { prog: t('#chart'), chord: t('.now > .chordbox'), feedback: t('.now > .feedback'), inst: t('main > .piano-card') }; })()`;
+    await evaluate(`(async () => { const app = window.__driller.app; app.settings.cardOrder = []; document.getElementById('resetOrder').click(); app.setInstrument('bass4'); app.setMode('walking'); scrollTo(0, 0); await new Promise((r) => setTimeout(r, 200)); })()`);
+    // the neck's grip dragged above the progression
+    const g = await evaluate(`(() => { const g = document.querySelector('[data-grip=inst]'); g.scrollIntoView({ block: 'center' }); const r = g.getBoundingClientRect(), c = document.getElementById('chart').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, to: Math.max(5, c.top - 40) }; })()`);
+    await drag(g.x, g.y, g.to); await new Promise((r) => setTimeout(r, 400)); // dropped, and settled into place
+    const desk = { after: await evaluate(tops), saved: await evaluate(`window.__driller.app.settings.cardOrder.join()`), lifted: await evaluate(`!!document.querySelector('.card-moving, .cards-moving') || !!document.querySelector('main > .piano-card').style.transform`) };
+    // the Chord card's grip, arrow down: a wide screen moves the pair (the chord and the bass line) under the progression... already: down past the end does nothing
+    const keyed = await evaluate(`(async () => {
+      const g = document.querySelector('[data-grip=prog]'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      g.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); await sleep(300); // the cards slid into place
+      return { order: window.__driller.app.settings.cardOrder.join(), tops: ${tops} };
+    })()`);
+    check(desk.after.inst < desk.after.prog && /^inst/.test(desk.saved.replace(/^(solo,)?/, '')) && !desk.lifted && desk.after.chord === desk.after.feedback,
+      'a card dragged by its grip moves up the page, kept; nothing left lifted: ' + JSON.stringify(desk));
+    check(keyed.tops.prog < keyed.tops.inst && keyed.order.indexOf('prog') < keyed.order.indexOf('inst'), 'the arrow keys on a grip move its card: ' + JSON.stringify(keyed));
+    // the progression (its bar, its chart; its graded strip hidden) carried under the pointer, not running ahead of it
+    const pg = await evaluate(`(async () => { await new Promise((r) => setTimeout(r, 300)); const g = document.querySelector('[data-grip=prog]'); g.scrollIntoView({ block: 'center' }); g.scrollIntoView({ block: 'start' }); const r = g.getBoundingClientRect(), next = [...document.querySelectorAll('main > .now, main > .piano-card')].map((e) => e.getBoundingClientRect()).filter((b) => b.top > r.bottom).sort((a, b) => a.top - b.top)[0]; return { hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.className, sy: scrollY, x: r.left + r.width / 2, y: r.top + r.height / 2, to: Math.min(innerHeight - 100, Math.round(next.top + next.height / 2 + 30)) }; })()`);
+    const carried = await drag(pg.x, pg.y, pg.to, () => evaluate(`(() => { const r = document.querySelector('[data-grip=prog]').getBoundingClientRect(), o = window.__driller.app.settings.cardOrder; return { grip: Math.round(r.top + r.height / 2), passed: o.indexOf('prog') > Math.min(o.indexOf('chord'), o.indexOf('inst')) }; })()`));
+    await new Promise((r) => setTimeout(r, 400));
+    check(Math.abs(carried.grip - pg.to) <= 3 && carried.passed, 'the progression dragged past the card under it stays under the pointer: ' + JSON.stringify({ ...pg, ...carried }));
+    await resize(390, 760); await new Promise((r) => setTimeout(r, 300));
+    const ph = await evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+      document.querySelector('[data-grip=feedback]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); await sleep(80);
+      out.split = ${tops}; // a phone: the bass line over the Chord card, apart
+      out.foldStays = (document.querySelector('[data-grip=chord]').click(), window.__driller.app.settings.foldedCards.includes('chord'));
+      document.getElementById('resetOrder').click(); await sleep(80);
+      out.reset = { tops: ${tops}, saved: window.__driller.app.settings.cardOrder.length };
+      window.__driller.app.setInstrument('piano'); window.__driller.app.setMode('play');
+      return out;
+    })()`);
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    check(ph.split.feedback < ph.split.chord && !ph.foldStays, 'on a phone the bass line and the Chord card move apart; a grip\'s tap isn\'t a fold: ' + JSON.stringify(ph));
+    check(ph.reset.saved === 0 && ph.reset.tops.prog < ph.reset.tops.chord && ph.reset.tops.chord < ph.reset.tops.feedback && ph.reset.tops.feedback < ph.reset.tops.inst, 'Settings › Card order resets it: ' + JSON.stringify(ph.reset));
+  });
+
   await section('walkstop', async () => {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1438,7 +1562,7 @@ try {
     await resize(); await new Promise((r) => setTimeout(r, 300));
     check([1440, 800, 620].every((w) => at[w].w === 305) && at[390].w > 305, `sidecard: an open card 305px wide (a phone: the screen's width): ${JSON.stringify(at)}`);
     check(Object.values(at).every((x) => x.gap === 10), `sidecard: 10px under Setup at every width (a phone: the tabs at the top): ${JSON.stringify(at)}`);
-    check(at[1440].title && at[1440].foldAll && !at[390].title && !at[390].foldAll, `sidecard: a phone has no Setup heading or fold-all: ${JSON.stringify(at)}`);
+    check(!at[1440].title && at[1440].foldAll && !at[390].title && !at[390].foldAll, `sidecard: no Setup heading anywhere; a phone has no fold-all: ${JSON.stringify(at)}`);
   });
 
   // The piano's keys one fixed width at any window size: a wide window centres the piano, a narrow one scrolls it

@@ -86,6 +86,10 @@ export interface Settings {
   walking: boolean; // swing only
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
   chartShapes: boolean; // Comping and Together: each chord's suggested voicing drawn under it on the chart
+  /** A phone: the main cards folded to their names (`data-fold` keys: prog, chord, feedback, inst, …). */
+  foldedCards: string[];
+  /** The main cards top to bottom, by the same keys (dragged by their grips); empty: the default order. */
+  cardOrder: string[];
   chartBig: boolean; // a phone: the progression two bars to a row, as large as on a wide screen (the magnifier); off: four, smaller
   chartScales: boolean; // every tab: each chord's scale (mode) under it on the chart, clicked to see its notes or pick another (Runs always shows them)
   chartStitches: boolean; // Lines · Invented solo from real bars: where its pieces come from, a ribbon under the bars
@@ -149,7 +153,7 @@ export const TIMING_MS = 100;
 
 export const DEFAULTS: Settings = {
   instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoWalk: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
+  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoWalk: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0,
 };
 
 const KEY = 'driller-settings';
@@ -266,6 +270,8 @@ export function loadSettings(): Settings {
     if (typeof s.monCsSym !== 'string' || !s.monCsSym.trim()) s.monCsSym = DEFAULTS.monCsSym;
     s.chartScales = s.chartScales !== false;
     s.chartBig = s.chartBig === true;
+    s.cardOrder = Array.isArray(s.cardOrder) ? s.cardOrder.filter((k): k is string => typeof k === 'string').slice(0, 20) : [];
+    s.foldedCards = Array.isArray(s.foldedCards) ? s.foldedCards.filter((k): k is string => typeof k === 'string').slice(0, 20) : [];
     s.audioIn = s.audioIn === true;
     if (typeof s.audioDevice !== 'string') s.audioDevice = '';
     s.audioGate = Number.isFinite(+s.audioGate) ? Math.max(-72, Math.min(-18, Math.round(+s.audioGate))) : -48;

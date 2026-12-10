@@ -19,7 +19,7 @@
   button.primary { background: var(--accent); color: #0b1320; border: none; font-weight: 600; min-width: 110px; }
   button.primary.stop { background: var(--bad); }
 
-  .layout { display: grid; grid-template-columns: 330px 1fr; min-height: calc(100vh - 57px); }
+  .layout { display: grid; grid-template-columns: 330px 1fr; min-height: calc(100dvh - var(--hdr-h, 57px)); } /* to the screen's foot, so the sidebar's line does too: the header's height measured (app.fitChart), one row or two */
   /* The iPad app draws edge to edge: keep clear of the status bar (and the home indicator, the sides in landscape) */
   html.ios-app, html.ios-app body { overscroll-behavior: none; }
   html.ios-app body { padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -48,7 +48,7 @@
   .help { color: var(--dim); font-size: 12px; }
   .val { font-variant-numeric: tabular-nums; color: var(--text); min-width: 46px; text-align: right; display: inline-block; }
 
-  main { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  main { padding: 16px 12px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   main > .now { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .chordbox { display: flex; flex-direction: column; justify-content: center; min-height: 170px; position: relative; container-type: inline-size; }
@@ -104,7 +104,7 @@
 
   /* the chart reads as a lead sheet: bar lines, not boxes; the whole tune at once (scrolls only while playing) */
   .chart .bar.joined { grid-column: span var(--span, 1); }
-  .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; padding-right: 4px; max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overscroll-behavior: contain; }
+  .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; /* as wide as the cards: its last bar line on their edge */ max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overscroll-behavior: contain; }
   .bar { --bl: 0px; --br: 1px; position: relative; border-right: 1px solid #47505d; padding: 6px 12px 4px; transition: background .12s; }
   .bar.row-start { --bl: 1px; border-left: 1px solid #47505d; }
   .bar:last-child { --br: 4px; border-right: 4px double #47505d; } /* the end of the tune */
@@ -281,14 +281,15 @@
   /* ---------------------------------------------------------------- sidebar sections */
   /* Each section is a card that folds to one line: its name and what it's set to. */
   .aside-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 4px; margin-bottom: -2px; }
-  .aside-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+  .aside-title { display: none; } /* no "Setup" over the cards: the head is just its buttons, at the right */
+  .aside-head { justify-content: flex-end; }
   .fold-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--dim); }
   .aside-btns { display: inline-flex; gap: 2px; }
-  #sideFold[aria-pressed=true] { color: var(--accent); }
+  #sideFold[aria-pressed=true] { color: var(--accent); } /* the whole sidebar showing; compacted, plain */
   .fold-btn:hover { color: var(--text); background: var(--panel2); border-color: var(--line); }
   .fold-btn:focus-visible { outline: 1px solid var(--accent); }
   .sec { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-  .sec > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; user-select: none; border-radius: 10px; }
+  .sec > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 38px; /* every card the same height, its own buttons or none */ cursor: pointer; user-select: none; border-radius: 10px; }
   .sec > summary::-webkit-details-marker { display: none; }
   .sec > summary::before { content: '▸'; color: var(--dim); font-size: 14px; width: 10px; line-height: 1; transition: transform .12s; flex: none; }
   .sec[open] > summary::before { transform: rotate(90deg); }
@@ -826,6 +827,15 @@ body.walk-score main > .now { grid-template-columns: minmax(200px, .5fr) 2fr; }
 /* beside a one-line bass staff the Chord card is as short as its words: no minimum, the hint as tall as it needs */
 body.walk-score .chordbox { min-height: 0 !important; justify-content: flex-start; }
 body.walk-score .chordbox .targets { height: auto; min-height: 36px; overflow: visible; }
+/* a phone: no line kept for 13 → alt's cue (Comping only), the hint one line, so the card is no taller than its words */
+@media (max-width: 560px) {
+  body.walking .chordbox .split-cue { display: none; }
+  body.walking .chordbox .targets { min-height: 18px; margin-top: 4px; }
+  /* ...and the same size stopped or playing: the chord name one size, the stepper's place kept while the band plays */
+  body.walking .bigchord, body.walking[data-phase=playing] .bigchord { font-size: min(56px, 22cqi); letter-spacing: -1px; }
+  /* the stepper beside the "next:" line, not a row of its own (it's put away while the band plays: no jump) */
+  body.walking .chordbox .stepper { position: absolute; right: 12px; bottom: 32px; margin: 0; padding: 0; align-self: auto; justify-content: flex-end; }
+}
 .score .vf-stavenote.now *, .score .vf-tabnote.now :not(rect) { fill: #2f6fdb; stroke: #2f6fdb; }
 /* the Feedback card: the stitched piece being played */
 .fb-src { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--dim); }
@@ -853,15 +863,14 @@ dialog { max-width: calc(100vw - 24px); }
 }
 @media (max-width: 1100px) {
   /* the sidebar keeps its full width: narrower, its segmented controls and labels are cut off (iPad landscape) */
-  .layout { min-height: 0; }
-  main { padding: 14px; }
+  main { padding: 14px 6px; }
 }
 @media (max-width: 900px) and (min-width: 821px) {
   main > .now, .bottom { grid-template-columns: 1fr; }
 }
 @media (max-width: 820px) {
   /* one column: the sections (folded, two abreast) above the practice area */
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: 1fr; min-height: 0; } /* the sidebar over the page: no line down the side to carry */
   /* the cards flow in columns, newspaper style: no gaps under a short card beside a tall one (iPad portrait) */
   aside { border-right: none; border-bottom: 1px solid var(--line); display: block; columns: 2 300px; column-gap: 12px; overflow: visible; }
   /* each card a block of its own: WebKit otherwise carries a margin over to the next column's top and blanks a
@@ -2461,3 +2470,54 @@ body.play #chart .bar .marks { display: none; }
 
 /* a bass while the band plays: no Tuner pill, and its card shut if it was open (tune before you start) */
 body.inst-bass[data-phase=playing] #tunerBtn, body.inst-bass[data-phase=playing] #tunerPop { display: none !important; }
+
+/* the main cards fold to their names (app.ts initFolds), every screen: a card's whole top row is the button (its name and a
+   chevron, centred in the row, as tall as the card's top padding less a little air, so nothing under it is lit; lit under
+   the mouse or a press), its own buttons over it; a folded card is just that row (a tap anywhere on it opens it); the
+   progression's whole row folds it, bar its buttons */
+main .card.named[data-fold] { padding-top: 32px; }
+main [data-fold] > .card-name[role=button] {
+  position: absolute; left: 0; right: 0; top: 0; height: 28px; margin: 0; padding: 0 16px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 6px; border-radius: 11px 11px 0 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background .12s, color .12s;
+}
+main .pane-name[data-fold] { cursor: pointer; padding: 5px 8px; margin: 0 0 -6px; /* as wide as the cards and the chart: one edge down the page */ border-radius: 8px; -webkit-tap-highlight-color: transparent; transition: background .12s; }
+main .pane-name > .pn-title { display: inline-flex; align-items: center; gap: 6px; }
+main [data-fold] > .card-name[role=button]::after, main .pane-name > .pn-title[role=button]::after {
+  content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s;
+}
+main .card.folded > .card-name::after, main .pane-name.folded > .pn-title::after { transform: translateX(-1px) rotate(-45deg); }
+@media (hover: hover) {
+  main [data-fold] > .card-name[role=button]:hover, main .card.folded:hover > .card-name { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+  main .pane-name[data-fold]:hover:not(:has(button:hover, label:hover, select:hover)) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  main .pane-name[data-fold]:hover:not(:has(button:hover, label:hover, select:hover)) > .pn-title { color: var(--text); }
+}
+main [data-fold] > .card-name[role=button]:active, main .pane-name[data-fold]:active:not(:has(button:active, label:active, select:active)) { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); }
+main [data-fold] > .card-name[role=button]:focus-visible, main .pane-name > .pn-title[role=button]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+main .card.named.folded[data-fold] { min-height: 0 !important; height: 28px; padding-top: 0; padding-bottom: 0; cursor: pointer; overflow: hidden; }
+/* beside the bass line (a wide screen's row) a folded card is its strip, not the row's height; a phone's column keeps its width */
+@media (min-width: 561px) { main > .now > .card.folded { align-self: start; } }
+main .card.folded > :not(.card-name):not(.card-grip) { display: none !important; }
+main .card.folded > .card-name { border-radius: 11px; }
+main .pane-name.folded ~ .chart, main .pane-name.folded ~ .graded-strip { display: none !important; }
+
+/* the cards' grips (app.ts initCardOrder): six dots by each card's name, dragged to move it; the progression's on its bar */
+.card-grip { width: 14px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--dim); cursor: grab; touch-action: none; opacity: .55;
+  display: inline-flex; align-items: center; justify-content: center; transition: opacity .12s, background .12s, color .12s; }
+.card-grip::before { content: ''; width: 6px; height: 10px; background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) 0 0 / 3px 3.4px; }
+.card-grip:hover, .card-grip:focus-visible { opacity: 1; color: var(--text); background: var(--panel2); }
+.card-grip:focus-visible { outline: 1px solid var(--accent); }
+.card-grip:active, .cards-moving .card-grip { cursor: grabbing; }
+.card.has-grip > .card-grip { position: absolute; top: 5px; left: 4px; width: 18px; height: 18px; z-index: 2; } /* centred in the 28px top row */
+main [data-fold].has-grip > .card-name[role=button] { padding-left: 29px; }
+.pane-name > .card-grip { margin: 0 -2px 0 -6px; }
+/* the card being moved: lifted */
+.card-moving { position: relative; z-index: 5; box-shadow: 0 14px 32px #000b, 0 0 0 1.5px var(--accent); transition: box-shadow .15s; }
+.card-moving.pane-name, .card-moving.chart { box-shadow: none; outline: 1.5px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.cards-moving, .cards-moving * { user-select: none; -webkit-user-select: none; }
+body.cards-moving .tip { display: none !important; } /* no hover help while a card is carried */
+/* a phone: the Chord card and the bass line each a block of the page's own, ordered with the rest */
+@media (max-width: 560px) {
+  main > .now { display: contents; }
+  .card.has-grip > .card-grip { opacity: .7; }
+}
