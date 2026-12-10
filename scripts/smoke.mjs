@@ -682,14 +682,16 @@ try {
       $('irlMainList').querySelector('[data-m="1"]').click(); await sleep(30);
       out.second = $('irlName').textContent;
       window.fetch = realFetch;
+      // the dev server's proxy really reaches irealpro.com: Jazz 1460's songs
+      out.real = await (async () => { try { const t = await (await fetch('irealpro/main-playlists/')).text(); return (decodeURIComponent((t.match(/irealb:\\/\\/[^"]+/) || [''])[0]).match(/===/g) || []).length; } catch { return 0; } })();
       $('irlClose').click();
       localStorage.removeItem('driller-ireal');
       return out;
     })()`);
     check(r.failed, `unreachable: says so, with the page to copy from: ${JSON.stringify(r)}`);
-    check(r.shown && r.listed === 'Jazz 14603 songs|Blues 502 songs' && r.urls.join() === 'https://www.irealpro.com/main-playlists/',
+    check(r.shown && r.listed === 'Jazz 14603 songs|Blues 502 songs' && r.urls.length === 1 && r.urls[0].endsWith('/irealpro/main-playlists/'),
       `the main playlists listed from irealpro.com: ${JSON.stringify(r)}`);
-    check(r.loaded === 'Jazz 1460 3 songs' && r.rowGone && r.second === 'Blues 50' && r.urls.length === 1,
+    check(r.loaded === 'Jazz 1460 3 songs' && r.rowGone && r.second === 'Blues 50' && r.urls.length === 1 && r.real > 1000,
       `a playlist picked loads; the list is fetched once: ${JSON.stringify(r)}`);
   });
 

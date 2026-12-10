@@ -2,7 +2,6 @@
 // shown as a lead sheet as the app reads it, and opened as one of the player's progressions.
 // The reading is core/ireal; this is the dialog and the sheet. The last playlist loaded is kept for next time.
 import { irealLinks, irealToChartText, parseIReal, type IRealLinkInfo, type IRealPlaylist, type IRealSong } from '../core/ireal';
-import { fetchText } from '../platform/http';
 import { noteLbl, pretty } from './format';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,6 +9,19 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const STORE = 'driller-ireal';
 /** iReal Pro's page of its main playlists (Jazz 1460, Brazilian 220, Latin 50, Blues 50, Pop 400, Country 50), each a link. */
 export const MAIN_PLAYLISTS = 'https://www.irealpro.com/main-playlists/';
+/** The same page through the dev server (vite.config's proxy): irealpro.com doesn't let another site read it. */
+const MAIN_VIA = 'irealpro/main-playlists/';
+
+/** The main playlists page: through the dev server, else straight (refused by a browser, but tried). */
+async function mainPage(): Promise<string> {
+  for (const url of [new URL(MAIN_VIA, document.baseURI).href, MAIN_PLAYLISTS]) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) { const t = await r.text(); if (/irealb(ook)?:\/\//.test(t)) return t; }
+    } catch { /* the next */ }
+  }
+  throw new Error('unreachable');
+}
 
 /** A bar of the sheet: its chords (/ and , holds as written), meter where it changes, repeat signs and endings. */
 export interface SheetBar {
@@ -178,14 +190,15 @@ export class IRealLibrary {
       msg.textContent = 'Getting the playlists from irealpro.com…';
       list.innerHTML = '';
       try {
-        const found = irealLinks(await fetchText(MAIN_PLAYLISTS));
+        const found = irealLinks(await mainPage());
         if (found.length) this.main = found;
       } catch { /* offline, or a browser refusing the page: said below */ }
       if (!this.main) {
         msg.textContent = '';
         row.hidden = true;
         this.mainWanted = false;
-        this.error(`Couldn't get the playlists from irealpro.com${navigator.onLine === false ? ': no connection' : ''}. On a computer, open ${MAIN_PLAYLISTS}, right-click a playlist, Copy Link, then Paste link here.`);
+        this.error(navigator.onLine === false ? 'No connection: the playlists come from irealpro.com.'
+          : `Couldn't get the playlists from irealpro.com: they come through the dev server (npm run dev). Or open ${MAIN_PLAYLISTS} on a computer, right-click a playlist, Copy Link, then Paste link here.`);
         return;
       }
     }

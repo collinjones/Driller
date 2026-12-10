@@ -7,7 +7,9 @@ const https = process.env.DEV_HTTPS ? { key: readFileSync('.cert/key.pem'), cert
 export default defineConfig({
   // relative asset paths: the build runs from any folder (GitHub Pages serves it under /Driller/; the iPad app from its bundle)
   base: './',
-  server: { host: '127.0.0.1', https },
+  // irealpro/… : irealpro.com through the dev server, as its pages don't let other sites read them (no CORS): the iReal
+  // dialog's playlists button reads its main playlists from here
+  server: { host: '127.0.0.1', https, proxy: { '/irealpro': { target: 'https://www.irealpro.com', changeOrigin: true, rewrite: (p) => p.replace(/^\/irealpro/, '') } } },
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
