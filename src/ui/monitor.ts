@@ -64,6 +64,9 @@ export class ChordMonitor {
   private release = 0;
   /** The family whose scales the picker lists (browsing one doesn't change the key's scale). */
   private fam: FamilyId = 'major';
+  /** The chord-quality group Scales over a chord shows (Major, Minor, Dominant): the chord's own, or the one browsed. */
+  private qGroup = '';
+  private browsing = false; // a group tab was just clicked: show it, not the chord's own
 
   constructor(
     private s: Settings,
@@ -72,7 +75,15 @@ export class ChordMonitor {
     const key = $<HTMLSelectElement>('monKey');
     this.fillKeys();
     key.value = String(s.monKey);
-    key.addEventListener('change', () => { s.monKey = +key.value; this.renderKeys(); this.changed(); });
+    key.addEventListener('change', () => {
+      s.monKey = +key.value;
+      // the key picked is the root of Scales over a chord too (no key: the chord stays as it is). Only here: a scale
+      // picked from that card sets the key to its parent's tonic, which mustn't move the chord
+      if (s.monKey >= 0) s.monCsSym = ROOT_NAMES[s.monKey] + splitSymbol(s.monCsSym)[1];
+      this.renderKeys();
+      this.changed();
+      this.renderRef();
+    });
     $('monKeys').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pc]');
       if (!b) return;
@@ -135,11 +146,9 @@ export class ChordMonitor {
       this.hooks.save();
       this.renderRef();
     };
-    $('csRoots').addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-root]');
-      if (b) setSym(b.dataset.root! + splitSymbol(this.s.monCsSym)[1]);
-    });
     $('csQuals').addEventListener('click', (e) => {
+      const g = (e.target as HTMLElement).closest<HTMLElement>('[data-qg]');
+      if (g) { this.qGroup = g.dataset.qg!; this.browsing = true; this.renderRef(); return; }
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q]');
       if (b) setSym(splitSymbol(this.s.monCsSym)[0] + b.dataset.q!);
     });
@@ -166,14 +175,24 @@ export class ChordMonitor {
     this.renderRef();
   }
 
-  /** Roots, qualities, and the chord's scales: each with its degree strip (the accidentals) and notes spelled from the root. */
+  /**
+   * The chord's qualities (its root is the Monitor's key: no root picker here), and its scales: each with its degree strip
+   * (the accidentals) and notes spelled from the root. The qualities a group at a time (Major, Minor, Dominant), so the card
+   * isn't a wall of buttons.
+   */
   private renderRef(): void {
     const c = this.refChord();
     const [root, q] = splitSymbol(c.sym);
-    $('csRoots').innerHTML = ROOT_NAMES.map((n) =>
-      `<button type="button" class="cs-root${parseChord(n).root.pc === c.root.pc ? ' on' : ''}" data-root="${n}" role="radio" aria-checked="${parseChord(n).root.pc === c.root.pc}">${esc(noteLbl(n))}</button>`).join('');
-    $('csQuals').innerHTML = CHORD_QUALITIES.map((g) => `<div class="cs-grp"><span class="cs-glbl">${g.group}</span>${g.qs.map((x) =>
-      `<button type="button" class="cs-q${x === q ? ' on' : ''}" data-q="${esc(x)}">${esc(noteLbl(root))}${esc(pretty(x))}</button>`).join('')}</div>`).join('');
+    const own = CHORD_QUALITIES.find((g) => g.qs.includes(q))?.group;
+    if (own && own !== this.qGroup && !this.browsing) this.qGroup = own;
+    this.browsing = false;
+    if (!CHORD_QUALITIES.some((g) => g.group === this.qGroup)) this.qGroup = CHORD_QUALITIES[0].group;
+    const grp = CHORD_QUALITIES.find((g) => g.group === this.qGroup)!;
+    $('csRootNote').textContent = this.s.monKey < 0 ? `on ${noteLbl(root)}: pick a key to change it` : `on ${noteLbl(root)}, the key`;
+    $('csQuals').innerHTML = `<div class="seg cs-groups" role="tablist">${CHORD_QUALITIES.map((g) =>
+      `<button type="button" data-qg="${g.group}"${g.group === own ? ' class="own"' : ''} role="tab" aria-pressed="${g.group === this.qGroup}" aria-selected="${g.group === this.qGroup}">${g.group}</button>`).join('')}</div>`
+      + `<div class="cs-grp">${grp.qs.map((x) =>
+      `<button type="button" class="cs-q${x === q ? ' on' : ''}" data-q="${esc(x)}">${esc(noteLbl(root))}${esc(pretty(x))}</button>`).join('')}</div>`;
     const sym = $<HTMLInputElement>('csSym');
     if (document.activeElement !== sym) sym.value = c.sym;
     const k = this.key();
@@ -268,7 +287,8 @@ export class ChordMonitor {
     const fam = SCALE_FAMILIES.find((f) => f.id === this.fam)!;
     const rows = fam.scales.map((sc) =>
       `<button type="button" class="ms-row${sc.id === cur.id ? ' on' : ''}" data-scale="${sc.id}" title="${esc(scaleTip(sc))}">${sc.mode ? `<span class="ms-n">${sc.mode}</span>` : ''}<span class="ms-name">${esc(sc.name)}</span>${degreeStrip(sc)}</button>`).join('');
-    $('monScale').innerHTML = fams + `<div class="ms-list${fam.parent ? '' : ' sets'}">${rows}</div><div class="ms-foot" id="monScaleFoot">${this.scaleFoot()}</div>`;
+    const sub = `<div class="ms-sub">${fam.parent ? 'Modes' : 'Scales'}</div>`;
+    $('monScale').innerHTML = fams + sub + `<div class="ms-list${fam.parent ? '' : ' sets'}">${rows}</div><div class="ms-foot" id="monScaleFoot">${this.scaleFoot()}</div>`;
   }
 
   /** Under the list: the key's scale spelled, and where a mode comes from (C Dorian ♭2: mode 2 of B♭ melodic minor). */

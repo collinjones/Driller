@@ -340,7 +340,16 @@ try {
       const pb = pill.getBoundingClientRect(), b = pop.getBoundingClientRect();
       out.open = !pop.hidden && pill.getAttribute('aria-expanded') === 'true';
       out.under = b.top >= pb.bottom && b.top - pb.bottom < 20 && b.left >= 0 && b.right <= innerWidth;
-      out.focus = document.activeElement === $('preset');
+      out.focus = document.activeElement === $('spSearch');
+      // the list: My sheets lit on the chart playing; a click picks one; Standards with no playlist offers to open one
+      out.listLit = $('spList').querySelector('li.on')?.dataset.v === $('preset').value;
+      $('spSearch').value = 'blues'; $('spSearch').dispatchEvent(new Event('input'));
+      out.searched = [...$('spList').querySelectorAll('li[data-v]')].every((li) => /blues/i.test(li.textContent));
+      $('spList').querySelector('li[data-v="blues"]')?.click();
+      out.picked = $('preset').value === 'blues' && $('spList').querySelector('li.on')?.dataset.v === 'blues';
+      $('spSearch').value = ''; $('spSearch').dispatchEvent(new Event('input'));
+      $('spStd').click(); out.stdToggle = $('spStd').getAttribute('aria-pressed') === 'true' && $('spMine').getAttribute('aria-pressed') === 'false';
+      $('spMine').click(); out.mineBack = !$('spList').hidden && $('spStdEmpty').hidden && !!$('spList').querySelector('li[data-v="blues"]');
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
       set('preset', 'blues'); set('key', 'F');
       out.stays = !pop.hidden; out.song = $('hdrSongName').textContent + ' ' + $('hdrKey').textContent;
@@ -351,7 +360,7 @@ try {
       pill.click(); $('startBtn').click(); out.startCloses = pop.hidden; window.__driller.app.stop(false);
       return out;
     })()`);
-    check(r.startHidden && r.noCard && r.open && r.under && r.focus, `song pill opens the Changes popover under it, no sidebar card: ${JSON.stringify(r)}`);
+    check(r.startHidden && r.noCard && r.open && r.under && r.focus && r.listLit && r.searched && r.picked && r.stdToggle && r.mineBack, `song pill opens the Changes popover under it, no sidebar card: ${JSON.stringify(r)}`);
     check(r.stays && /blues/i.test(r.song) && / in F$/.test(r.song) && r.editor, `the popover picks the song and key, stays open, shows the chord text on screen: ${JSON.stringify(r)}`);
     check(r.pillCloses && r.escCloses && r.outsideCloses && r.startCloses, `closed by the pill, Escape, a press outside, Start: ${JSON.stringify(r)}`);
     if (SHOTS) { await evaluate(`(async () => { document.getElementById('hdrSong').click(); await new Promise((r) => setTimeout(r, 300)); })()`); await shot('songpop'); await evaluate(`document.getElementById('hdrSong').click()`); }
@@ -601,7 +610,10 @@ try {
       const box = $('chartText');
       const before = box.value;
       paste(box, link);
-      const out = { open: $('irealDlg').open, name: $('irlName').textContent, count: $('irlCount').textContent, items: $('irlList').children.length,
+      // nothing picked yet: Open greyed out; a click picks a song and Open lights up
+      const openOff = $('irlOpen').disabled && !$('irlList').querySelector('.on');
+      $('irlList').querySelector('[data-i="0"]').click();
+      const out = { openOff, openOn: !$('irlOpen').disabled, open: $('irealDlg').open, name: $('irlName').textContent, count: $('irlCount').textContent, items: $('irlList').children.length,
         first: $('irlList').querySelector('.on .irl-title').textContent, text: $('irlText').textContent, sheet: $('irlSheet').querySelectorAll('.irl-bar').length,
         boxKept: box.value === before };
       set('irlSearch', 'bossa');
@@ -610,6 +622,11 @@ try {
       out.closed = !$('irealDlg').open;
       out.after = { names: mine(), sum: $('hdrSongName').textContent + ' · ' + $('hdrKey').textContent, written: $('writtenKey').value, text: box.value,
         bars: document.querySelectorAll('#chart .bar').length };
+      // the Changes card's Standards: the playlist's songs, the one open lit; a click on another opens it
+      $('spStd').click();
+      out.std = [...$('spList').querySelectorAll('li[data-s] .irl-title')].map((e) => e.textContent).join();
+      out.stdLit = $('spList').querySelector('li.on .irl-title')?.textContent;
+      $('spMine').click();
       // the same song again: the one saved, not a copy
       $('irealBtn').click();
       out.kept = $('irlName').textContent + ' ' + $('irlCount').textContent;
@@ -626,7 +643,7 @@ try {
       set('preset', '251-long'); set('key', 'C');
       return out;
     })()`);
-    check(r.open && r.name === 'Smoke List' && r.count === '2 songs' && r.items === 2 && r.first === 'Song A'
+    check(r.openOff && r.openOn && r.std === 'Song A,Song B' && r.stdLit === 'Song B' && r.open && r.name === 'Smoke List' && r.count === '2 songs' && r.items === 2 && r.first === 'Song A'
       && r.text === '|: 4/4 Fmaj7 | [1 Gm7 C7 :| [2 Am7 D7 || Bbmaj7 | C7' && r.sheet === 5 && r.boxKept
       && r.found === 'Song B' && r.closed && r.after.names.join() === 'Song B' && r.after.sum === 'Song B · in Dm'
       && r.after.written === 'Dm' && r.after.text === '3/4 Dm7 | Em7 / A7 | Dm6' && r.after.bars === 3
@@ -1265,12 +1282,34 @@ try {
     for (const w of [1440, 800, 620, 390]) {
       await resize(w, 900); await new Promise((r) => setTimeout(r, 300));
       at[w] = await evaluate(`(() => { const a = window.__driller.app; a.setInstrument('bass4'); a.setMode('monitor'); const sec = document.getElementById('secMonitor'); sec.open = true;
-        const head = document.querySelector('.aside-head').getBoundingClientRect(), c = sec.getBoundingClientRect(); const r = { w: Math.round(c.width), gap: Math.round(c.top - head.bottom), vw: innerWidth };
+        // a phone's open card lays out as its parts (a tab and a panel under the strip): its tab's top, its panel's width
+        const tabs = !sec.getBoundingClientRect().width;
+        const head = document.querySelector('.aside-head').getBoundingClientRect(), c = sec.getBoundingClientRect();
+        const phone = getComputedStyle(document.querySelector('.aside-head')).display === 'contents';
+        const top = tabs ? sec.querySelector('summary').getBoundingClientRect().top : c.top, w = tabs ? sec.querySelector('.sec-body').getBoundingClientRect().width : c.width;
+        // a phone: no Setup heading (its head lays out as its parts), the tabs 8px under the sidebar's top
+        const r = { tabs, w: Math.round(w), gap: Math.round(top - (phone ? document.querySelector('aside').getBoundingClientRect().top - 2 : head.bottom)), vw: innerWidth,
+          title: document.querySelector('.aside-title').offsetParent !== null, foldAll: document.getElementById('collapseAll').offsetParent !== null };
         a.setInstrument('piano'); return r; })()`);
     }
+    // a phone: the cards a strip of tabs in one row, one open at a time
+    await resize(390, 900); await new Promise((r) => setTimeout(r, 300));
+    const tabs = await evaluate(`(async () => { const a = window.__driller.app; a.setMode('comping');
+      const $ = (id) => document.getElementById(id), tick = () => new Promise((r) => setTimeout(r, 50));
+      $('secDrill').open = true; await tick(); $('secTime').querySelector('summary').click(); await tick();
+      const shown = [...document.querySelectorAll('details.sec')].filter((d) => d.querySelector('summary').offsetParent);
+      // a tab's outer edge: the card's box, or the open card's own tab (its card has none)
+      const tops = shown.map((d) => Math.round((d.open ? d.querySelector('summary') : d).getBoundingClientRect().top));
+      const r = { n: shown.length, oneRow: new Set(tops).size === 1, open: shown.filter((d) => d.open).map((d) => d.id).join(),
+        ends: shown[0].classList.contains('tab-first') && shown[shown.length - 1].classList.contains('tab-last') };
+      $('secTime').querySelector('summary').click(); await tick(); r.closed = shown.every((d) => !d.open);
+      a.setMode('lines'); return r; })()`);
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    check(tabs.n === 4 && tabs.oneRow && tabs.open === 'secTime' && tabs.ends && tabs.closed, `sidecard: a phone's cards are one row of tabs, one open at a time: ${JSON.stringify(tabs)}`);
     await resize(); await new Promise((r) => setTimeout(r, 300));
     check([1440, 800, 620].every((w) => at[w].w === 305) && at[390].w > 305, `sidecard: an open card 305px wide (a phone: the screen's width): ${JSON.stringify(at)}`);
-    check(Object.values(at).every((x) => x.gap === 10), `sidecard: 10px under Setup at every width: ${JSON.stringify(at)}`);
+    check(Object.values(at).every((x) => x.gap === 10), `sidecard: 10px under Setup at every width (a phone: the tabs at the top): ${JSON.stringify(at)}`);
+    check(at[1440].title && at[1440].foldAll && !at[390].title && !at[390].foldAll, `sidecard: a phone has no Setup heading or fold-all: ${JSON.stringify(at)}`);
   });
 
   // The piano's keys one fixed width at any window size: a wide window centres the piano, a narrow one scrolls it
@@ -4695,8 +4734,14 @@ try {
       out.comping = { shown: !$('scalesBtn').hidden, labels: labels().length };
       $('tabMonitor').click();
       out.card = getComputedStyle($('csCard')).display !== 'none';
-      $('csRoots').querySelector('[data-root=D]').click();
+      // no root picker: the key picked is the chord's root; the qualities a group at a time
+      out.noRoots = !$('csRoots') && !!$('csQuals').querySelector('[data-qg]');
+      $('monKey').value = '2'; $('monKey').dispatchEvent(new Event('change'));
+      $('csQuals').querySelector('[data-qg=Minor]').click();
+      out.groups = [...$('csQuals').querySelectorAll('[data-qg]')].map((b) => b.textContent).join() + ':' + $('csQuals').querySelectorAll('[data-q]').length;
       $('csQuals').querySelector('[data-q=m7]').click();
+      out.history = { clear: $('monClear').closest('.hist-card') !== null, side: !$('secMonitor').contains($('monClear')),
+        title: $('secMonitor').querySelector('.sec-name').textContent, fam: document.querySelector('.mon-scale-lbl').textContent, sub: document.querySelector('#monScale .ms-sub')?.textContent };
       const rows = () => [...$('csList').querySelectorAll('.cs-row b')].map((b) => b.textContent);
       out.dm7 = { sym: S.monCsSym, head: $('csList').querySelector('.cs-head b').textContent, rows: rows(), first: $('csList').querySelector('.cs-row.first small')?.textContent,
         strip: [...$('csList').querySelectorAll('.cs-row')[0].querySelectorAll('.ms-strip i')].map((i) => i.textContent).join(' ') };
@@ -4732,6 +4777,8 @@ try {
       `chordscales: the picker shows each scale's degree strip and its accidentals: ${JSON.stringify(r.pick)}`);
     check(r.off.labels === 0 && r.off.saved === false, `chordscales: Scales off takes them away: ${JSON.stringify(r.off)}`);
     check(r.comping.shown && r.comping.labels > 0, `chordscales: on Comping too: ${JSON.stringify(r.comping)}`);
+    check(r.noRoots && r.groups === 'Major,Minor,Dominant:6' && r.history.clear && r.history.side && r.history.title === 'Key Signature' && r.history.fam === 'Scale Family' && r.history.sub === 'Modes',
+      `chordscales: no root buttons (the key is the root), qualities by group, Clear in History, the card's names: ${JSON.stringify([r.noRoots, r.groups, r.history])}`);
     check(r.card && r.dm7.sym === 'Dm7' && r.dm7.head === 'Dm7' && r.dm7.rows[0] === 'D Dorian' && r.dm7.rows.includes('D Phrygian') && r.dm7.first === 'first choice' && r.dm7.strip === '1 2 ♭3 4 5 6 ♭7',
       `chordscales: the Monitor's reference lists Dm7's scales, Dorian first: ${JSON.stringify(r.dm7)}`);
     check(r.phryg.key === 2 && r.phryg.mode === 'phrygian' && r.phryg.lit === 'D Phrygian', `chordscales: a row becomes the key's scale: ${JSON.stringify(r.phryg)}`);

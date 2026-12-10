@@ -86,12 +86,28 @@ export function sheetHtml(text: string): string {
 /** "C", "Am" as the sidebar writes keys: "C", "A minor". */
 const keyName = (k: string): string => (k.endsWith('m') ? `${noteLbl(k.slice(0, -1))} minor` : noteLbl(k));
 
+/** A song's line under its title: composer, key, style. */
+export const songSub = (s: IRealSong): string => [s.composer, s.key && keyName(s.key), s.style].filter(Boolean).join(' · ');
+
 export class IRealLibrary {
   private list: IRealPlaylist | null = null;
   private shown: number[] = []; // song indexes in the list as filtered
   private sel = -1;
   private text = ''; // the selected song as chart text, '' if it can't be read
   private readonly dlg = $<HTMLDialogElement>('irealDlg');
+
+  /** Called when another playlist is loaded (the Changes card's Standards list follows it). */
+  onChange: () => void = () => {};
+
+  /** The playlist loaded, if any. */
+  get playlist(): IRealPlaylist | null { return this.list; }
+
+  /** Song `i` of the playlist as chart text, or null if it can't be read. */
+  textOf(i: number): string | null {
+    const song = this.list?.songs[i];
+    if (!song) return null;
+    try { return irealToChartText(song.music); } catch { return null; }
+  }
 
   /** `onOpen`: the song picked, and its chart text. */
   constructor(private readonly onOpen: (song: IRealSong, text: string) => void) {
@@ -105,7 +121,11 @@ export class IRealLibrary {
         e.preventDefault();
         const at = this.shown.indexOf(this.sel) + (e.key === 'ArrowDown' ? 1 : -1);
         if (this.shown[at] !== undefined) this.select(this.shown[at], true);
-      } else if (e.key === 'Enter') { e.preventDefault(); this.openSelected(); }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!this.shown.includes(this.sel) && this.shown.length) this.select(this.shown[0], true);
+        this.openSelected();
+      }
     });
     $('irlList').addEventListener('click', (e) => {
       const li = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
@@ -205,6 +225,7 @@ export class IRealLibrary {
     $<HTMLInputElement>('irlSearch').value = '';
     this.sel = -1;
     this.render();
+    this.onChange();
     return true;
   }
 
@@ -229,9 +250,9 @@ export class IRealLibrary {
     $('irlList').innerHTML = this.shown.map((i) => {
       const s = songs[i];
       return `<li data-i="${i}" role="option"><span class="irl-title">${esc(s.title)}</span>`
-        + `<span class="irl-sub">${esc([s.composer, s.key && keyName(s.key), s.style].filter(Boolean).join(' · '))}</span></li>`;
+        + `<span class="irl-sub">${esc(songSub(s))}</span></li>`;
     }).join('');
-    this.select(this.shown.includes(this.sel) ? this.sel : this.shown[0] ?? -1);
+    this.select(this.shown.includes(this.sel) ? this.sel : -1);
   }
 
   private select(i: number, scroll = false): void {
@@ -244,7 +265,13 @@ export class IRealLibrary {
     }
     const song = this.list?.songs[i];
     $<HTMLButtonElement>('irlOpen').disabled = true;
-    if (!song) { $('irlMeta').innerHTML = ''; $('irlSheet').innerHTML = ''; $('irlText').textContent = ''; return; }
+    if (!song) {
+      this.text = '';
+      $('irlMeta').innerHTML = '';
+      $('irlSheet').innerHTML = this.shown.length ? '<p class="help irl-pick">Pick a song to see its chart.</p>' : '';
+      $('irlText').textContent = '';
+      return;
+    }
     $('irlMeta').innerHTML = `<h3>${esc(song.title)}</h3><span class="help">${esc([song.composer, song.key && `in ${keyName(song.key)}`, song.style, song.bpm ? `${song.bpm} bpm` : ''].filter(Boolean).join(' · '))}</span>`;
     try {
       this.text = irealToChartText(song.music);

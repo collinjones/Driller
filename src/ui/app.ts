@@ -46,7 +46,7 @@ import { ChartBuilder } from './chartBuilder';
 import { ChartView } from './chartView';
 import { changeDetail, changeTip, triadGroup, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText } from './report';
 import { abBadge, noteLbl, pretty } from './format';
-import { IRealLibrary } from './irealLibrary';
+import { IRealLibrary, songSub } from './irealLibrary';
 import { hasIRealLink, irealToChartText, looksLikeIReal, type IRealSong } from '../core/ireal';
 import { ruleChips, rulesBody, type RuleSection } from './rules';
 import { gradedBody, gradedRules, gradedStripHtml, type GradedInput } from './graded';
@@ -60,7 +60,7 @@ const OUTSIDE_DEGREES = ['1', 'b2', '2', 'b3', '3', '4', 'b5', '5', 'b6', '6', '
 import { BOX_MAX, BOX_MIN, HAND_FRETS, boxNear, neckBoxes, rootFingering, scaleBoxes, tabHand, type Box, type Spot } from '../core/fretboard';
 import { fretDiagram } from './fretDiagram';
 import { keyScale } from '../core/keyScales';
-import { initPhoneMenu } from './phoneMenu';
+import { initPhoneMenu, PHONE } from './phoneMenu';
 import { ChordMonitor, degreeStrip } from './monitor';
 import { SetupWizard } from './wizard';
 import { LessonsPanel } from './lessons';
@@ -183,6 +183,7 @@ export class App {
   /** The Monitor tab: names the chord held. */
   private monitor!: ChordMonitor;
   private syncFold: () => void = () => {}; // the fold-all icon, set by initSections
+  private markSecEnds: () => void = () => {}; // a phone's card tabs: one open, the strip's ends marked (initSections)
   private chartView = new ChartView($('chart'));
   /** Comping: the last voicing (or miss) on each change, by chart-local beat; kept after Stop for the chart's hover. */
   private playedAt = new Map<number, VoicingEvent>();
@@ -1620,6 +1621,7 @@ export class App {
     if (this.saved.length) group('My progressions', this.saved.map((p) => opt(savedValue(p.id), p.name)));
     sel.append(opt('custom', 'Custom (edit below)'));
     sel.value = this.settings.preset;
+    this.showSongList();
   }
 
   /** Save… for a built-in or the scratch chart; Rename, Duplicate and Delete for a saved one. */
@@ -1628,6 +1630,98 @@ export class App {
     $('progSave').hidden = mine;
     $('progSave').title = this.settings.preset === 'custom' ? 'Save as one of my progressions' : 'Save a copy as one of my progressions';
     for (const id of ['progRename', 'progDup', 'progDelete']) $(id).hidden = !mine;
+    this.showSongList();
+  }
+
+  /** Which list the Changes card shows: the player's sheets, or the standards of the iReal Pro playlist loaded. */
+  private songSrc: 'mine' | 'std' = (() => { try { return localStorage.getItem('driller-changes-src') === 'std' ? 'std' : 'mine'; } catch { return 'mine'; } })();
+
+  /**
+   * The Changes card's list, searched: My sheets (my progressions, the built-ins, the Custom chart; a click picks one, through the
+   * hidden #preset select, so everything that drives it still does), or Standards (the iReal playlist's songs; a click opens one,
+   * as the iReal dialog's Open does). The chart playing is lit.
+   */
+  private showSongList(): void {
+    const std = this.songSrc === 'std';
+    $('spMine').setAttribute('aria-pressed', String(!std));
+    $('spStd').setAttribute('aria-pressed', String(std));
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const words = $<HTMLInputElement>('spSearch').value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (...t: string[]) => { const hay = t.join(' ').toLowerCase(); return words.every((w) => hay.includes(w)); };
+    const row = (attr: string, title: string, sub: string, on: boolean) => `<li ${attr} role="option" aria-selected="${on}"${on ? ' class="on"' : ''}>`
+      + `<span class="irl-title">${esc(title)}</span>${sub ? `<span class="irl-sub">${esc(sub)}</span>` : ''}</li>`;
+    const head = (t: string, extra = '') => `<li class="sp-group" role="presentation"><span>${esc(t)}</span>${extra}</li>`;
+    const none = (t: string) => `<li class="sp-none" role="presentation">${esc(t)}</li>`;
+    const list = this.ireal.playlist;
+    const empty = std && !list;
+    $('spList').hidden = empty;
+    $('spStdEmpty').hidden = !empty;
+    $<HTMLInputElement>('spSearch').placeholder = std ? 'Search title, composer, style' : 'Search my sheets';
+    let html = '';
+    if (!std) {
+      const cur = this.settings.preset;
+      const mine = this.saved.filter((p) => hit(p.name)).map((p) => row(`data-v="${savedValue(p.id)}"`, p.name, p.key ? `in ${keyLbl(p.key)}` : '', savedValue(p.id) === cur));
+      const built = PRESETS.filter((p) => hit(p.name)).map((p) => row(`data-v="${p.id}"`, p.name, '', p.id === cur));
+      const custom = hit('Custom', 'scratch') ? row('data-v="custom"', 'Custom', 'your own chords: edit them with the pencil', cur === 'custom') : '';
+      html += head('My progressions') + (mine.length ? mine.join('') : none(words.length ? 'No match' : 'None saved yet: save a chart, or open a standard'));
+      if (built.length) html += head('Built-in') + built.join('');
+      if (custom) html += head('Scratch') + custom;
+    } else if (list) {
+      const cur = this.savedSelected();
+      const rows = list.songs.flatMap((song, i) => (hit(song.title, song.composer, song.style)
+        ? [row(`data-s="${i}"`, song.title, songSub(song), !!cur && (cur.name === song.title || cur.name.startsWith(`${song.title} (`)))] : []));
+      const count = words.length ? `${rows.length} of ${list.songs.length}` : `${list.songs.length} songs`;
+      html = head(`${list.name} · ${count}`, '<button type="button" data-get>Change playlist</button>') + (rows.length ? rows.join('') : none('No match'));
+    }
+    const ul = $('spList');
+    if (ul.innerHTML !== html) ul.innerHTML = html;
+  }
+
+  /** A row of the Changes card's list clicked: a sheet picked, or a standard opened. */
+  private pickSongRow(li: HTMLElement): void {
+    if (this.session) return;
+    if (li.dataset.v !== undefined) {
+      const sel = $<HTMLSelectElement>('preset');
+      if (sel.value === li.dataset.v) return;
+      sel.value = li.dataset.v;
+      sel.dispatchEvent(new Event('input'));
+      return;
+    }
+    const i = +(li.dataset.s ?? -1);
+    const song = this.ireal.playlist?.songs[i], text = this.ireal.textOf(i);
+    if (!song) return;
+    if (!text) { $('chartErr').textContent = `Can't read “${song.title}” from iReal Pro.`; return; }
+    $('chartErr').textContent = '';
+    this.openIRealSong(song, text);
+  }
+
+  private initSongList(): void {
+    const setSrc = (src: 'mine' | 'std') => {
+      if (this.songSrc === src) return;
+      this.songSrc = src;
+      try { localStorage.setItem('driller-changes-src', src); } catch { /* not kept */ }
+      $<HTMLInputElement>('spSearch').value = '';
+      this.showSongList();
+      $('spList').scrollTop = 0;
+    };
+    $('spMine').addEventListener('click', () => setSrc('mine'));
+    $('spStd').addEventListener('click', () => setSrc('std'));
+    $('spSearch').addEventListener('input', () => { this.showSongList(); $('spList').scrollTop = 0; });
+    $('spSearch').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const li = $('spList').querySelector<HTMLElement>('li[data-v], li[data-s]');
+      if (li) this.pickSongRow(li);
+    });
+    $('spList').addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-get]')) { $('irealBtn').click(); return; }
+      const li = t.closest<HTMLElement>('li[data-v], li[data-s]');
+      if (li) this.pickSongRow(li);
+    });
+    $('spGet').addEventListener('click', () => $('irealBtn').click());
+    this.ireal.onChange = () => this.showSongList();
+    this.showSongList();
   }
 
   private openNameBox(kind: 'save' | 'rename'): void {
@@ -1918,6 +2012,8 @@ export class App {
     if (on) $('soloMixPanel').hidden = true;
     this.real.lock(on);
     if (on) { this.closeNameBox(); this.closeScalePick(); }
+    $('spList').classList.toggle('locked', on);
+    $<HTMLButtonElement>('spGet').disabled = on;
     if (!on) { this.showKeys(); this.showTension(); }
     this.showHandsPreview();
     this.showSegs();
@@ -1933,6 +2029,7 @@ export class App {
     if (savedId(s.preset) !== null && !this.savedSelected()) s.preset = 'custom'; // deleted in another tab
     else if (savedId(s.preset) === null && s.preset !== 'custom' && !PRESETS.some((p) => p.id === s.preset)) s.preset = 'custom';
     this.fillProgressions();
+    this.initSongList();
     fill('feel', FEELS.map((f): [string, string] => [f.id, f.name]));
     fill('soloStyle', SOLO_STYLES.map((st): [string, string] => [st.id, st.name]));
     fill('approach', APPROACHES.map((a): [string, string] => [a.id, a.name]));
@@ -2884,7 +2981,9 @@ export class App {
       b.blur();
       const on = !!pop.hidden;
       show(on);
-      if (on && !this.session) $('preset').focus({ preventScroll: true });
+      // the search, with a mouse (a finger: no keyboard popping up over the list)
+      if (on && !this.session && matchMedia('(pointer: fine)').matches) $('spSearch').focus({ preventScroll: true });
+      if (on) $('spList').querySelector('li.on')?.scrollIntoView({ block: 'nearest' });
     });
     for (const el of [btn, line, pop]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.addEventListener('pointerdown', () => show(false));
@@ -3401,7 +3500,26 @@ export class App {
     }
     // Fold all / open all: one icon in the sidebar's head (and C), showing what a click will do.
     // only the cards this tab shows (the Monitor's card on its tab, the others elsewhere)
-    const secs = (): HTMLDetailsElement[] => [...document.querySelectorAll<HTMLDetailsElement>('details.sec')].filter((el) => el.offsetParent !== null);
+    // (by the summary: an open card on a phone lays out as its parts, so the <details> itself has no box)
+    const secs = (): HTMLDetailsElement[] => [...document.querySelectorAll<HTMLDetailsElement>('details.sec')].filter((el) => el.querySelector('summary')!.offsetParent !== null);
+    // a phone: the cards are a strip of tabs (styles.css), one open at a time; the strip's end tabs marked for their corners
+    const phone = matchMedia(PHONE);
+    const oneOpen = (keep?: HTMLDetailsElement): void => {
+      if (!phone.matches) return;
+      const open = secs().filter((el) => el.open);
+      const stay = keep?.open ? keep : open[0];
+      for (const el of open) if (el !== stay) el.open = false;
+    };
+    const markEnds = (): void => {
+      const shown = secs();
+      for (const el of document.querySelectorAll<HTMLDetailsElement>('details.sec')) {
+        el.classList.toggle('tab-first', el === shown[0]);
+        el.classList.toggle('tab-last', el === shown[shown.length - 1]);
+      }
+    };
+    for (const el of document.querySelectorAll<HTMLDetailsElement>('details.sec')) el.addEventListener('toggle', () => { if (el.open) oneOpen(el); });
+    phone.addEventListener('change', () => { oneOpen(); markEnds(); });
+    this.markSecEnds = () => { oneOpen(); markEnds(); };
     const foldBtn = $('collapseAll');
     const syncFold = (): void => {
       const anyOpen = secs().some((el) => el.open);
@@ -3412,7 +3530,7 @@ export class App {
     };
     const toggleAll = (): void => {
       const open = !secs().some((el) => el.open);
-      for (const el of secs()) el.open = open;
+      for (const el of phone.matches && open ? secs().slice(0, 1) : secs()) el.open = open; // a phone opens the first tab
       syncFold();
     };
     for (const el of document.querySelectorAll('details.sec')) el.addEventListener('toggle', syncFold);
@@ -3428,8 +3546,10 @@ export class App {
       window.scrollTo(0, y);
     };
     for (const el of document.querySelectorAll('details.sec')) el.addEventListener('toggle', remeasure);
-    this.syncFold = syncFold; // a tab change shows other cards
+    this.syncFold = () => { syncFold(); this.markSecEnds(); }; // a tab change shows other cards
     syncFold();
+    oneOpen();
+    markEnds();
     foldBtn.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); toggleAll(); });
     // Compact the sidebar to its icons whenever the player likes (playing always does): a button in its head, or [
     const sideBtn = $('sideFold');

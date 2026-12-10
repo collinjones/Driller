@@ -40,7 +40,7 @@
   .tempo-row .val { min-width: 54px; }
   button.tap { padding: 3px 0; font-size: 12px; border-radius: 6px; width: 52px; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; touch-action: manipulation; } /* one width, whatever the count says */
   button.tap.on { border-color: var(--accent); color: var(--accent); }
-  select, input[type=number], input[type=text], textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+  select, input[type=number], input[type=text], input[type=search], textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
   select { max-width: 190px; }
   input[type=range] { width: 130px; accent-color: var(--accent); }
   textarea { width: 100%; height: 110px; font: 12px/1.5 ui-monospace, Menlo, monospace; resize: vertical; }
@@ -484,6 +484,7 @@ kbd { font: 11px/1 ui-monospace, Menlo, monospace; color: var(--text); border: 1
 .sec-ico { display: inline-flex; color: var(--dim); flex: none; }
 .sec#secDrill .sec-ico, .sec[open] .sec-ico { color: var(--accent); }
 .row-ico { display: inline-flex; color: var(--dim); flex: none; width: 22px; }
+aside .sec-body div.tempo-row[hidden] { display: none; } /* the tempo lives up top (the header); this row stays for what drives its slider */
 aside .tempo-row > label.row-ico { flex: none; }
 aside .tempo-row input[type=range] { flex: 1; width: auto; min-width: 0; }
 aside .tempo-row .bpm { display: inline-flex; align-items: baseline; gap: 4px; color: var(--dim); font-size: 12px; flex: none; }
@@ -952,7 +953,7 @@ dialog { max-width: calc(100vw - 24px); }
 .irl-main-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .irl-main-list button { display: flex; flex-direction: column; align-items: flex-start; padding: 8px 14px; min-width: 130px; }
 .irl-main-list button .irl-sub { font-size: 12px; }
-.irl-body { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 16px; margin-top: 12px; height: min(560px, calc(100vh - 220px)); }
+.irl-body { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; grid-template-rows: minmax(0, 1fr); gap: 16px; margin-top: 12px; height: min(560px, calc(100vh - 220px)); }
 .irl-body[hidden] { display: none; } /* its grid would override the attribute: no list, no search */
 .irl-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .irl-side input { width: 100%; box-sizing: border-box; }
@@ -963,7 +964,11 @@ dialog { max-width: calc(100vw - 24px); }
 .irl-list li.on .irl-sub { color: inherit; opacity: .85; }
 .irl-title { font-weight: 600; font-size: 14px; }
 .irl-sub { font-size: 12px; color: var(--dim); }
-.irl-view { overflow-y: auto; min-height: 0; }
+/* the song's name stays put; a tall chart scrolls inside the sheet, never growing the dialog */
+.irl-view { display: flex; flex-direction: column; min-height: 0; }
+.irl-view > .irl-sheet { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
+.irl-pick { grid-column: 1 / -1; margin: 8px 12px; }
+.irl-sheet:has(.irl-pick) { border-left: none; }
 .irl-meta h3 { margin: 0 0 2px; font-size: 20px; }
 .irl-sheet { display: grid; grid-template-columns: repeat(4, 1fr); margin: 14px 0; border-left: 2px solid var(--text); }
 .irl-bar { position: relative; min-height: 46px; padding: 14px 8px 6px 10px; border-right: 1px solid var(--text); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 15px; }
@@ -980,7 +985,9 @@ dialog { max-width: calc(100vw - 24px); }
 .irl-meter { font-size: 11px; line-height: 1; font-weight: 700; text-align: center; }
 .irl-times { position: absolute; top: 1px; right: 6px; font-size: 11px; }
 .irl-foot { flex: 1; }
-@media (max-width: 700px) { .irl-body { grid-template-columns: 1fr; height: auto; } .irl-list { max-height: 30vh; } .irl-sheet { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { .irl-body { grid-template-columns: 1fr; grid-template-rows: none; height: auto; } .irl-list { max-height: 30vh; } .irl-sheet { grid-template-columns: repeat(2, 1fr); } .irl-view > .irl-sheet { max-height: 45vh; } }
+/* Open greyed out until a song is picked */
+#irealDlg button.primary:disabled { background: var(--panel2); color: var(--dim); border: 1px solid var(--line); cursor: default; }
 @media (max-width: 820px) { .bld-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Hands together: the left hand's keys in the played-left-hand blue, the run in the accent */
@@ -1337,6 +1344,7 @@ body.monitor .monitor-pane#monitorPane { display: grid; grid-template-columns: m
 .mon-alt small, .mon-h small { color: var(--accent); font-family: Georgia, serif; margin-left: 4px; }
 .mon-alt.rootless { border-style: dashed; }
 .mon-alt sup { color: var(--accent); }
+.hist-card .hist-clear { position: absolute; top: 8px; right: 12px; margin: 0; }
 .mon-hist { display: flex; gap: 6px; flex-wrap: wrap; min-height: 30px; align-items: center; }
 
 /* The voicing builder (ui/voicer): the rules on the left, the voicings they give on the right */
@@ -1632,7 +1640,7 @@ body.monitor .monitor-pane#monitorPane { display: grid; grid-template-columns: m
 .ms-fams { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .ms-fam { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 2px 4px; border-radius: 7px; font-size: 11px; color: var(--dim); background: transparent; position: relative; }
 .ms-fam.on { color: var(--text); background: var(--panel2); border-color: var(--accent); }
-.ms-fam.cur::after { content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.ms-fam.cur:not(.on) > span { color: var(--accent); } /* the key's scale's family, while another is browsed: its name lit, not a dot (it sat on the picture) */
 .ms-dots { display: flex; gap: 1px; }
 .ms-dots i { width: 4px; height: 7px; border-radius: 1px; background: var(--line); }
 .ms-dots i.on { background: var(--dim); }
@@ -1662,7 +1670,7 @@ body.monitor .monitor-pane#monitorPane { display: grid; grid-template-columns: m
   html { -webkit-text-size-adjust: 100%; }
   button, select, input, summary, label, a, [data-icon] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   button { padding: 9px 14px; }
-  select, input[type=number], input[type=text] { min-height: 36px; padding: 6px 8px; }
+  select, input[type=number], input[type=text], input[type=search] { min-height: 36px; padding: 6px 8px; }
   .icon-btn, .fold-btn { min-width: 36px; min-height: 36px; }
   input[type=checkbox] { width: 44px; height: 26px; }
   input[type=checkbox]::before { width: 20px; height: 20px; }
@@ -1695,7 +1703,7 @@ header .hdr-transport { margin-left: auto; } /* wrapped to a row of its own, Sta
 .now-song .hs-song.open .hs-caret { transform: rotate(225deg); margin-top: 3px; border-color: var(--accent); }
 .song-line { display: none; } /* a phone's: see the phone header */
 /* the Changes popover: under the song pill, fixed to the screen (placed by initSongPop) */
-.song-pop { position: fixed; right: auto; top: 0; left: 0; width: min(420px, calc(100vw - 16px)); z-index: 60; padding: 12px 14px 10px;
+.song-pop { position: fixed; right: auto; top: 0; left: 0; width: min(460px, calc(100vw - 16px)); z-index: 60; padding: 12px 14px 10px;
   overflow-y: auto; overscroll-behavior: contain; animation: songPopIn .12s ease-out; }
 @keyframes songPopIn { from { opacity: 0; transform: translateY(-4px); } }
 .song-pop .sp-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
@@ -1703,7 +1711,17 @@ header .hdr-transport { margin-left: auto; } /* wrapped to a row of its own, Sta
 .song-pop .sp-head .help { font-size: 11px; margin: 0; }
 .song-pop .sp-ico { display: inline-flex; color: var(--accent); align-self: center; }
 .song-pop .sp-ico svg { width: 15px; height: 15px; }
-.song-pop .preset-row select { font-size: 14px; padding: 6px 8px; }
+.song-pop .preset-row .sp-src { flex: 1; margin: 0; }
+.song-pop .sp-search { width: 100%; box-sizing: border-box; margin: 2px 0 6px; padding: 6px 10px; border-radius: 8px; }
+.song-pop .sp-list { flex: none; height: min(340px, 45vh); margin-bottom: 8px; }
+.sp-list li.sp-group { cursor: default; flex-direction: row; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 10px 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); background: var(--panel2); position: sticky; top: 0; z-index: 1; }
+.sp-list li.sp-group:hover { background: var(--panel2); }
+.sp-list li.sp-group button { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11px; padding: 1px 8px; }
+.sp-list li.sp-none { cursor: default; color: var(--dim); font-size: 13px; }
+.sp-list li.sp-none:hover { background: none; }
+.sp-list.locked li[data-v], .sp-list.locked li[data-s] { opacity: .5; cursor: default; }
+.sp-empty { text-align: center; padding: 28px 12px; height: min(340px, 45vh); box-sizing: border-box; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.sp-empty[hidden] { display: none; }
 .song-pop label.row select { min-width: 120px; }
 .song-pop #chartText { width: 100%; min-height: 140px; box-sizing: border-box; resize: vertical; }
 .song-pop .err:empty { display: none; }
@@ -2103,15 +2121,21 @@ svg.fd .dot.root circle { fill: var(--accent); }
 svg.fd .dot.root text { fill: #0b1320; }
 svg.fd .dot.low { opacity: .3; }
 
-.cs-pick { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-.cs-roots { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; }
-.cs-root, .cs-q { padding: 3px 0; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--dim); font-size: 12px; font-weight: 600; }
-.cs-q { padding: 3px 7px; }
-.cs-root:hover, .cs-q:hover { color: var(--text); background: var(--panel2); }
-.cs-root.on, .cs-q.on { background: var(--accent); border-color: var(--accent); color: #111; }
-.cs-quals { display: flex; flex-direction: column; gap: 4px; }
-.cs-grp { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
-.cs-glbl { width: 64px; flex: none; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; }
+.cs-pick { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 10px; }
+/* a subtitle: Chord Qualities, and the root they're on (the Monitor's key) */
+.cs-sub, .ms-sub { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; }
+.cs-sub { display: flex; align-items: baseline; gap: 8px; }
+.cs-root-note { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11.5px; }
+.ms-sub { margin: 6px 2px 0; }
+.cs-q { padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--dim); font-size: 12px; font-weight: 600; }
+.cs-q:hover { color: var(--text); background: var(--panel2); }
+.cs-q.on { background: var(--accent); border-color: var(--accent); color: #111; }
+.cs-quals { display: flex; flex-direction: column; gap: 6px; }
+/* Major / Minor / Dominant as tabs (the chord's own group dotted), that group's qualities under them */
+.cs-groups { margin: 0; max-width: 360px; }
+.cs-groups button { font-size: 12px; padding: 3px 8px; position: relative; }
+.cs-groups button.own:not([aria-pressed=true]) { color: var(--accent); } /* the chord's own group, while another is browsed */
+.cs-grp { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .cs-type { display: flex; gap: 6px; }
 .cs-type input { flex: 1; min-width: 0; }
 .cs-type input.bad { border-color: var(--bad, #e5534b); }
@@ -2289,19 +2313,44 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   .more-body .popover[hidden] { display: none; }
   /* the Chord card over the solo's staff or the bass line, not squeezed beside it */
   body:is(.follow, .walk-score) main > .now { grid-template-columns: minmax(0, 1fr); }
-  /* the sidebar's folded cards as chips, as many to a row as fit (stretched to fill it); an open card a row of its own */
-  body:not([data-phase=playing]):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; columns: auto; padding: 10px; }
+  /* the sidebar's cards as a strip of tabs, one open at a time (app.ts initSections): every card's summary a tab in one row,
+     the open card's body a full-width panel under it. The open <details> lays out as its parts (display: contents), so its
+     summary sits among the other tabs and its ::details-content takes the next row (order 1) */
+  body:not([data-phase=playing]):not(.side-folded) aside { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: stretch; gap: 0; columns: auto; padding: 10px; }
   body:not([data-phase=playing]):not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
-  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head { margin-bottom: 2px; } /* with the 8px gap: 10px under Setup */
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec:not([open]) { flex: 1 1 auto; width: auto; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] { flex: 0 0 305px; }
-  aside > details.sec:not([open]) > summary { min-height: 36px; padding: 5px 10px; gap: 7px; }
+  /* no Setup heading over the tabs, and no fold-all (a tab folds itself): the strip right under the header, the compact
+     button a square at its end (the head lays out as its parts; order 1 puts its buttons after the tabs, before the panel) */
+  body:not([data-phase=playing]):not(.side-folded) aside { padding-top: 8px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head { display: contents; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-title,
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #collapseAll { display: none; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head .aside-btns { order: 1; flex: none; align-self: stretch; margin-left: 6px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > .aside-head #sideFold { width: 36px; height: auto; align-self: stretch; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec { flex: 1 1 0; min-width: 0; width: auto; max-width: none; border-radius: 0; border: 1px solid var(--line); background: var(--panel); }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec:not([hidden]) + details.sec { margin-left: -1px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open], body.monitor:not([data-phase=playing]):not(.side-folded) aside > details#secMonitor[open] { display: contents; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary {
+    flex: 1 1 0; min-width: 0; position: relative; flex-direction: column; justify-content: center; gap: 1px; min-height: 40px; padding: 4px 4px 3px;
+    border-radius: 0; background: var(--panel); border: none; text-align: center; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary::before { display: none; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-ico svg { width: 14px; height: 14px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-name { font-size: 10px; letter-spacing: .06em; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags { position: absolute; top: 4px; right: 4px; margin: 0; gap: 2px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags .flag { width: 16px; height: 13px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec > summary .sec-flags .flag svg { width: 9px; height: 9px; }
+  /* the first and last tab's outer corners rounded (the strip's ends) */
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-first, body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-first > summary { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-last, body:not([data-phase=playing]):not(.side-folded) aside > details.sec.tab-last > summary { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+  /* a closed tab dim, Drill too (elsewhere always lit): only the open tab reads as picked */
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec#secDrill:not([open]) > summary :is(.sec-name, .sec-ico) { color: var(--dim); }
+  /* the open tab: lit, its panel joined under the strip */
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); margin-left: -1px;
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel2)); }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > summary .sec-name { color: var(--accent); }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open]::details-content {
+    order: 1; flex: 1 0 100%; box-sizing: border-box; margin-top: 8px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); border-radius: 10px; }
+  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] > .sec-body { padding-top: 10px; }
 }
-@media (max-width: 440px) { /* a phone: an open card the screen's width */
-  aside > details.sec[open] { max-width: none; }
-  body:not([data-phase=playing]):not(.side-folded) aside > details.sec[open] { flex: 1 0 100%; }
-}
-
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen
    Keys keep one fixed width (26px a white key), frets a width a finger can read (34px): narrower than that, the strip
    is cropped and scrolls sideways, opening on the middle of the piano and following what's played. */
