@@ -98,6 +98,8 @@ try {
   await sleep(1500);
   // the sidebar eases between its folded and open widths: off here, so a section measures it settled
   await evaluate(`document.head.insertAdjacentHTML('beforeend', '<style>.layout, aside { transition: none !important; }</style>')`);
+  // the app's own eased moves (the tempo pill's width) off, so a size is read as it ends; the tempopill section turns them on to check
+  await evaluate(`document.documentElement.classList.add('reduce-motion')`);
 
   // Every section starts from the same state (built-in ii–V–I in C, 120 bpm, swing, 1 chorus, Lines),
   // so any of them can run alone. Sections that need more set it themselves.
@@ -273,6 +275,15 @@ try {
       out.focused = document.activeElement === $('hdrTempo'); // ready to type
       $('hdrTempo').blur();
       t.value = '120'; t.dispatchEvent(new Event('input'));
+      // opening and closing eased: the pill's width runs from the old to the new, and settles there
+      const html = document.documentElement, pill = $('hdrBpm'), w = () => pill.getBoundingClientRect().width, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      html.classList.remove('reduce-motion');
+      const w0 = w(); $('hdrTempoMode').click(); await sleep(60); const mid = w(), anim = pill.getAnimations().length; await sleep(300); const w1 = w();
+      $('hdrTempoMode').click(); await sleep(60); const midBack = w(); await sleep(300); const w2 = w();
+      html.classList.add('reduce-motion');
+      $('hdrTempoMode').click(); const still = pill.getAnimations().length; $('hdrTempoMode').click();
+      $('hdrTempo').blur();
+      out.eased = { w0, mid, w1, midBack, w2, anim, still };
       return out;
     })()`);
     if (VERBOSE) console.log(r);
@@ -283,6 +294,9 @@ try {
     check(r.follows === '144', `tempopill: the slider follows the tempo set elsewhere: ${r.follows}`);
     check(r.locked === 'true,true', `tempopill: locked while playing: ${r.locked}`);
     check(r.back === 'true,false,false', `tempopill: the metronome again: back to typing: ${r.back}`);
+    const e = r.eased;
+    check(e.anim === 1 && e.w1 > e.w0 + 20 && e.mid > e.w0 && e.mid < e.w1 && e.midBack < e.w1 && e.midBack > e.w2 && Math.abs(e.w2 - e.w0) < 1 && e.still === 0,
+      `tempopill: opening and closing ease the pill's width, and settle (none with reduced motion): ${JSON.stringify(e)}`);
     if (SHOTS) {
       await evaluate(`document.getElementById('hdrTempoMode').click()`);
       await shot('tempopill');

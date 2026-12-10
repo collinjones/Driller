@@ -2829,11 +2829,22 @@ export class App {
       mode.setAttribute('aria-pressed', String(on));
       slide.value = slider.value;
     };
+    // the pill opening and closing: its width eased from the old to the new (layout settles at once; the animation only draws it)
+    const pill = $('hdrBpm');
+    let grow: Animation | null = null;
     mode.addEventListener('click', () => {
+      const from = pill.getBoundingClientRect().width;
+      grow?.cancel();
       this.settings.tempoSlide = !this.settings.tempoSlide;
       saveSettings(this.settings);
       showMode();
-      if (this.settings.tempoSlide) slide.focus(); else box.focus();
+      if (this.settings.tempoSlide) slide.focus({ preventScroll: true }); else box.focus({ preventScroll: true });
+      const to = pill.getBoundingClientRect().width;
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion');
+      if (still || Math.abs(to - from) < 2 || !pill.animate) return;
+      grow = pill.animate([{ width: `${from}px`, flex: 'none', overflow: 'hidden' }, { width: `${to}px`, flex: 'none', overflow: 'hidden' }],
+        { duration: 220, easing: 'cubic-bezier(.2, .7, .3, 1)' });
+      grow.onfinish = grow.oncancel = () => { grow = null; };
     });
     slide.addEventListener('input', () => {
       if (slide.value === slider.value) return;
