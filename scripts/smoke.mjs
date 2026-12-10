@@ -1015,13 +1015,19 @@ try {
       $('stepNext').click(); await sleep(150);
       const step = { h: Math.round(card.getBoundingClientRect().height), next: rect('nextChord'), stepper: rect('stepper'), targets: rect('targets'), nextText: $('nextChord').firstChild ? (() => { const rg = document.createRange(); rg.selectNodeContents($('nextChord')); return rg.getBoundingClientRect().right; })() : 0 };
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await sleep(50);
+      // the sidebar's tabs: one row (Drill, Time, Auto-play side by side), stopped and playing alike
+      const tabs = () => { const ss = [...document.querySelectorAll('aside > details.sec')].filter((d) => d.offsetParent).map((d) => d.querySelector('summary').getBoundingClientRect());
+        return { n: ss.length, oneRow: ss.length > 1 && ss.every((x) => Math.abs(x.top - ss[0].top) < 2), h: Math.round(document.querySelector('aside').getBoundingClientRect().height) }; };
+      const tabsStopped = tabs();
       $('startBtn').click(); await sleep(2500);
-      const playH = Math.round(card.getBoundingClientRect().height);
+      const playH = Math.round(card.getBoundingClientRect().height), tabsPlaying = tabs();
       app.stop(false); await sleep(100);
       app.setInstrument('piano'); app.setMode('play');
-      return { h: step.h, playH, besideNext: step.stepper.top < step.next.bottom && step.stepper.bottom > step.next.top, clearOfText: step.stepper.left > step.nextText + 4, clearOfTargets: step.stepper.bottom <= step.targets.top + 1 };
+      return { tabsStopped, tabsPlaying, h: step.h, playH, besideNext: step.stepper.top < step.next.bottom && step.stepper.bottom > step.next.top, clearOfText: step.stepper.left > step.nextText + 4, clearOfTargets: step.stepper.bottom <= step.targets.top + 1 };
     })()`);
     await resize(); await new Promise((r) => setTimeout(r, 300));
+    check(r.tabsStopped.oneRow && r.tabsPlaying.oneRow && r.tabsPlaying.n === r.tabsStopped.n && Math.abs(r.tabsPlaying.h - r.tabsStopped.h) <= 2,
+      'walking on a phone: Start keeps the sidebar\'s tabs in one row: ' + JSON.stringify({ stopped: r.tabsStopped, playing: r.tabsPlaying }));
     check(r.h < 190 && Math.abs(r.h - r.playH) <= 2 && r.besideNext && r.clearOfText && r.clearOfTargets, 'walking on a phone: a short Chord card, one height stopped and playing, the stepper beside next: ' + JSON.stringify(r));
   });
 
