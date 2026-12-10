@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop'];
+const SECTIONS = ['lines', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -251,7 +251,7 @@ try {
     })()`);
     if (VERBOSE) console.log(r);
     check(r.open > 250 && r.folded.w === 56 && r.folded.cls && r.folded.saved === true && r.folded.pressed === 'true', `compact button folds the sidebar to icons, saved: ${JSON.stringify(r)}`);
-    check(r.folded.btnShown && r.folded.titleHidden && r.folded.icons >= 4, `folded strip: section icons and the unfold button: ${JSON.stringify(r.folded)}`);
+    check(r.folded.btnShown && r.folded.titleHidden && r.folded.icons >= 3, `folded strip: section icons and the unfold button: ${JSON.stringify(r.folded)}`);
     check(r.back.w > 250 && !r.back.cls && r.back.saved === false, `the button unfolds it again: ${JSON.stringify(r.back)}`);
     check(r.key === 56 && r.keyBack > 250, `[ folds and unfolds: ${r.key} ${r.keyBack}`);
   });
@@ -314,6 +314,32 @@ try {
     check(r.key === 'in F' && r.bpm === '120' && r.typed === '150,150,150' && r.follows === '132' && r.locked && r.monitorHidden,
       `header key and tempo, typed and followed, locked while playing, gone on the Monitor: ${JSON.stringify(r)}`);
     check(r.words === 0 && r.autoOff && r.autoOn && r.reharm === 'true,true', `folded cards: lights, no words: ${JSON.stringify(r)}`);
+  });
+
+  // The song pill opens the Changes popover under it: the progression, key and chord text; closed by the pill, Escape, a press outside, Start
+  await section('songpop', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), pop = $('songPop'), pill = $('hdrSong');
+      const out = { startHidden: pop.hidden, noCard: !document.querySelector('aside [data-sec="changes"]') };
+      pill.click(); await new Promise((r) => requestAnimationFrame(r));
+      const pb = pill.getBoundingClientRect(), b = pop.getBoundingClientRect();
+      out.open = !pop.hidden && pill.getAttribute('aria-expanded') === 'true';
+      out.under = b.top >= pb.bottom && b.top - pb.bottom < 20 && b.left >= 0 && b.right <= innerWidth;
+      out.focus = document.activeElement === $('preset');
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('preset', 'blues'); set('key', 'F');
+      out.stays = !pop.hidden; out.song = $('hdrSongName').textContent + ' ' + $('hdrKey').textContent;
+      $('editChords').click(); out.editor = !$('chartEditor').hidden && pop.getBoundingClientRect().bottom <= innerHeight; $('editChords').click();
+      pill.click(); out.pillCloses = pop.hidden;
+      pill.click(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); out.escCloses = pop.hidden;
+      pill.click(); document.querySelector('main, .layout').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); out.outsideCloses = pop.hidden;
+      pill.click(); $('startBtn').click(); out.startCloses = pop.hidden; window.__driller.app.stop(false);
+      return out;
+    })()`);
+    check(r.startHidden && r.noCard && r.open && r.under && r.focus, `song pill opens the Changes popover under it, no sidebar card: ${JSON.stringify(r)}`);
+    check(r.stays && /blues/i.test(r.song) && / in F$/.test(r.song) && r.editor, `the popover picks the song and key, stays open, shows the chord text on screen: ${JSON.stringify(r)}`);
+    check(r.pillCloses && r.escCloses && r.outsideCloses && r.startCloses, `closed by the pill, Escape, a press outside, Start: ${JSON.stringify(r)}`);
+    if (SHOTS) { await evaluate(`(async () => { document.getElementById('hdrSong').click(); await new Promise((r) => setTimeout(r, 300)); })()`); await shot('songpop'); await evaluate(`document.getElementById('hdrSong').click()`); }
   });
 
   // The Range control over the chart: the piano's handles while on, presets from its ▾ menu
@@ -630,6 +656,41 @@ try {
     check(r.pasted, `Paste link reads the copied link: ${JSON.stringify(r)}`);
     check(r.refused && r.typing && r.boxed, `the clipboard refused: the box shows, typing in it does nothing, a link pasted in it loads: ${JSON.stringify(r)}`);
     check(r.dropped, `a link dropped on the dialog loads: ${JSON.stringify(r)}`);
+  });
+
+  // iReal Pro's playlists: its page fetched (stubbed here), each playlist on it a button that loads it; unreachable, a message
+  await section('irealmain', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      localStorage.removeItem('driller-ireal');
+      const link = (name, n) => 'irealbook://' + encodeURIComponent(Array.from({ length: n }, (_, i) => 'Song ' + i + '=Smith John=Medium Swing=F=n=[T44F^7 |C7 Z').join('===') + '===' + name);
+      const page = '<a href="' + link('Jazz 1460', 3) + '">Jazz 1460</a><a href="' + link('Blues 50', 2) + '">Blues 50</a>';
+      const realFetch = window.fetch;
+      const out = { urls: [] };
+      window.fetch = async () => { throw new TypeError('Failed to fetch'); };
+      $('irealBtn').click(); await sleep(30);
+      $('irlMain').click(); await sleep(50);
+      out.failed = !$('irlErr').hidden && $('irlErr').textContent.includes('irealpro.com/main-playlists') && $('irlMainRow').hidden;
+      window.fetch = async (url) => { out.urls.push(String(url)); return new Response(page); };
+      $('irlMain').click(); await sleep(50);
+      out.listed = [...$('irlMainList').querySelectorAll('button')].map((b) => b.textContent).join('|');
+      out.shown = !$('irlMainRow').hidden && $('irlErr').hidden;
+      $('irlMainList').querySelector('[data-m="0"]').click(); await sleep(30);
+      out.loaded = $('irlName').textContent + ' ' + $('irlCount').textContent;
+      out.rowGone = $('irlMainRow').hidden;
+      $('irlMain').click(); await sleep(30); // fetched once: the list again without a second fetch
+      $('irlMainList').querySelector('[data-m="1"]').click(); await sleep(30);
+      out.second = $('irlName').textContent;
+      window.fetch = realFetch;
+      $('irlClose').click();
+      localStorage.removeItem('driller-ireal');
+      return out;
+    })()`);
+    check(r.failed, `unreachable: says so, with the page to copy from: ${JSON.stringify(r)}`);
+    check(r.shown && r.listed === 'Jazz 14603 songs|Blues 502 songs' && r.urls.join() === 'https://www.irealpro.com/main-playlists/',
+      `the main playlists listed from irealpro.com: ${JSON.stringify(r)}`);
+    check(r.loaded === 'Jazz 1460 3 songs' && r.rowGone && r.second === 'Blues 50' && r.urls.length === 1,
+      `a playlist picked loads; the list is fetched once: ${JSON.stringify(r)}`);
   });
 
   // Custom chart keys: an edited built-in stays written in the key it showed (C here), chosen with Written in, played in another key; the text stays as written

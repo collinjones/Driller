@@ -84,6 +84,20 @@ export function parseIReal(text: string): IRealPlaylist | null {
   return songs.length ? { name: name || (songs.length === 1 ? songs[0].title : 'iReal Pro playlist'), songs } : null;
 }
 
+/** A playlist link found on a page: its name, how many songs, the link itself. */
+export interface IRealLinkInfo { name: string; count: number; link: string }
+
+/** Every iReal link in `text` (a web page listing playlists, such as irealpro.com's main playlists), in order, each read
+ *  only as far as its name and song count; links that hold no songs are left out. */
+export function irealLinks(text: string): IRealLinkInfo[] {
+  const out: IRealLinkInfo[] = [];
+  for (const m of text.matchAll(new RegExp(LINK.source, 'g'))) {
+    const pl = parseIReal(m[0]);
+    if (pl) out.push({ name: pl.name, count: pl.songs.length, link: m[0] });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- the music string
 
 /** iReal's chord: root, quality, an optional slash bass. */

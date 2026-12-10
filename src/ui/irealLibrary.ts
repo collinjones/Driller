@@ -1,12 +1,15 @@
 // iReal Pro songs: a playlist (an irealb:// link, pasted or in an export file) browsed and searched, each song
 // shown as a lead sheet as the app reads it, and opened as one of the player's progressions.
 // The reading is core/ireal; this is the dialog and the sheet. The last playlist loaded is kept for next time.
-import { irealToChartText, parseIReal, type IRealPlaylist, type IRealSong } from '../core/ireal';
+import { irealLinks, irealToChartText, parseIReal, type IRealLinkInfo, type IRealPlaylist, type IRealSong } from '../core/ireal';
+import { fetchText } from '../platform/http';
 import { noteLbl, pretty } from './format';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const STORE = 'driller-ireal';
+/** iReal Pro's page of its main playlists (Jazz 1460, Brazilian 220, Latin 50, Blues 50, Pop 400, Country 50), each a link. */
+export const MAIN_PLAYLISTS = 'https://www.irealpro.com/main-playlists/';
 
 /** A bar of the sheet: its chords (/ and , holds as written), meter where it changes, repeat signs and endings. */
 export interface SheetBar {
@@ -108,6 +111,14 @@ export class IRealLibrary {
     // Paste link: the clipboard read in one tap (Safari asks with its Paste bubble, Chrome once for permission); where the
     // browser won't, the box to long-press and paste into instead
     $('irlPaste').addEventListener('click', () => void this.pasteClipboard());
+    // iReal Pro's playlists: its page fetched (a phone can't copy an irealb:// link: tapping one opens iReal Pro), each
+    // playlist on it a button
+    $('irlMain').addEventListener('click', () => void this.showMain());
+    $('irlMainList').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-m]');
+      const pl = b && this.main?.[+b.dataset.m!];
+      if (pl && this.load(pl.link, pl.name)) $<HTMLInputElement>('irlSearch').focus();
+    });
     const box = $<HTMLTextAreaElement>('irlBox');
     box.addEventListener('input', () => {
       const t = box.value.trim();
@@ -154,6 +165,34 @@ export class IRealLibrary {
     this.load(text, 'what you copied');
   }
 
+  /** iReal Pro's main playlists, once fetched; and whether their row is up. */
+  private main: IRealLinkInfo[] | null = null;
+  private mainWanted = false;
+
+  private async showMain(): Promise<void> {
+    this.mainWanted = true;
+    $('irlErr').hidden = true;
+    const row = $('irlMainRow'), msg = $('irlMainMsg'), list = $('irlMainList');
+    row.hidden = false;
+    if (!this.main) {
+      msg.textContent = 'Getting the playlists from irealpro.com…';
+      list.innerHTML = '';
+      try {
+        const found = irealLinks(await fetchText(MAIN_PLAYLISTS));
+        if (found.length) this.main = found;
+      } catch { /* offline, or a browser refusing the page: said below */ }
+      if (!this.main) {
+        msg.textContent = '';
+        row.hidden = true;
+        this.mainWanted = false;
+        this.error(`Couldn't get the playlists from irealpro.com${navigator.onLine === false ? ': no connection' : ''}. On a computer, open ${MAIN_PLAYLISTS}, right-click a playlist, Copy Link, then Paste link here.`);
+        return;
+      }
+    }
+    msg.textContent = 'Pick a playlist:';
+    list.innerHTML = this.main.map((p, i) => `<button type="button" data-m="${i}"><span class="irl-title">${esc(p.name)}</span><span class="irl-sub">${p.count} songs</span></button>`).join('');
+  }
+
   private error(msg: string): void {
     const err = $('irlErr');
     err.textContent = msg;
@@ -169,11 +208,12 @@ export class IRealLibrary {
     const list = parseIReal(text);
     const err = $('irlErr');
     if (!list) {
-      this.error(`No iReal Pro songs in ${from}. Copy a playlist's irealb:// link (press and hold it, then Copy Link) and paste it, or open an iReal Pro HTML export.`);
+      this.error(`No iReal Pro songs in ${from}. Pick one of iReal Pro's playlists, paste a playlist's irealb:// link, or open an iReal Pro HTML export.`);
       return false;
     }
     err.hidden = true;
     this.boxWanted = false;
+    this.mainWanted = false;
     this.list = list;
     try {
       localStorage.setItem(STORE, /irealb(?:ook)?:\/\/[^"'\s<>\\{}]+/.exec(text)![0]);
@@ -190,6 +230,7 @@ export class IRealLibrary {
     $('irlBody').hidden = !has;
     $('irlEmpty').hidden = has;
     $('irlBoxRow').hidden = has && !this.boxWanted;
+    $('irlMainRow').hidden = !this.mainWanted;
     this.filter();
   }
 

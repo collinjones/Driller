@@ -59,7 +59,33 @@
     <button id="settingsBtn" class="icon-btn ghost" data-icon="gear" title="Settings: MIDI, latency, space bar" aria-label="Settings"><span class="wiz-lbl">Settings</span></button>
   </div>
   <div class="now-song" id="nowSong">
-    <button type="button" id="hdrSong" class="hs-song" data-tip="The changes and their key: click to pick others"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span></button>
+    <button type="button" id="hdrSong" class="hs-song" aria-haspopup="dialog" aria-expanded="false" data-tip="The changes and their key: click to pick others, change the key or edit the chords"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
+    <div id="songPop" class="card popover song-pop" role="dialog" aria-label="Changes" hidden>
+      <div class="sp-head"><span class="sp-ico" data-icon="bars"></span><h3>Changes</h3><span class="help">the chords you play over, and their key</span></div>
+        <div class="row preset-row"><select id="preset" aria-label="Progression"></select>
+          <span id="progActions" class="icon-actions">
+            <button id="editChords" class="icon-btn" data-icon="pencil" aria-pressed="false" aria-expanded="false" title="Edit the chords" aria-label="Edit the chords"></button>
+            <button id="buildChords" class="icon-btn" data-icon="grid" title="Chart builder: chords beat by beat, bar by bar, any meter" aria-label="Chart builder"></button>
+            <button id="irealBtn" class="icon-btn" data-icon="book" title="iReal Pro songs: open a playlist, pick a chart" aria-label="iReal Pro songs"></button>
+            <button id="progSave" class="icon-btn" data-icon="save" title="Save as one of my progressions" aria-label="Save"></button>
+            <button id="progRename" class="icon-btn" data-icon="rename" title="Rename" aria-label="Rename"></button>
+            <button id="progDup" class="icon-btn" data-icon="copy" title="Duplicate" aria-label="Duplicate"></button>
+            <button id="progDelete" class="icon-btn danger" data-icon="trash" title="Delete" aria-label="Delete"></button>
+          </span></div>
+        <label class="row" id="writtenRow" hidden title="The key the chords are written in"><span>Written in</span><select id="writtenKey"></select></label>
+        <label class="row" title="The key to play in"><span>Key</span><select id="key"></select></label>
+        <form id="progNameRow" class="prog-name" hidden>
+          <input id="progName" type="text" maxlength="60" placeholder="Name" aria-label="Progression name" autocomplete="off">
+          <button id="progNameOk" type="submit">Save</button>
+          <button id="progNameCancel" type="button">Cancel</button>
+        </form>
+        <div id="chartEditor" hidden>
+          <textarea id="chartText" spellcheck="false"></textarea>
+          <div class="help cheat"><span><code>|</code> bar</span><span><code>%</code> repeat bar</span><span><code>Dm7 G7</code> 2 beats each</span><span><code>C / F G</code> a beat each token, <code>/</code> holds</span><span><code>C , G</code> <code>,</code> holds half a beat: G on 2&amp;</span><span><code>3/4</code> meter from here</span><span><code>|: … :| x3</code> repeat, <code>[1</code> <code>[2</code> endings</span></div>
+        </div>
+        <div id="chartErr" class="err"></div>
+    </div>
+  
     <div class="hs-bpm" id="hdrBpm"><button type="button" id="hdrTempoMode" class="hs-ico hs-metro" data-icon="metronome" aria-pressed="false" aria-label="Tempo: slider or typing" data-tip="Tempo: click the metronome to switch between typing a number and a slider (the Time card has Tap)"></button><input id="hdrTempoSlide" type="range" min="40" max="260" step="1" aria-label="Tempo" hidden><input id="hdrTempo" type="number" min="40" max="260" step="1" inputmode="numeric" aria-label="Tempo in bpm"><span>bpm</span><button type="button" id="hdrMetro" class="hs-play" aria-pressed="false" aria-label="Metronome: play" data-tip="Metronome: a click on every beat at this tempo, on its own (Start's band has its own count)"></button><button type="button" id="hdrTap" class="hs-tap" data-tip="Tap tempo: tap at least twice in time to set the tempo">Tap</button></div>
   </div>
   <div class="spacer"></div>
@@ -188,34 +214,6 @@
           <div id="lhDesc" class="tip-src"></div>
           <div class="rule-chips" id="lhRules" role="group" aria-label="Left-hand rules: click for examples" hidden></div>
         </div>
-      </div>
-    </details>
-
-    <details class="sec" id="secChanges" data-sec="changes">
-      <summary><span class="sec-ico" data-icon="bars" data-tip="Changes: the chords you play over, and their key"></span><span class="sec-name">Changes</span></summary>
-      <div class="sec-body">
-        <div class="row preset-row"><select id="preset" aria-label="Progression"></select>
-          <span id="progActions" class="icon-actions">
-            <button id="editChords" class="icon-btn" data-icon="pencil" aria-pressed="false" aria-expanded="false" title="Edit the chords" aria-label="Edit the chords"></button>
-            <button id="buildChords" class="icon-btn" data-icon="grid" title="Chart builder: chords beat by beat, bar by bar, any meter" aria-label="Chart builder"></button>
-            <button id="irealBtn" class="icon-btn" data-icon="book" title="iReal Pro songs: open a playlist, pick a chart" aria-label="iReal Pro songs"></button>
-            <button id="progSave" class="icon-btn" data-icon="save" title="Save as one of my progressions" aria-label="Save"></button>
-            <button id="progRename" class="icon-btn" data-icon="rename" title="Rename" aria-label="Rename"></button>
-            <button id="progDup" class="icon-btn" data-icon="copy" title="Duplicate" aria-label="Duplicate"></button>
-            <button id="progDelete" class="icon-btn danger" data-icon="trash" title="Delete" aria-label="Delete"></button>
-          </span></div>
-        <label class="row" id="writtenRow" hidden title="The key the chords are written in"><span>Written in</span><select id="writtenKey"></select></label>
-        <label class="row" title="The key to play in"><span>Key</span><select id="key"></select></label>
-        <form id="progNameRow" class="prog-name" hidden>
-          <input id="progName" type="text" maxlength="60" placeholder="Name" aria-label="Progression name" autocomplete="off">
-          <button id="progNameOk" type="submit">Save</button>
-          <button id="progNameCancel" type="button">Cancel</button>
-        </form>
-        <div id="chartEditor" hidden>
-          <textarea id="chartText" spellcheck="false"></textarea>
-          <div class="help cheat"><span><code>|</code> bar</span><span><code>%</code> repeat bar</span><span><code>Dm7 G7</code> 2 beats each</span><span><code>C / F G</code> a beat each token, <code>/</code> holds</span><span><code>C , G</code> <code>,</code> holds half a beat: G on 2&amp;</span><span><code>3/4</code> meter from here</span><span><code>|: … :| x3</code> repeat, <code>[1</code> <code>[2</code> endings</span></div>
-        </div>
-        <div id="chartErr" class="err"></div>
       </div>
     </details>
 
@@ -523,20 +521,20 @@
 
 <dialog id="irealDlg" aria-label="iReal Pro songs">
   <div class="bld-head"><h2 id="irlName">iReal Pro songs</h2><span class="help" id="irlCount"></span>
-    <span class="irl-get"><button type="button" id="irlPaste" class="primary" title="Read an irealb:// link you copied">Paste link</button><label class="irl-file" title="An iReal Pro export: Share › HTML (or a text file with the link)"><input type="file" id="irlFile" accept=".html,.htm,.txt,.rtf,text/*">Open a file…</label></span></div>
+    <span class="irl-get"><button type="button" id="irlMain" title="Jazz 1460 and iReal Pro's other main playlists, straight from irealpro.com">iReal Pro's playlists</button><button type="button" id="irlPaste" class="primary" title="Read an irealb:// link you copied">Paste link</button><label class="irl-file" title="An iReal Pro export: Share › HTML (or a text file with the link)"><input type="file" id="irlFile" accept=".html,.htm,.txt,.rtf,text/*">Open a file…</label></span></div>
   <p class="err" id="irlErr" hidden></p>
   <div id="irlEmpty" class="help irl-empty">
     <p>Charts from iReal Pro play here as they are: repeats, endings, D.C. and codas written out, each chord where it falls in the bar.</p>
     <ol class="irl-steps">
-      <li>Find a playlist's link: on the iReal Pro forums (Jazz 1460 and the rest), or in iReal Pro, Share › Copy link.</li>
-      <li>Copy it: on a phone, press and hold the link, then Copy Link.</li>
-      <li>Come back here and tap <b>Paste link</b>.</li>
+      <li>For Jazz 1460 and iReal Pro's other main playlists, tap <b>iReal Pro's playlists</b> and pick one.</li>
+      <li>Any other playlist: copy its irealb:// link (on a computer, right-click it, Copy Link), then tap <b>Paste link</b>.</li>
     </ol>
     <p>Or open an iReal Pro HTML export with <b>Open a file…</b>, or drop the file or the link onto this window. The playlist is kept for next time.</p>
   </div>
   <div class="irl-box" id="irlBoxRow" hidden>
     <textarea id="irlBox" rows="2" placeholder="…or press and hold here, then Paste" aria-label="Paste an irealb:// link here" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
   </div>
+  <div class="irl-main" id="irlMainRow" hidden><span class="help" id="irlMainMsg"></span><div class="irl-main-list" id="irlMainList"></div></div>
   <div class="irl-body" id="irlBody" hidden>
     <div class="irl-side"><input type="search" id="irlSearch" placeholder="Search title, composer, style" autocomplete="off" aria-label="Search songs"><ul id="irlList" class="irl-list" role="listbox" aria-label="Songs"></ul></div>
     <div class="irl-view"><div class="irl-meta" id="irlMeta"></div><div class="irl-sheet" id="irlSheet"></div>

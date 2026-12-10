@@ -939,7 +939,8 @@ dialog { max-width: calc(100vw - 24px); }
 .bld-foot .err { flex: 1; min-height: 0; }
 /* iReal Pro songs */
 #irealDlg { width: min(1040px, calc(100vw - 24px)); }
-.irl-get { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+#irealDlg .bld-head { flex-wrap: wrap; row-gap: 8px; }
+.irl-get { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .irl-get button { padding: 5px 12px; font-size: 13px; white-space: nowrap; }
 .irl-steps { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .irl-box textarea { width: 100%; box-sizing: border-box; margin-top: 6px; resize: none; font: inherit; font-size: 14px; padding: 10px 12px;
@@ -950,6 +951,10 @@ dialog { max-width: calc(100vw - 24px); }
 .irl-file:hover { background: var(--panel2); }
 .irl-file input { display: none; }
 .irl-empty { margin: 14px 0; max-width: 60ch; }
+.irl-main { margin: 12px 0 4px; display: flex; flex-direction: column; gap: 8px; }
+.irl-main-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.irl-main-list button { display: flex; flex-direction: column; align-items: flex-start; padding: 8px 14px; min-width: 130px; }
+.irl-main-list button .irl-sub { font-size: 12px; }
 .irl-body { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 16px; margin-top: 12px; height: min(560px, calc(100vh - 220px)); }
 .irl-body[hidden] { display: none; } /* its grid would override the attribute: no list, no search */
 .irl-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -1677,6 +1682,22 @@ header .hdr-transport { margin-left: auto; } /* wrapped to a row of its own, Sta
 .now-song .hs-song b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .now-song .hs-key { color: var(--accent); font-weight: 700; white-space: nowrap; }
 .now-song .hs-key[hidden] { display: none; }
+.now-song .hs-caret { flex: none; width: 6px; height: 6px; margin: -3px 1px 0 1px; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s, margin .15s; }
+.now-song .hs-song.open { border-color: var(--accent); }
+.now-song .hs-song.open .hs-caret { transform: rotate(225deg); margin-top: 3px; border-color: var(--accent); }
+/* the Changes popover: under the song pill, fixed to the screen (placed by initSongPop) */
+.song-pop { position: fixed; right: auto; top: 0; left: 0; width: min(420px, calc(100vw - 16px)); z-index: 60; padding: 12px 14px 10px;
+  overflow-y: auto; overscroll-behavior: contain; animation: songPopIn .12s ease-out; }
+@keyframes songPopIn { from { opacity: 0; transform: translateY(-4px); } }
+.song-pop .sp-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.song-pop .sp-head h3 { margin: 0; }
+.song-pop .sp-head .help { font-size: 11px; margin: 0; }
+.song-pop .sp-ico { display: inline-flex; color: var(--accent); align-self: center; }
+.song-pop .sp-ico svg { width: 15px; height: 15px; }
+.song-pop .preset-row select { font-size: 14px; padding: 6px 8px; }
+.song-pop label.row select { min-width: 120px; }
+.song-pop #chartText { width: 100%; min-height: 140px; box-sizing: border-box; resize: vertical; }
+.song-pop .err:empty { display: none; }
 .now-song .hs-ico { display: inline-flex; color: var(--dim); flex: none; }
 .now-song .hs-ico svg { width: 15px; height: 15px; }
 .now-song .hs-bpm { flex: none; color: var(--dim); font-size: 11px; padding: 4px 9px; gap: 4px; }
