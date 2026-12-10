@@ -104,7 +104,7 @@
 
   /* the chart reads as a lead sheet: bar lines, not boxes; the whole tune at once (scrolls only while playing) */
   .chart .bar.joined { grid-column: span var(--span, 1); }
-  .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; /* as wide as the cards: its last bar line on their edge */ max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overscroll-behavior: contain; }
+  .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; /* as wide as the cards: its last bar line on their edge */ max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; } /* scrolls up and down only: never panned sideways */
   .bar { --bl: 0px; --br: 1px; position: relative; border-right: 1px solid #47505d; padding: 6px 12px 4px; transition: background .12s; }
   .bar.row-start { --bl: 1px; border-left: 1px solid #47505d; }
   .bar:last-child { --br: 4px; border-right: 4px double #47505d; } /* the end of the tune */
