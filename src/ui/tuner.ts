@@ -81,21 +81,18 @@ export class Tuner {
   }
 
   /**
-   * The header's Tuner button: opens the Input & tuner card under it, from any tab (the card itself, moved there
-   * while open and back to the Monitor after). Closed by the button again, Escape or a click elsewhere.
+   * The header's Tuner button: opens the Input & tuner card under it, from any tab (the Monitor too). Closed by the
+   * button again, Escape or a click elsewhere.
    */
   private initPopover(): void {
-    const btn = $('tunerBtn'), pop = $('tunerPop'), panel = $('tunerPanel');
-    const home = panel.parentElement!, after = panel.nextSibling;
+    const btn = $('tunerBtn'), pop = $('tunerPop');
     const close = () => {
       if (pop.hidden) return;
       pop.hidden = true;
       btn.setAttribute('aria-expanded', 'false');
-      home.insertBefore(panel, after);
     };
     btn.addEventListener('click', () => {
       if (!pop.hidden) { close(); return; }
-      pop.appendChild(panel);
       pop.hidden = false;
       btn.setAttribute('aria-expanded', 'true');
       btn.blur();

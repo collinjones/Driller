@@ -775,6 +775,9 @@ body.together .bar.cur { background: #16282d; }
 body.follow .feedback .fb-main, body.follow .feedback .fb-sub, body.follow .feedback .fb-fig, body.follow .feedback .timing { display: none; }
 body.follow .graded { display: none; }
 body.follow main > .now { grid-template-columns: minmax(200px, .5fr) 2fr; }
+/* no Feedback card: it shows only as a staff (Lines' solo, Walking's bass line); elsewhere the Chord card has the row */
+body:not(.follow):not(.walk-score) main > .now > .feedback { display: none; }
+body:not(.follow):not(.walk-score) main > .now { grid-template-columns: minmax(0, 1fr); }
 body.follow .chordbox .chord-name, body.follow .chordbox #chordName { overflow-wrap: anywhere; }
 .feedback .score-words { position: absolute; top: 8px; right: 12px; }
 /* Walking: Tab beside it, the staff or tablature */
@@ -1001,6 +1004,7 @@ dialog { max-width: calc(100vw - 24px); }
 .kbd .zone.rh { box-shadow: inset 2px 0 0 #f1efea; } /* the split */
 
 /* Setting the hands on the piano: a handle at the split (a key's left edge) and at the run's top (its right edge) */
+.kbd.playable .k, .fret.playable .neck { cursor: pointer; }
 .kbd.editable { cursor: pointer; }
 .kbd.editable.dragging { cursor: ew-resize; }
 .kbd .grip { position: absolute; top: -12px; bottom: 0; width: 0; z-index: 6; cursor: ew-resize; outline: none; }
@@ -1212,7 +1216,7 @@ header .tuner-pill { display: inline-flex; align-items: center; gap: 7px; flex: 
 .tuner-pill:hover, .tuner-pill[aria-expanded=true] { color: var(--text); border-color: var(--accent); }
 @keyframes rec-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .tuner-pill .rec { animation: none; } }
-body.inst-piano .tuner-wrap, body.monitor .tuner-wrap { display: none; } /* the Monitor has its own Input & tuner card */
+body.inst-piano .tuner-wrap { display: none; } /* a piano has no tuner */
 .tuner-wrap { position: relative; flex: none; }
 .tuner-pop { width: 300px; padding: 0; }
 .tuner-pop .tuner-panel { margin: 0; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
@@ -1300,22 +1304,32 @@ body.monitor .monitor-pane, body.monitor #secMonitor { display: block; }
 body.monitor aside > details.sec:not(#secMonitor), body.monitor main > .now, body.monitor .pane-name, body.monitor .chart, body.monitor .bottom,
 body.monitor .hdr-transport, body.monitor #wizardBtn { display: none; }
 .tab-art.mon-art svg { width: 16px; height: 16px; }
-.monitor-pane#monitorPane { min-height: 220px; transition: opacity .2s; }
+.monitor-pane#monitorPane { min-height: 0; transition: opacity .2s; }
+/* compact: the chord's name and numeral on the left, its notes over its other readings on the right */
+body.monitor .monitor-pane#monitorPane { display: grid; grid-template-columns: minmax(150px, 32%) minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 20px; align-items: center; padding-bottom: 12px; }
+#monitorPane .mon-chord { grid-column: 1; grid-row: 1; }
+#monitorPane .mon-sub { grid-column: 1; grid-row: 2; }
+#monitorPane .mon-tones { grid-column: 2; grid-row: 1; }
+#monitorPane .mon-alts { grid-column: 2; grid-row: 2; }
+@media (max-width: 600px) {
+  body.monitor .monitor-pane#monitorPane { grid-template-columns: minmax(0, 1fr); }
+  #monitorPane .mon-chord, #monitorPane .mon-sub, #monitorPane .mon-tones, #monitorPane .mon-alts { grid-column: 1; grid-row: auto; }
+}
 .monitor-pane.held .mon-chord, .monitor-pane.held .mon-tones { opacity: .55; }
-.mon-chord { font-size: 72px; font-weight: 700; letter-spacing: -1px; line-height: 1.05; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mon-chord { font-size: 46px; font-weight: 700; letter-spacing: -1px; line-height: 1.05; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* every row of the card a fixed height, so what you play never moves the instrument under it */
-.mon-sub { color: var(--dim); height: 32px; margin-top: 4px; display: flex; gap: 10px; align-items: baseline; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.mon-sub { color: var(--dim); height: 28px; margin-top: 2px; display: flex; gap: 10px; align-items: baseline; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
 .mon-num { color: var(--accent); font-size: 22px; font-family: Georgia, "Times New Roman", serif; }
 .mon-tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel2); }
 .mon-tag.out { color: var(--warn); }
-.mon-tones { display: flex; gap: 8px; margin-top: 14px; flex-wrap: nowrap; height: 56px; overflow-x: auto; overflow-y: hidden; }
-.mon-tone { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 44px; padding: 5px 8px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
-.mon-tone b { font-size: 18px; }
+.mon-tones { display: flex; gap: 6px; margin-top: 2px; flex-wrap: nowrap; height: 50px; align-items: center; overflow-x: auto; overflow-y: hidden; }
+.mon-tone { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 40px; padding: 3px 7px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
+.mon-tone b { font-size: 16px; line-height: 1.2; }
 .mon-tone i { font-style: normal; font-size: 12px; color: var(--dim); }
 .mon-tone.root { border-color: var(--accent); }
 .mon-tone.out { border-color: var(--warn); }
 .mon-tone.out b { color: var(--warn); }
-.mon-alts { display: flex; gap: 6px; margin-top: 14px; align-items: center; flex-wrap: nowrap; height: 34px; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
+.mon-alts { display: flex; gap: 6px; margin-top: 2px; align-items: center; flex-wrap: nowrap; height: 34px; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
 .mon-alts > * { flex: none; }
 .mon-also { color: var(--dim); font-size: 12px; margin-right: 2px; }
 .mon-alt, .mon-h { padding: 3px 10px; border-radius: 999px; font-size: 14px; }
@@ -1909,16 +1923,28 @@ body.walking .fret-nokey { display: none !important; } /* Walking has no key to 
 .fret .sp.sc.xo { width: 20px; height: 20px; margin: -10px 0 0 -10px; font-size: 10px; background: var(--fb-wood); color: #f08a8a; box-shadow: none; outline: 1.5px dashed #e05c5c; outline-offset: -1.5px; }
 .fret .sp.tgt { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: #e6b1c5; opacity: .7; }
 .fret .sp.sug { background: #f2c1d3; color: #2a2118; box-shadow: 0 0 0 2px #c76d8f; }
-.fret .sp.down, .fret .sp.lh { background: #5aa9ff; color: #fff; box-shadow: 0 0 0 2px #fff; z-index: 2; }
+/* the note being played: a lit bead, its colour soft at the top, a thin bright rim and a glow of its own colour (a
+   verdict swaps --hue), popping in as it's struck */
+.fret .sp { --hue: #6aaeff; --hue-hi: #b5d6ff; }
+.fret .sp.down, .fret .sp.lh { background: radial-gradient(circle at 50% 30%, var(--hue-hi), var(--hue) 72%); color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, .25); z-index: 2;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .45) inset, 0 0 0 1.5px color-mix(in srgb, var(--hue) 55%, transparent), 0 0 14px 3px color-mix(in srgb, var(--hue) 45%, transparent), 0 2px 5px rgba(0, 0, 0, .35);
+  animation: sp-strike .18s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes sp-strike { from { transform: scale(.6); } }
+html.reduce-motion .fret .sp.down, html.reduce-motion .fret .sp.lh { animation: none; }
+@media (prefers-reduced-motion: reduce) { .fret .sp.down, .fret .sp.lh { animation: none; } }
 .fret .sp.down.aside, .fret .sp.lh.aside { opacity: .45; } /* not the likeliest place: it steps back */
 /* Same note: One: the note's other places, ringed in the played note's blue, not lit */
-.fret .sp.alt:not(.down):not(.lh) { opacity: 1; background: color-mix(in srgb, #5aa9ff 22%, #2a2118); color: #cfe3ff; box-shadow: 0 0 0 2px #5aa9ff inset; }
+.fret .sp.alt:not(.down):not(.lh) { opacity: 1; background: color-mix(in srgb, var(--hue) 16%, #2a2118); color: #cfe3ff; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--hue) 70%, transparent) inset; }
 /* a note let go fades out (FADE_MS); only then: a scale shown or moved changes at once */
 .fret .sp.fading { transition: opacity .7s ease-out, background-color .7s ease-out, box-shadow .7s ease-out, color .7s ease-out; }
 .fret .sp.good { background: #4ccf8a; } .fret .sp.bad { background: #ef5a6f; } .fret .sp.warn { background: #f0b25e; }
+.fret .sp.good { --hue: #4ccf8a; --hue-hi: #b4f0cf; } .fret .sp.bad { --hue: #ef5a6f; --hue-hi: #ffc0c9; } .fret .sp.warn { --hue: #f0b25e; --hue-hi: #ffe0b0; }
+.fret .sp.down.good, .fret .sp.down.bad, .fret .sp.down.warn, .fret .sp.lh.good, .fret .sp.lh.bad, .fret .sp.lh.warn { background: radial-gradient(circle at 50% 30%, var(--hue-hi), var(--hue) 72%); }
 /* the note being played wins over the scale's weights: full size, its own colour, even on the root */
-.fret .sp.sc.down, .fret .sp.sc.lh { width: 26px; height: 26px; margin: -13px 0 0 -13px; background: #5aa9ff; color: #fff; box-shadow: 0 0 0 2px #fff; font-size: 11px; }
+.fret .sp.sc.down, .fret .sp.sc.lh { width: 26px; height: 26px; margin: -13px 0 0 -13px; background: radial-gradient(circle at 50% 30%, var(--hue-hi), var(--hue) 72%); color: #fff; font-size: 11px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .45) inset, 0 0 0 1.5px color-mix(in srgb, var(--hue) 55%, transparent), 0 0 14px 3px color-mix(in srgb, var(--hue) 45%, transparent), 0 2px 5px rgba(0, 0, 0, .35); }
 .fret .sp.sc.good { background: #4ccf8a; } .fret .sp.sc.bad { background: #ef5a6f; } .fret .sp.sc.warn { background: #f0b25e; }
+.fret .sp.sc.down:is(.good, .bad, .warn), .fret .sp.sc.lh:is(.good, .bad, .warn) { background: radial-gradient(circle at 50% 30%, var(--hue-hi), var(--hue) 72%); }
 .fret .fnums { position: relative; height: 18px; font-size: 10.5px; color: var(--dim); }
 .fret .fnums span { position: absolute; transform: translateX(-50%); top: 3px; }
 
@@ -1991,12 +2017,9 @@ header .hdr-tools > .popwrap { display: flex; align-items: stretch; }
 .vg-rules > summary h3 { margin: 0 0 4px; }
 .vg-line .vg-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Input & tuner (bass and guitar): a card of its own to the right of the Monitor's Notes card */
+/* Input & tuner (bass and guitar): the card in the header's Tuner popover */
 .mon-top { display: none; }
 body.monitor .mon-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: stretch; }
-body.monitor:not(.inst-piano) .mon-top { grid-template-columns: minmax(0, 1fr) 300px; }
-body.inst-piano .tuner-panel { display: none; }
-@media (max-width: 820px) { body.monitor:not(.inst-piano) .mon-top { grid-template-columns: minmax(0, 1fr); } }
 .tuner-panel .tb { display: grid; gap: 8px; padding: 6px 0 12px; }
 .tuner-panel .tb-head { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
 .tuner-panel .tb-note { font-size: 44px; line-height: 1; font-weight: 700; color: var(--text); min-width: 1.6em; text-align: center; }
@@ -2245,7 +2268,7 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   .more-body .midi-pill .midi-name { display: inline; overflow: hidden; text-overflow: ellipsis; }
   .more-body .midi-pill .dot { width: 9px; height: 9px; margin: 0 4px; }
   .more-body .tuner-wrap { display: flex; flex-direction: column; }
-  body.inst-piano .more-body .tuner-wrap, body.monitor .more-body .tuner-wrap { display: none; }
+  body.inst-piano .more-body .tuner-wrap { display: none; }
   .more-body #lessonsBtn { padding: 0 14px; }
   body[data-phase=playing] header .now-song .hs-key { display: none; } /* Pause takes its room: the song's name keeps what's left */
   /* a popover (the mixer, the tuner) opens in place, under its row */
@@ -2261,10 +2284,10 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
 }
 
 /* ---------------------------------------------------------------- the piano and the neck on a narrow screen
-   Keys and frets keep a width a finger can read (20px a white key, 34px a fret): narrower than that, the strip
+   Keys keep one fixed width (26px a white key), frets a width a finger can read (34px): narrower than that, the strip
    is cropped and scrolls sideways, opening on the middle of the piano and following what's played. */
 .inst-scroll { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
-#kbd { min-width: calc(var(--whites, 36) * 20px); }
+#kbd { --kw: 26px; width: calc(var(--whites, 36) * var(--kw)); margin-inline: auto; } /* keys a fixed width at every window size: a wide window centres the piano, a narrow one scrolls it */
 #fret { min-width: calc(var(--frets, 24) * 34px + 40px); }
 .inst-scroll { padding-top: 12px; margin-top: -12px; } /* a scroller clips up and down too: room for a range handle's knob, above the keys */
 

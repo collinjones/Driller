@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop'];
+const SECTIONS = ['lines', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -113,6 +113,7 @@ try {
     window.__driller.app.settings.instTabs = {}; // each instrument opens on its home
     window.__driller.app.settings.walkDrill = 'walk-135a'; window.__driller.app.lastWalk.clear(); window.__driller.app.walkGroup = null; // each kind of walking drill on its first
     window.__driller.app.settings.autoWalk = false; // Walking (bass) plays itself only where a section says so
+    Object.assign(window.__driller.app.settings, { compLo: 46, compHi: 72, wideLo: 45, wideHi: 84 }); // the ranges at their defaults, whatever a last run saved
     window.__driller.app.setLoop(null);
     if ($('stopGo').checked) $('stopGo').click();
     if ($('autoPlay').checked) $('autoPlay').click();
@@ -1255,6 +1256,17 @@ try {
     check(r.done[0] === 'done' && r.done[1] && r.done[2] > 300 && r.done[3], `done: the run's stats and log stay up: ${JSON.stringify(r)}`);
     check(r.after[0] === 'idle' && !r.after[1], `changing the settings goes back to idle: ${JSON.stringify(r)}`);
     check(r.pct === '2/2', `a joined tile draws a bar line and a % for each repeated bar: ${JSON.stringify(r)}`);
+  });
+
+  // The piano's keys one fixed width at any window size: a wide window centres the piano, a narrow one scrolls it
+  await section('pianowidth', async () => {
+    const key = () => evaluate(`(() => { window.__driller.app.setInstrument('piano'); const k = document.querySelector('#kbd .k.w'), kb = document.getElementById('kbd').getBoundingClientRect(), sc = document.getElementById('instScroll');
+      return { w: +k.getBoundingClientRect().width.toFixed(1), left: kb.left - sc.getBoundingClientRect().left, right: sc.getBoundingClientRect().right - kb.right, scrolls: sc.scrollWidth > sc.clientWidth + 1 }; })()`);
+    const at = {};
+    for (const w of [2400, 1440, 1100]) { await resize(w, 1000); await new Promise((r) => setTimeout(r, 300)); at[w] = await key(); }
+    await resize(); await new Promise((r) => setTimeout(r, 300));
+    check(at[2400].w === at[1440].w && at[1440].w === at[1100].w && Math.abs(at[1440].w - 26) < 1.5, `pianowidth: a white key the same width at 2400, 1440 and 1100px: ${JSON.stringify(at)}`);
+    check(Math.abs(at[2400].left - at[2400].right) < 2 && !at[2400].scrolls && at[1100].scrolls, `pianowidth: a wide window centres the piano, a narrow one scrolls it: ${JSON.stringify(at)}`);
   });
 
   // A phone: the header one row (instrument, song, tempo, ⋯, Start), the tabs a bar along the bottom, the tools,
@@ -3030,7 +3042,7 @@ try {
       out.zonesGone = zones() === '' && !document.querySelector('#kbd .k.zone-out');
       set('runTop', '86');
       // set on the piano: press near the split's handle and drag it to E4; press a high key to bring the top there; arrows
-      const kbd = $('kbd'), at = (m, f) => { const r = kbd.children[m - 36].getBoundingClientRect(); return r.left + r.width * f; };
+      const kbd = $('kbd'), at = (m, f) => { const r = kbd.querySelector('.k[data-m="' + m + '"]').getBoundingClientRect(); return r.left + r.width * f; };
       const y = kbd.getBoundingClientRect().top + 90;
       const ptr = (type, x) => kbd.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, pointerId: 1 }));
       out.noGrips = !kbd.querySelector('.grip'); // until the Range control is on
@@ -4136,8 +4148,9 @@ try {
       app.setInstrument('bass4'); app.setMode('monitor');
       $('monKeys').querySelector('.mk.on')?.click();
       await sleep(50);
-      const card = $('tunerPanel').getBoundingClientRect(), notes = $('monitorPane').getBoundingClientRect();
-      out.bass = { shown: shown('tunerPanel'), right: card.left >= notes.right - 1 && Math.abs(card.top - notes.top) < 2, btn: $('audioOn').textContent };
+      out.bass = { hidden: !shown('tunerPanel'), notOnPage: !$('monTop').contains($('tunerPanel')), pill: shown('tunerBtn') };
+      $('tunerBtn').click(); await sleep(50); // the Monitor opens it from the header too
+      out.bass.shown = !$('tunerPop').hidden && shown('tunerPanel'); out.bass.btn = $('audioOn').textContent;
       const ctx = app.audio.ensure();
       const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, 12 / 1200) }); // A1, 12 cents sharp
       const amp = new GainNode(ctx, { gain: 0 });
@@ -4157,6 +4170,7 @@ try {
       out.stopped = { btn: $('audioOn').textContent, on: $('tunerPanel').classList.contains('on'), saved: app.settings.audioIn };
       // the header's Tuner: from any tab, the same card under it; a red dot whenever it listens
       const rec = () => getComputedStyle($('tunerBtn').querySelector('.rec')).display !== 'none';
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // the Monitor's opened card closed
       app.setMode('walking'); await sleep(50);
       out.hdr = { shown: shown('tunerBtn'), recOff: rec() };
       $('tunerBtn').click(); await sleep(50);
@@ -4165,24 +4179,24 @@ try {
       await app.tuner.input.startFrom(osc2); await sleep(100);
       out.hdr.recOn = rec(); out.hdr.btn = $('audioOn').textContent;
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await sleep(50);
-      out.hdr.closed = $('tunerPop').hidden && $('monTop').contains($('tunerPanel'));
+      out.hdr.closed = $('tunerPop').hidden && !shown('tunerPanel');
       out.hdr.recStill = rec(); // still listening with the card closed
       app.tuner.turnOff(); osc2.stop();
       out.hdr.recGone = !rec();
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       app.setInstrument('bass4'); app.setMode('walking'); $('tunerBtn').click(); await sleep(30);
       app.setMode('monitor'); await sleep(30);
-      out.hdr.monitor = !shown('tunerBtn') && $('tunerPop').hidden && $('monTop').contains($('tunerPanel')) && shown('tunerPanel');
+      out.hdr.monitor = shown('tunerBtn') && !$('tunerPop').hidden && shown('tunerPanel') && !$('monTop').contains($('tunerPanel'));
       app.setInstrument('piano');
       out.hdr.piano = !shown('tunerBtn');
       return out;
     })()`);
     check(r.hdr.shown && !r.hdr.recOff && r.hdr.open && r.hdr.recOn && r.hdr.btn === 'Stop listening' && r.hdr.closed && r.hdr.recStill && r.hdr.recGone && r.hdr.piano && r.hdr.monitor,
-      `tuner: the header's Tuner opens the card from any tab but the Monitor (its own card there), a red dot while listening, none on a piano: ${JSON.stringify(r.hdr)}`);
+      `tuner: the header's Tuner opens the card from every tab, the Monitor too, a red dot while listening, none on a piano: ${JSON.stringify(r.hdr)}`);
     // a look at it listening: A1 a little flat
     await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), app = window.__driller.app, ctx = app.audio.ensure();
-      app.setInstrument('bass4'); app.setMode('monitor');
+      app.setInstrument('bass4'); app.setMode('monitor'); if ($('tunerPop').hidden) $('tunerBtn').click();
       const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 55 * Math.pow(2, -9 / 1200) });
       osc.start(); window.__tunerOsc = osc;
       await app.tuner.input.startFrom(osc);
@@ -4192,7 +4206,7 @@ try {
     await evaluate(`(async () => { window.__driller.app.setMode('walking'); document.getElementById('tunerBtn').click(); await new Promise((r) => setTimeout(r, 300)); })()`);
     await shot('tuner-header'); // the header's Tuner open on Walking, listening: the red dot
     await evaluate(`(() => { const app = window.__driller.app; app.tuner.turnOff(); window.__tunerOsc.stop(); document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); app.setInstrument('piano'); })()`);
-    check(!r.piano && r.bass.shown && r.bass.right && r.bass.btn === 'Listen', 'tuner: a card of its own right of Notes, only on bass/guitar, Listen till it listens: ' + JSON.stringify([r.piano, r.bass]));
+    check(!r.piano && r.bass.hidden && r.bass.notOnPage && r.bass.pill && r.bass.shown && r.bass.btn === 'Listen', 'tuner: no card on the Monitor\'s page; the header\'s Tuner opens it there, only on bass/guitar, Listen till it listens: ' + JSON.stringify([r.piano, r.bass]));
     check(r.on.big === 'A' && /A string/.test(r.on.sub) && /^\+1[0-4] ¢$/.test(r.on.cents) && r.on.state === 'sharp' && r.on.btn === 'Stop listening',
       'tuner: reads A1 12 cents sharp, the open A string: ' + JSON.stringify(r.on));
     check(r.on.lit.split(',').includes('1:0') && r.on.chord.includes('A'), 'tuner: the note heard lights the fretboard and the Monitor names it: ' + JSON.stringify(r.on));
@@ -4275,6 +4289,41 @@ try {
     check(r.one.split(',').length === 1 && r.all.split(',').includes(r.one) && r.ringOnSpot && r.off === '', 'fretsame: One lights one place, the string that rings, and lets go: ' + JSON.stringify(r));
     check(r.alt.n === 2 && r.alt.notLit && r.alt.other && r.altGone === 0, 'fretsame: One rings the note\'s other places in another colour, gone when it ends: ' + JSON.stringify([r.alt, r.altGone]));
     check(r.next.split(',').length === 1 && r.saved === 'one', 'fretsame: the next note one place too, and it\'s kept: ' + JSON.stringify(r));
+  });
+
+  // Click to play: a key or a fret pressed on screen sounds and lights it, a slide moves the note, letting go stops it
+  await section('clickplay', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const app = window.__driller.app, out = {};
+      const at = (el, fy = 0.5) => { el.scrollIntoView({ block: 'center', inline: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height * fy }; };
+      const fire = (el, type, p) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, pointerType: 'mouse', clientX: p.x, clientY: p.y }));
+      const key = (m) => $('kbd').querySelector('.k[data-m="' + m + '"]');
+      app.setMode('monitor'); await sleep(30);
+      const before = new Set($('kbd').querySelectorAll('.k.down, .k.lh')); // lit by an earlier section
+      const down = () => [...$('kbd').querySelectorAll('.k.down, .k.lh')].filter((k) => !before.has(k)).map((k) => +k.dataset.m).join();
+      fire(key(84), 'pointerdown', at(key(84), 0.85)); await sleep(20); out.press = down();
+      fire(key(84), 'pointermove', at(key(86), 0.85)); await sleep(20); out.slide = down();
+      fire(key(86), 'pointerup', at(key(86), 0.85)); await sleep(20); out.up = down();
+      fire(key(85), 'pointerdown', at(key(85), 0.3)); await sleep(20); out.black = down(); fire(key(85), 'pointerup', at(key(85), 0.3));
+      // the range's handles up: a press moves a handle, it plays nothing
+      app.setMode('lines'); $('rangeBtn').click(); await sleep(30);
+      fire(key(84), 'pointerdown', at(key(84), 0.85)); await sleep(20); out.handles = down(); fire(key(84), 'pointerup', at(key(84), 0.85));
+      $('rangeBtn').click();
+      // the neck: the place pressed lights in full, the note's other places step back
+      app.setInstrument('bass4'); app.setMode('monitor'); await sleep(30);
+      const sp = $('fret').querySelector('.sp[data-s="1"][data-f="5"]');
+      fire(sp, 'pointerdown', at(sp)); await sleep(20);
+      const lit = [...$('fret').querySelectorAll('.sp.down')];
+      out.fret = { m: sp.dataset.m, lit: lit.length, full: lit.filter((d) => !d.classList.contains('aside')).map((d) => d.dataset.s + ':' + d.dataset.f).join() };
+      fire(sp, 'pointerup', at(sp)); await sleep(20); out.fretUp = $('fret').querySelectorAll('.sp.down').length;
+      app.setInstrument('piano');
+      return out;
+    })()`);
+    check(r.press === '84' && r.slide === '86' && r.up === '', 'clickplay: a key pressed plays, a slide moves it, letting go stops it: ' + JSON.stringify(r));
+    check(r.black === '85', 'clickplay: a black key plays itself: ' + r.black);
+    check(r.handles === '', 'clickplay: with the range handles up a press plays nothing: ' + r.handles);
+    check(r.fret.lit > 1 && r.fret.full === '1:5' && r.fretUp === 0, 'clickplay: a fret pressed lights there in full, and lets go: ' + JSON.stringify(r.fret));
   });
 
   await section('walktab', async () => {
@@ -4430,7 +4479,7 @@ try {
       'fretboard: every position of C major, each on its own frets, nut to the top of the neck: ' + r.walk.join(' · '));
     check(r.keyMove === 'Frets 7–11', 'fretboard: a new key keeps the box near where it was: ' + r.keyMove);
     check(r.ring.n === 1 && r.ring.toBridge && r.ring.shape && r.ringGone === 0, 'fretboard: a played note plucks one string, fret to bridge, and it stops when let go: ' + JSON.stringify(r.ring) + ' ' + r.ringGone);
-    check(r.labels === 'Show,Position,Width,Pitch', 'fretboard: the bar\'s controls are titled: ' + r.labels);
+    check(r.labels === 'Scale,Position,Width,Pitch', 'fretboard: the bar\'s controls are titled: ' + r.labels);
     check(r.closed && r.opened && r.hides && r.onTitle, 'fretboard: the settings sit behind the Settings button, closed till it\'s clicked: ' + JSON.stringify([r.closed, r.opened, r.hides, r.onTitle]));
     check(r.wide.name === 'Frets 7–14' && r.wide.width === '8 frets' && r.wide.stored === 8 && r.wide.span === '7-14', 'fretboard: + widens the box from where it starts: ' + JSON.stringify(r.wide));
     check(r.widest.name === 'Frets 7–18' && r.widest.width === '12 frets' && r.widest.off, 'fretboard: up to an octave: ' + JSON.stringify(r.widest));
@@ -4510,7 +4559,7 @@ try {
       $('monKey').value = '-1'; $('monKey').dispatchEvent(new Event('change'));
       return out;
     })()`);
-    check(r.shown.pane === 'block' && r.shown.chart === 'none' && r.shown.start && r.shown.drill === 'none' && r.shown.side === 'block' && r.shown.sel === 'true',
+    check(r.shown.pane === 'grid' && r.shown.chart === 'none' && r.shown.start && r.shown.drill === 'none' && r.shown.side === 'block' && r.shown.sel === 'true',
       `monitor: the tab shows its pane and section, hides the chart, drills and Start: ${JSON.stringify(r.shown)}`);
     check(r.fold.tag === 'DETAILS' && r.fold.body === 0 && r.fold.all === true,
       `monitor: its card folds like the others, to a summary; Open all opens it: ${JSON.stringify(r.fold)}`);
@@ -4525,7 +4574,7 @@ try {
     check(r.inv.chord === 'C/E', `monitor: an inversion is a slash chord: ${JSON.stringify(r.inv)}`);
     check(r.interval.chord === 'C · E' && r.interval.sub === 'major 3rd', `monitor: two notes name the interval: ${JSON.stringify(r.interval)}`);
     check(r.alt.chord === 'G7♭9♭13', `monitor: G B D F Ab Eb is G7b9b13: ${JSON.stringify(r.alt)}`);
-    check(r.dots === 36, `monitor: C major's notes dotted on the piano: ${r.dots}`);
+    check(r.dots === 52, `monitor: C major's notes dotted on the piano (its 52 white keys, A0–C8): ${r.dots}`);
     check(r.a7.chord === 'A7' && /V7\/ii/.test(r.a7.sub) && /outside C major/.test(r.a7.sub), `monitor: A7 in C is V7/ii, outside the key: ${JSON.stringify(r.a7)}`);
     check(r.em7.chord === 'Em7' && /iii7/.test(r.em7.sub), `monitor: Em7 is iii7 in C: ${JSON.stringify(r.em7)}`);
     check(r.rootless.chord === 'Cmaj9' && /rootless/.test(r.rootless.sub) && /Imaj7/.test(r.rootless.sub), `monitor: picking the rootless reading shows it: ${JSON.stringify(r.rootless)}`);

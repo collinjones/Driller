@@ -3,6 +3,7 @@
 import { allSpots, fretMarker, handStep, placeNote, type Box, type Hand, type Spot } from '../core/fretboard';
 import type { Instrument } from '../core/instrument';
 import { pretty } from './format';
+import { pointerPlay, type PointerPlayer } from './pointerPlay';
 import { revealSpan, type Flash, type Hints, type InstrumentView, type KeyState } from './keyboardView';
 
 type SpotEl = HTMLDivElement & { _t?: ReturnType<typeof setTimeout>; _fade?: ReturnType<typeof setTimeout> };
@@ -62,8 +63,32 @@ export class FretboardView implements InstrumentView {
   /** No targets drawn (Walking: the neck shows only the notes played). */
   private quiet = false;
   private chosen = new Map<number, SpotEl>();
+  private player: PointerPlayer | null = null;
+  /** The place just pressed on screen: the note it plays lights there, not where a hand would likely play it. */
+  private tapped: { string: number; fret: number; midi: number } | null = null;
 
-  constructor(private el: HTMLElement) {}
+  constructor(private el: HTMLElement) {
+    pointerPlay(el, (x, y) => {
+      const sp = this.spotAt(x, y);
+      this.tapped = sp ?? null;
+      return sp ? sp.midi : null;
+    }, () => this.player);
+    el.addEventListener('pointerup', () => { this.tapped = null; }); // a slide along one pitch (no new note) leaves none behind
+  }
+
+  setPlayer(p: PointerPlayer | null): void { this.player = p; this.el.classList.toggle('playable', !!p); }
+
+  /** The string and fret under a point on screen (the open strings' column: fret 0), if it's on the neck. */
+  private spotAt(x: number, y: number): FretboardView['spots'][number] | undefined {
+    const neck = this.boxEl?.parentElement, inst = this.inst;
+    if (!neck || !inst) return undefined;
+    const r = neck.getBoundingClientRect();
+    const px = ((x - r.left) / r.width) * 100, py = (y - r.top) / r.height;
+    if (px < 0 || px > 100 || py < 0 || py >= 1) return undefined;
+    const n = inst.strings.length, string = n - 1 - Math.floor(py * n);
+    const fret = px < NUT ? 0 : Math.min(inst.frets, Math.max(1, Math.ceil((px - NUT) / ((100 - NUT) / inst.frets))));
+    return this.spots.find((sp) => sp.string === string && sp.fret === fret);
+  }
 
   /** Draw the neck for an instrument (again only if it changed). */
   setInstrument(inst: Instrument): void {
@@ -390,7 +415,9 @@ export class FretboardView implements InstrumentView {
   /** A note played: where the plan has it, else its place by the hand (`pick`); the hand moves there. */
   private play(m: number): ReturnType<FretboardView['pick']> {
     const on = this.planned(m);
-    const sp = on ?? this.pick(m);
+    const tap = this.tapped?.midi === m ? this.spots.find((x) => x.string === this.tapped!.string && x.fret === this.tapped!.fret) : undefined;
+    this.tapped = null;
+    const sp = tap ?? on ?? this.pick(m);
     if (sp && this.inst) this.hand = handStep(this.hand, sp).hand;
     this.lastMidi = m;
     this.onPlan = !!on;

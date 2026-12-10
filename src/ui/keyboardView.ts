@@ -1,5 +1,6 @@
 // On-screen piano: pressed keys, verdict flashes, target hints, split point; zones and draggable handles for setting ranges.
 import type { Handle, Zone } from './handsZones';
+import { pointerPlay, type PointerPlayer } from './pointerPlay';
 
 const BLACK = new Set([1, 3, 6, 8, 10]);
 /** Target dots reach this far (semitones) either side of the suggestion. */
@@ -32,6 +33,8 @@ export interface InstrumentView {
   markRange(range: { lo: number; hi: number } | null): void;
   showZones(zones: Zone[] | null): void;
   setHandles(handles: Handle[] | null, cb?: { move: (id: Handle['id'], m: number) => void; end?: () => void } | null): void;
+  /** Where a key or fret pressed on screen sounds (null: pressing plays nothing). */
+  setPlayer(p: PointerPlayer | null): void;
 }
 
 /**
@@ -56,17 +59,19 @@ export class KeyboardView implements InstrumentView {
   private onMove: (id: Handle['id'], m: number) => void = () => {};
   private onEnd: () => void = () => {};
   private dragging: Handle['id'] | null = null;
+  private player: PointerPlayer | null = null;
 
   constructor(private el: HTMLElement, readonly lo = 36, readonly hi = 96) {
     el.innerHTML = '';
     const whites: number[] = [];
     for (let m = lo; m <= hi; m++) if (!BLACK.has(m % 12)) whites.push(m);
-    el.style.setProperty('--whites', String(whites.length)); // its least width, when the window is narrow
+    el.style.setProperty('--whites', String(whites.length)); // its width: a fixed width a white key (#kbd's --kw)
     const ww = 100 / whites.length;
     for (let m = lo; m <= hi; m++) {
       const black = BLACK.has(m % 12);
       const k = document.createElement('div');
       k.className = 'k ' + (black ? 'b' : 'w');
+      k.dataset.m = String(m);
       if (black) {
         const wi = whites.indexOf(m - 1);
         Object.assign(k.style, { left: (wi + 1) * ww - ww * 0.3 + '%', width: ww * 0.6 + '%' });
@@ -87,6 +92,11 @@ export class KeyboardView implements InstrumentView {
     this.zoneLayer.className = 'zones';
     el.appendChild(this.zoneLayer);
     this.initDrag();
+    // a key pressed plays it, unless the range's handles are up (a press there moves a handle)
+    pointerPlay(el, (x, y) => {
+      const k = document.elementFromPoint(x, y)?.closest<HTMLElement>('.k');
+      return k && el.contains(k) ? +k.dataset.m! : null;
+    }, () => this.player, () => this.handles.length > 0);
     // cropped (a phone): open on the middle two octaves, and again when the strip's width changes (turned)
     const sc = el.parentElement;
     if (sc) new ResizeObserver(() => this.reveal(48, 72)).observe(sc);
@@ -97,6 +107,8 @@ export class KeyboardView implements InstrumentView {
   private followAt = 0;
 
   get isDragging(): boolean { return this.dragging !== null; }
+
+  setPlayer(p: PointerPlayer | null): void { this.player = p; this.el.classList.toggle('playable', !!p); }
 
   set(m: number, state: KeyState, on: boolean): void {
     this.keys.get(m)?.classList.toggle(state, on);

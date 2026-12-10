@@ -176,7 +176,7 @@ export class App {
   /** What the name box is for while it's open. */
   private naming: 'save' | 'rename' | null = null;
   private calib: Calibration | null = null;
-  private piano = new KeyboardView($('kbd'));
+  private piano = new KeyboardView($('kbd'), 21, 108); // the full 88: A0–C8
   private fretboard = new FretboardView($('fret'));
   /** The instrument on screen: the piano, or the neck of a bass or guitar. */
   private keyboard: InstrumentView = this.piano;
@@ -213,6 +213,10 @@ export class App {
     this.midi = new MidiInput(handlers, (s) => this.showMidiStatus(s));
     this.midi.onActive = () => this.showMidiPill();
     new ComputerKeyboard(handlers, (e) => this.isTyping(e));
+    // a key or fret pressed on screen plays like one from the keyboard
+    const onScreen = { on: (m: number, t: number) => this.noteOn(m, 90, t), off: (m: number) => this.noteOff(m) };
+    this.piano.setPlayer(onScreen);
+    this.fretboard.setPlayer(onScreen);
     const heard = new AudioIn(this.audio, { noteOn: (m, v, t) => this.noteOn(m, v, t, true), noteOff: (m) => this.noteOff(m) }, (f) => { this.tuner.frame(f); this.fretboard.glide(f.note, f.cents); });
     this.tuner = new Tuner(heard, { instrument: () => getInstrument(this.settings.instrument), settings: this.settings, save: () => saveSettings(this.settings) });
     try {
@@ -2980,7 +2984,6 @@ export class App {
     const s = this.settings;
     mode = toolFor(s.instrument, mode); // a tab this instrument lacks (a lesson, the wizard): its home instead
     if (s.mode === 'monitor' && mode !== 'monitor') { this.monitor.reset(); this.keyboard.clearHints(); }
-    if (mode === 'monitor') this.tuner?.closePopover(); // the Monitor has the card itself, and no header Tuner
     s.mode = mode;
     this.showFretPitch(); // what the neck shows depends on the tab
     const comping = mode === 'comping';
