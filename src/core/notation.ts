@@ -46,6 +46,8 @@ export interface Piece {
   grace?: Pitch;
   /** A chord symbol starting here. */
   chord?: string;
+  /** Held over from before the window: a note struck in a bar not shown (its accidental shown again, as a courtesy). */
+  carried?: boolean;
 }
 
 export interface NotationBar {
@@ -213,11 +215,12 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
     for (const sp of cutSpans) {
       const ps = writeSpan(sp.on - start, sp.off - start, B, (k) => gridOf(Math.floor(start + k + EPS)), !!sp.ev);
       let pitch: Pitch | undefined, grace: Pitch | undefined;
+      const carried = !!sp.ev && sp.ev.on < b0 - EPS && sp.on < start + EPS; // the window opens on it ringing
       if (sp.ev) {
         const c = sp.ev.spell !== undefined ? chart.segAt(sp.ev.spell).chord : chordAt(sp.ev.on).chord;
         const p = parsePitch(spellIn(sp.ev.midi, c));
         let show: Acc | null = null;
-        if (!sp.cont) {
+        if (!sp.cont || carried) {
           const key = p.letter + p.octave, cur = state.get(key) ?? sigAcc[p.letter] ?? '';
           if (p.acc !== cur) show = (p.acc || 'n') as Acc;
           state.set(key, p.acc);
@@ -238,6 +241,7 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
           tie: !!sp.ev && (!last || sp.tie),
           ...(pitch && { pitch: k === 0 ? pitch : { ...pitch, show: null } }),
           ...(grace && k === 0 && { grace }),
+          ...(carried && { carried: true }),
         });
       });
     }

@@ -20,7 +20,7 @@ import { mod } from '../core/notes';
 import { createVoicingGrader, type Change, type Suggest, type VoicingEvent, type VoicingGrader } from '../core/voicingGrader';
 import { getVoicingDrill, isVoicingDrill, type Range } from '../core/voicings';
 import { isWalkDrill } from '../core/walking';
-import type { AudioEngine, SessionOutput } from './audio';
+import type { AudioEngine, LeadVoice, SessionOutput } from './audio';
 import { playBackingEvents } from './backingPlayer';
 import type { PianoOut } from './midiOut';
 import { Transport } from './transport';
@@ -65,6 +65,8 @@ export interface SessionConfig {
   onAutoNote?: (midi: number, on: boolean, hand: Hand) => void;
   /** Auto-play: play the voicings here (MIDI out) instead of on the built-in piano. */
   pianoOut?: PianoOut;
+  /** The melody's sound (Auto-play's line, a solo), read as it's played: the piano, or a horn. */
+  leadVoice?: () => LeadVoice;
   /**
    * Hands together: the right hand runs through the chord scales (`exerciseId` is the run), the left hand voices the
    * chords (`lhDrill`, graded in `voicingRange`). Notes below `split` are the left hand's.
@@ -463,7 +465,9 @@ export class PracticeSession {
       for (const n of v.notes) {
         if (lane.bass) { this.audio.bass(t, n, dur, this.out.bass); continue; }
         const m = n + shift;
-        if (piano) piano.play(t, m, dur, vel); else this.audio.ep(t, m, dur, vel, this.out.comp);
+        if (piano) piano.play(t, m, dur, vel);
+        else if (lane.hand === 'rh') this.audio.lead(this.cfg.leadVoice?.() ?? 'piano', t, m, dur, vel, this.out.lead); // the line: the melody's sound, its own slider
+        else this.audio.ep(t, m, dur, vel, this.out.comp);
       }
     };
     if (from === this.autoResume) {

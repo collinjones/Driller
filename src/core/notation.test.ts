@@ -170,3 +170,18 @@ describe('the score: bars to a line by its width', () => {
     expect([200, 279, 280, 559, 560, 802, 840, 1150, 2400].map(scorePerLine)).toEqual([1, 1, 1, 1, 2, 2, 3, 4, 4]);
   });
 });
+
+describe('a note ringing into the window', () => {
+  it('is marked carried and says its accidental again (its tie is in a bar not shown); a note struck in the window is not', () => {
+    // F#5/Gb5 struck on beat 4 of bar 1, held over the bar line; bar 2 then plays E5 on the "and" of 1
+    const notes = [N(3, 1.5, 78), N(4.5, 1, 76)];
+    const [bar2] = notate(notes, { fromBar: 1 });
+    const first = bar2.pieces[0];
+    expect(first.idx).toBe(0);
+    expect(first.carried).toBe(true);
+    expect(first.pitch?.show).toBe('b'); // a courtesy flat: Gb over F7, as it was struck
+    expect(bar2.pieces.filter((p) => p.idx === 1).every((p) => !p.carried)).toBe(true);
+    // shown from bar 1, the same note is struck there: nothing carried
+    expect(notate(notes, { fromBar: 0, bars: 2 }).flatMap((b) => b.pieces).some((p) => p.carried)).toBe(false);
+  });
+});

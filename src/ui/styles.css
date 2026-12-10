@@ -104,7 +104,7 @@
 
   /* the chart reads as a lead sheet: bar lines, not boxes; the whole tune at once (scrolls only while playing) */
   .chart .bar.joined { grid-column: span var(--span, 1); }
-  .chart { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 10px; /* as wide as the cards: its last bar line on their edge */ max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; } /* scrolls up and down only: never panned sideways */
+  .chart { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); /* equal columns, whatever a stitch label holds */ row-gap: 10px; /* as wide as the cards: its last bar line on their edge */ max-height: max(38vh, var(--chart-fill, 0px)); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; } /* scrolls up and down only: never panned sideways */
   .bar { --bl: 0px; --br: 1px; position: relative; border-right: 1px solid #47505d; padding: 6px 12px 4px; transition: background .12s; }
   .bar.row-start { --bl: 1px; border-left: 1px solid #47505d; }
   .bar:last-child { --br: 4px; border-right: 4px double #47505d; } /* the end of the tune */
@@ -816,6 +816,8 @@ body.play .piano-card { display: none !important; } /* Play: no piano or neck, j
 .score .vf-stavenote.word-target *, .score .vf-tabnote.word-target :not(rect) { fill: #d42020; stroke: #d42020; }
 .score .vf-stavenote.moved *, .score .vf-tabnote.moved :not(rect) { fill: #c2410c; stroke: #c2410c; }
 .score .vf-stavenote.moved { cursor: help; }
+/* a note ringing in from the bar before the score: not this phrase's, greyed */
+.score:not(#fbScore) .vf-stavenote.carried { opacity: .38; cursor: help; }
 .score .vf-stavenote.miss *, .score .vf-tabnote.miss :not(rect) { fill: #a3a6ad; stroke: #a3a6ad; }
 .score .vf-stavenote.warn *, .score .vf-tabnote.warn :not(rect) { fill: #d97706; stroke: #d97706; }
 .score .vf-stavenote.bad *, .score .vf-tabnote.bad :not(rect) { fill: #d42020; stroke: #d42020; }
@@ -879,9 +881,9 @@ dialog { max-width: calc(100vw - 24px); }
   aside > .aside-head { display: flex; column-span: all; margin-bottom: 10px; } /* the same 10px under Setup as on the desktop */
   aside > details.sec[open] { max-width: 305px; } /* an open card the sidebar's own width (as on the desktop), not the window's */
   .tension-list ul { max-height: none; overflow: visible; } /* WebKit draws no scrolling box inside columns: shown whole */
-  /* playing: back to the folded strip of icons */
-  body:is([data-phase=playing]:not(.play), .side-folded) aside { display: flex; columns: auto; border-bottom: none; }
-  body:is([data-phase=playing]:not(.play), .side-folded) aside > * { margin: 0; }
+  /* compacted: back to the folded strip of icons */
+  body.side-folded aside { display: flex; columns: auto; border-bottom: none; }
+  body.side-folded aside > * { margin: 0; }
   header .pill { max-width: 140px; }
   header h1 { font-size: 0; gap: 0; } /* the logo alone: Start keeps its place on the first row */
   .wiz-lbl { display: none; }
@@ -890,7 +892,7 @@ dialog { max-width: calc(100vw - 24px); }
 }
 @media (max-width: 560px) {
   main > .now, .bottom { grid-template-columns: 1fr; }
-  .chart { grid-template-columns: repeat(2, 1fr); }
+  .chart { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   header .pill { max-width: 96px; }
   header button.primary { min-width: 0; }
   .wiz-cards, #wizMode { grid-template-columns: 1fr; }
@@ -1066,22 +1068,20 @@ body[data-phase=idle] .bar .marks { display: none; } /* nothing to mark yet: tig
    peeked, aside.peek: the mouse over it, or a tap on it on a touch screen, see app.ts; the controls still live), the chord grows,
    stats and log wait for the end of the run, the chart scrolls in its own frame so the chord stays in view */
 .layout { transition: grid-template-columns .18s ease; }
-body:is([data-phase=playing]:not(.play), .side-folded) .layout { grid-template-columns: 56px 1fr; }
-body:is([data-phase=playing]:not(.play), .side-folded) aside { position: relative; z-index: 20; width: 56px; box-sizing: border-box; overflow: hidden;
+body.side-folded .layout { grid-template-columns: 56px 1fr; }
+body.side-folded aside { position: relative; z-index: 20; width: 56px; box-sizing: border-box; overflow: hidden;
   background: var(--bg); transition: width .18s ease, box-shadow .18s ease; }
-body:is([data-phase=playing]:not(.play), .side-folded) aside.peek, body:is([data-phase=playing]:not(.play), .side-folded) aside:has(:focus-visible) {
+body.side-folded aside.peek, body.side-folded aside:has(:focus-visible) {
   width: 330px; overflow-y: auto; box-shadow: 12px 0 32px rgba(0, 0, 0, .45); }
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec { background: transparent; border-color: transparent; }
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { background: none; border-bottom: none; }
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > :not(summary),
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary > :not(.sec-ico),
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary::before { display: none; }
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .sec > summary { justify-content: center; padding: 10px 0; }
-/* folded: the head keeps only the button that unfolds it (none while playing, which folds it anyway) */
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) .aside-head { justify-content: center; padding: 0; }
-body:is([data-phase=playing]:not(.play), .side-folded) aside:not(.peek):not(:has(:focus-visible)) :is(.aside-title, #collapseAll) { display: none; }
-body[data-phase=playing]:not(.play) aside:not(.peek):not(:has(:focus-visible)) .aside-head { display: none; }
-body[data-phase=playing]:not(.play) #sideFold { display: none; }
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) .sec { background: transparent; border-color: transparent; }
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) .sec > summary { background: none; border-bottom: none; }
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) .sec > :not(summary),
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) .sec > summary > :not(.sec-ico),
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) .sec > summary::before { display: none; }
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) .sec > summary { justify-content: center; padding: 10px 0; }
+/* folded: the head keeps only the button that unfolds it */
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) .aside-head { justify-content: center; padding: 0; }
+body.side-folded aside:not(.peek):not(:has(:focus-visible)) :is(.aside-title, #collapseAll) { display: none; }
 body[data-phase=playing] .chordbox, body[data-phase=playing] .feedback { min-height: 210px; }
 body[data-phase=playing] .bigchord { font-size: min(84px, 22cqi); letter-spacing: -2px; }
 body[data-phase=playing] .fb-main { font-size: 38px; }
@@ -2028,6 +2028,8 @@ header .hdr-tools > .popwrap { display: flex; align-items: stretch; }
 #mixPanel .mix-lbl { display: inline-flex; align-items: center; gap: 8px; }
 #mixPanel .mix-ico { display: inline-flex; color: var(--dim); flex: none; }
 #mixPanel .mix-ico svg { width: 16px; height: 16px; }
+#mixPanel .mix-voices { margin: 2px 0 4px; } /* the Melody's sound, under its slider */
+#mixPanel .mix-voices button[aria-pressed=true] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--accent) inset; }
 
 /* Voicing builder: the rules at a glance, and what's greyed out and why */
 .vb-preview { max-height: calc(100vh - 140px); overflow: auto; }

@@ -384,16 +384,18 @@ export interface StitchStyle {
   /** A phrase's length (beats) before it's pushed to breathe. */
   phrase: number;
   /**
-   * How the lines meet the chart's chord scales: 'off' as the bars were played, wherever their chord family matches;
-   * 'prefer' bars whose notes fit the scale (chromatic approach notes are free); 'adapt' also moves the notes still
-   * outside it to the nearest scale tone (`Stitched.fitted`).
+   * How the lines meet the chart's chord scales. Both pick the same bars: those whose notes fit each chord's scale
+   * (chromatic approach notes are free). 'regular' plays them as played; 'fit' then moves the player's chord tones that
+   * fall outside the scale into it (`Stitched.fitted`), leaving passing, chromatic and altered notes as they were.
    */
   fit: FitMode;
 }
-export type FitMode = 'off' | 'prefer' | 'adapt';
-export const FIT_MODES: readonly FitMode[] = ['off', 'prefer', 'adapt'];
+export type FitMode = 'regular' | 'fit';
+export const FIT_MODES: readonly FitMode[] = ['regular', 'fit'];
+/** A stored fit mode, including the three of before: As played and Fit are Regular now, Adjust is Fit. */
+export const fitModeOf = (v: unknown): FitMode => (v === 'fit' || v === 'adapt' ? 'fit' : 'regular');
 
-export const DEFAULT_STITCH_STYLE: StitchStyle = { favour: [], avoid: [], eras: [], players: [], language: 0.5, run: 4, busy: 0.5, phrase: 14, fit: 'prefer' };
+export const DEFAULT_STITCH_STYLE: StitchStyle = { favour: [], avoid: [], eras: [], players: [], language: 0.5, run: 4, busy: 0.5, phrase: 14, fit: 'regular' };
 
 export interface StitchOptions {
   target: TargetBar[];
@@ -546,7 +548,7 @@ export function stitch(bank: StitchBank, o: StitchOptions): [number, number][] {
     ? (i: number) => st.eras.includes(data.solos.style[units[i].solo]) || st.players.includes(data.solos.performer[units[i].solo])
     : null;
   const favour = new Set(st.favour), avoid = new Set(st.avoid);
-  const fitOn = st.fit !== 'off' && !!o.masks;
+  const fitOn = !!o.masks;
   const P = N.pitch;
   /** How far cell t's take of unit i is from the cell's chord scales. */
   const fitCost = (i: number, t: number, by: number) => {
@@ -772,7 +774,11 @@ function diverse(states: State[], k: number): State[] {
 // ------------------------------------------------------------------ the solo
 
 /** A note of the stitched line, global beats. */
-export interface StitchedNote { grid: number; exact: number; pitch: number; dur: number; vel: number; bar: number; pstart: boolean }
+export interface StitchedNote {
+  grid: number; exact: number; pitch: number; dur: number; vel: number; bar: number; pstart: boolean;
+  /** A chord tone of the chord its player played it over (what Fit moves into the scale), and on a beat or held. */
+  ct?: boolean; strong?: boolean;
+}
 
 /** The picked bars as one monophonic line (`bar`: the cell each note is in). */
 export function realize(bank: StitchBank, picks: readonly [number, number][], target: readonly TargetBar[]): StitchedNote[] {
@@ -780,10 +786,13 @@ export function realize(bank: StitchBank, picks: readonly [number, number][], ta
   const notes: StitchedNote[] = [];
   picks.forEach(([i, tr], t) => {
     const u = bank.units[i], { start, beats: K } = target[t], tk = takeOf(bank, i, K);
+    const [fams, rels] = u.key.split('|'), rel = rels ? rels.split(',').map(Number) : [];
     for (let k = u.n0; k < u.n0 + tk.nc; k++) {
       const g = N.p12[k] / 12;
       const dur = tk.cut ? Math.min(N.dur[k] / 96, K - g) : N.dur[k] / 96;
-      notes.push({ grid: start + g, exact: start + g + N.mt[k] / 1000, pitch: N.pitch[k] + tr, dur, vel: N.vel[k], bar: t, pstart: !!N.ps[k] });
+      const b = bank.nb[k], fam = (fams?.[b] ?? fams?.[0]) as Family | undefined;
+      const ct = !!fam && !!CHORD_TONES[fam] && CHORD_TONES[fam].includes(mod(bank.pu[k] - (rel[b] ?? 0), 12));
+      notes.push({ grid: start + g, exact: start + g + N.mt[k] / 1000, pitch: N.pitch[k] + tr, dur, vel: N.vel[k], bar: t, pstart: !!N.ps[k], ct, strong: !!bank.strong[k] });
     }
   });
   notes.sort((a, b) => a.grid - b.grid);
@@ -812,24 +821,35 @@ export interface Stitched {
   cells: TargetBar[];
   /** The bars picked for the cells: [unit, semitones moved]. */
   picks: [number, number][];
-  /** Notes moved to fit the chord scale (fit 'adapt'): the cell, where (global grid beat), from and to (MIDI). */
+  /** Notes moved to fit the chord scale (fit 'fit'): the cell, where (global grid beat), from and to (MIDI). */
   fitted: FitMove[];
 }
 
 export interface FitMove { cell: number; at: number; from: number; to: number }
 
+/** The altered tensions over a dominant (♭9, ♯9, ♯11, ♭13): Fit leaves them as played, whatever the scale. */
+const ALTERED = [1, 3, 6, 8];
+
 /**
- * Move the notes of a line still outside their chord scale to a scale tone: a half step (a whole step if neither half
- * step is in it), the way that keeps the line's shape (up stays up, down stays down) and never onto the note before
- * or after; nearest the next note on a tie. Chromatic approach notes stay. In place; returns the moves.
+ * Move a line's structural notes that are outside their chord scale to a scale tone: a half step (a whole step if
+ * neither half step is in it), the way that keeps the line's shape (up stays up, down stays down) and never onto the
+ * note before or after; nearest the next note on a tie. Structural: the player's chord tones (`ct`; a note without it
+ * counts as one), except one off the beat leading chromatically into the next note; and any note on the beat or held
+ * (`strong`: a 9th, 11th or 13th the scale has otherwise), but an altered tension over a dominant. Passing, chromatic
+ * and altered notes stay as played. `scaleAt`: the note's scale mask, the chord's root, whether it's a dominant.
+ * In place; returns the moves.
  */
-export function fitLine(line: StitchedNote[], scaleAt: (n: StitchedNote) => [mask: number, root: number], lo: number, hi: number): FitMove[] {
+export function fitLine(line: StitchedNote[], scaleAt: (n: StitchedNote) => [mask: number, root: number, dominant?: boolean], lo: number, hi: number): FitMove[] {
   const moves: FitMove[] = [];
   const inScale = (n: StitchedNote, p = n.pitch) => { const [m, r] = scaleAt(n); return ((m >> mod(p - r, 12)) & 1) === 1; };
   const has = (j: number) => j < line.length && line[j].grid - line[j - 1].grid <= 1 + 1e-9;
   for (let k = 0; k < line.length; k++) {
     const n = line[k];
-    if (inScale(n) || isApproach(k, has, (j) => line[j].pitch, (j) => inScale(line[j]))) continue;
+    if (inScale(n)) continue;
+    if (n.ct === false) {
+      const [, r, dom] = scaleAt(n);
+      if (!n.strong || (dom && ALTERED.includes(mod(n.pitch - r, 12)))) continue; // passing, chromatic, altered
+    } else if (!n.strong && isApproach(k, has, (j) => line[j].pitch, (j) => inScale(line[j]))) continue;
     const prev = k > 0 && n.grid - line[k - 1].grid <= 2 ? line[k - 1].pitch : null;
     const next = has(k + 1) ? line[k + 1].pitch : null;
     let best: number | null = null, bestCost = Infinity;
@@ -856,7 +876,7 @@ export interface PlayedNote { at: number; pitch: number; dur: number; vel: numbe
 /**
  * A piece as its player played it: its source bars whole (a cut bar too), the player's own timing and dynamics, at
  * the source's tempo, moved into the player's key (as it's heard in the solo). A rest has no notes. With `fit`, the
- * notes Adjust moved to fit the chord scale are heard moved, as the solo plays them. `bars`: where each bar starts (beats).
+ * notes Fit moved to fit the chord scale are heard moved, as the solo plays them. `bars`: where each bar starts (beats).
  */
 export function pieceAsPlayed(bank: StitchBank, picks: readonly [number, number][], piece: Piece,
   fit?: { cells: readonly TargetBar[]; fitted: readonly FitMove[] }): { notes: PlayedNote[]; tempo: number; beats: number; bars: number[] } {
@@ -1000,18 +1020,26 @@ export function piecesOf(bank: StitchBank, picks: readonly [number, number][], j
  */
 export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions, 'target' | 'masks'> & {
   choruses: number;
-  /** Each chart segment's chord scale, as its notes over the chord's root (the chart's scale choices). */
+  /** Each chart segment's chord scale, as its notes over the chord's root (the chart's scale choices): the bars are picked to fit these. */
   scales?: readonly (readonly number[])[];
+  /** Fit: the scales its notes are moved into, if not `scales` (the chart's picks now, the bars kept as they were picked). */
+  fitScales?: readonly (readonly number[])[];
+  /** The bars already picked for this chart and these options (another fit of the same solo): no search. */
+  picks?: readonly [number, number][];
 }): Stitched {
   const target = chartTarget(chart, o.choruses);
-  const segMask = o.scales?.map(scaleMask);
-  const masks = segMask && target.map((tb) => tb.seg.map((i) => segMask[i] ?? 0xfff));
-  const picks = stitch(bank, { ...o, target, masks });
+  const maskOf = (sc: readonly (readonly number[])[] | undefined) => {
+    const seg = sc?.map(scaleMask);
+    return seg && target.map((tb) => tb.seg.map((i) => seg[i] ?? 0xfff));
+  };
+  const masks = maskOf(o.scales);
+  const picks = o.picks && o.picks.length === target.length ? o.picks.map(([i, tr]): [number, number] => [i, tr]) : stitch(bank, { ...o, target, masks });
   const line = realize(bank, picks, target);
   const fit = o.style?.fit ?? DEFAULT_STITCH_STYLE.fit;
-  const fitted = fit === 'adapt' && masks ? fitLine(line, (n) => {
+  const fitMasks = maskOf(o.fitScales) ?? masks;
+  const fitted = fit === 'fit' && fitMasks ? fitLine(line, (n) => {
     const tb = target[n.bar], b = Math.min(tb.beats - 1, Math.max(0, Math.floor(n.grid - tb.start)));
-    return [masks[n.bar][b], tb.root + tb.rel[b]];
+    return [fitMasks[n.bar][b], tb.root + tb.rel[b], tb.fam[b] === '7'];
   }, o.lo, o.hi) : [];
   const read = readWords(line, (n) => { const tb = target[n.bar]; const b = Math.min(tb.beats - 1, Math.max(0, Math.floor(n.grid - tb.start))); return [tb.root + tb.rel[b], tb.fam[b]]; });
   // phrases, as the generator's server marks them

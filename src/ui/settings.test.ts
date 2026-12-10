@@ -160,15 +160,24 @@ describe('the solo is made from the dice\'s copy of its settings', () => {
     expect(soloGenDue(r)).toBe(true);
     expect(soloGenView(r).soloReal.busy).toBe(DEFAULTS.soloReal.busy);
   });
-  it('Fit and Adjust switch without the dice (the same bars); As played needs a roll', () => {
+  it('Regular and Fit switch without the dice (the same bars); old modes read as the new', () => {
     const s = base(); s.soloSource = 'real';
-    expect(s.soloReal.fit).toBe('prefer');
-    s.soloReal = { ...s.soloReal, fit: 'adapt' };
+    expect(s.soloReal.fit).toBe('regular');
+    s.soloReal = { ...s.soloReal, fit: 'fit' };
     expect(soloGenDue(s)).toBe(false);
-    expect(soloGenView(s).soloReal.fit).toBe('adapt');
-    s.soloReal = { ...s.soloReal, fit: 'off' };
+    expect(soloGenView(s).soloReal.fit).toBe('fit');
+    s.soloReal = { ...s.soloReal, fit: 'regular' };
+    expect(soloGenDue(s)).toBe(false);
+    expect(soloGenView(s).soloReal.fit).toBe('regular');
+    expect(['off', 'prefer', 'adapt', 'x'].map((fit) => parseStitchStyle({ fit }).fit)).toEqual(['regular', 'regular', 'fit', 'regular']);
+  });
+  it('Fit: a scale picked after the roll needs no dice (its notes move); Regular lights it', () => {
+    const s = base(); s.soloSource = 'real';
+    s.scalePicks = { [s.preset]: { 0: 'dorian' } as never };
     expect(soloGenDue(s)).toBe(true);
-    expect(soloGenView(s).soloReal.fit).toBe('prefer');
+    s.soloReal = { ...s.soloReal, fit: 'fit' };
+    expect(soloGenDue(s)).toBe(false);
+    expect(soloGenView(s).scalePicks[s.preset]).toBeUndefined(); // the bars still picked over the scales as rolled
   });
   it('scale picks count on the same chart; another chart reads its own', () => {
     const s = base();

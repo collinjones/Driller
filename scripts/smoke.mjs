@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -367,7 +367,33 @@ try {
 
   });
 
-  // Compact the sidebar whenever: its head's button folds it to the icon strip (as playing does), saved; it unfolds
+  // The mixer's melody sound: a voice button saves its pick (one pressed), plays a lick in it, and Auto-play's line asks
+  // for it; the reverb slider sets the melody's send (eased: dry at 0)
+  await section('leadsound', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__driller, A = T.app.audio, S = T.app.settings, heard = [];
+      const real = A.lead.bind(A);
+      A.lead = (voice, ...rest) => { heard.push(voice); return real(voice, ...rest); };
+      $('mixBtn').click(); await sleep(50);
+      const names = [...$('leadVoice').querySelectorAll('button')].map((b) => b.textContent).join(',');
+      $('leadVoice').querySelector('[data-voice=tenor]').click(); await sleep(50);
+      const out = { names, saved: S.leadVoice, pressed: [...$('leadVoice').querySelectorAll('[aria-pressed=true]')].map((b) => b.dataset.voice).join(),
+        lick: heard.length >= 8 && heard.every((v) => v === 'tenor'), cfg: T.session ? null : 'none' };
+      const slide = (v) => { $('vLeadVerb').value = String(v); $('vLeadVerb').dispatchEvent(new Event('input')); };
+      slide(0); await sleep(150); out.dry = [S.vLeadVerb, +A.leadVerb.gain.value.toFixed(3)];
+      slide(0.5); await sleep(150); out.wet = [S.vLeadVerb, +A.leadVerb.gain.value.toFixed(3)];
+      out.saved2 = JSON.parse(localStorage.getItem('driller-settings') || '{}').vLeadVerb;
+      $('leadVoice').querySelector('[data-voice=piano]').click(); slide(0.25);
+      A.lead = real;
+      document.body.click(); await sleep(50);
+      return out;
+    })()`);
+    check(r.names === 'Piano,Tenor,Trumpet,Flute' && r.saved === 'tenor' && r.pressed === 'tenor' && r.lick, `melody voice: buttons, saved, one pressed, a lick in it: ${JSON.stringify(r)}`);
+    check(r.dry[0] === 0 && r.dry[1] === 0 && r.wet[0] === 0.5 && r.wet[1] > 0.4 && r.saved2 === 0.5, `melody reverb: the slider sets the send, saved: ${JSON.stringify(r)}`);
+  });
+
+  // Compact the sidebar whenever: its head's button folds it to the icon strip (playing never does), saved; it unfolds
   // again from the strip; [ does the same
   await section('sidefold', async () => {
     const r = await evaluate(`(async () => {
@@ -552,8 +578,8 @@ try {
       const openBefore = [...document.querySelectorAll('details.sec')].map((d) => d.open).join();
       $('startBtn').click(); await sleep(100);
       const openDuring = [...document.querySelectorAll('details.sec')].map((d) => d.open).join();
-      // while playing the sidebar folds to its icons; the sections keep their open state for when it comes back
-      const folded = getComputedStyle(document.querySelector('#secDrill .sec-body')).display === 'none';
+      // playing leaves the sidebar as the player set it (open here): the sections keep their open state
+      const folded = getComputedStyle(document.querySelector('#secDrill .sec-body')).display !== 'none';
       $('startBtn').click(); await sleep(100); $('summary').close();
       const bodyBack = getComputedStyle(document.querySelector('#secDrill .sec-body')).display !== 'none';
       return { time, changes, words, editorHidden, editorShown, untouched: openBefore === openDuring && folded && bodyBack };
@@ -1491,7 +1517,7 @@ try {
   });
 
   // Pause: Space pauses (the clock holds on the next beat), Space again counts in a bar and goes on; grading carries on
-  // The page follows the session: idle (no empty stats), playing (sidebar folded to icons, bigger chord), done
+  // The page follows the session: idle (no empty stats), playing (sidebar left as it was, bigger chord), done
   // (the run's stats and log, until the settings change). The chart is a lead sheet: repeated chords greyed, % bars.
   await section('layout', async () => {
     const r = await evaluate(`(async () => {
@@ -1524,8 +1550,8 @@ try {
     await shot('layout-idle');
     check(r.again.length > 0 && r.again.every((x) => x === 'Cmaj7'), `a chord written again is greyed: ${JSON.stringify(r)}`);
     check(r.idle[0] === 'idle' && !r.idle[1] && r.idle[2] > 300, `idle: setup, no stats or log, chart capped and scrolls: ${JSON.stringify(r)}`);
-    check(r.playing[0] === 'playing' && !r.playing[1] && r.playing[2] < 70 && r.playing[3] === 'auto' && r.playing[4] > 70 && r.icons,
-      `playing: sidebar folded to icons, bigger chord, chart in its own frame: ${JSON.stringify(r)}`);
+    check(r.playing[0] === 'playing' && !r.playing[1] && r.playing[2] > 300 && r.playing[3] === 'auto' && r.playing[4] > 70 && !r.icons,
+      `playing: sidebar stays open (only the player compacts it), bigger chord, chart in its own frame: ${JSON.stringify(r)}`);
     check(r.done[0] === 'done' && r.done[1] && r.done[2] > 300 && r.done[3], `done: the run's stats and log stay up: ${JSON.stringify(r)}`);
     check(r.after[0] === 'idle' && !r.after[1], `changing the settings goes back to idle: ${JSON.stringify(r)}`);
     check(r.pct === '2/2', `a joined tile draws a bar line and a % for each repeated bar: ${JSON.stringify(r)}`);
@@ -3760,11 +3786,11 @@ try {
       const sl = $('realBusy'); sl.value = '80'; sl.dispatchEvent(new Event('input'));
       const run = $('realRun'); run.value = '2'; run.dispatchEvent(new Event('input'));
       out.sliders = S.soloReal.busy === 0.8 && S.soloReal.run === 2 && $('realRunVal').textContent === '2 bars';
-      // fit the chord scales: Fit by default; Adjust also moves notes into the scale
+      // fit the chord scales: two modes, Regular by default; Fit also moves notes into the scale
       const fitOn = () => [...document.querySelectorAll('#realFit button[aria-pressed=true]')].map((b) => b.dataset.v).join();
-      const fitWas = fitOn();
-      document.querySelector('#realFit button[data-v=adapt]').click();
-      out.fit = fitWas === 'prefer' && fitOn() === 'adapt' && S.soloReal.fit === 'adapt';
+      const fitWas = fitOn(), fitModes = [...document.querySelectorAll('#realFit button')].map((b) => b.textContent).join();
+      document.querySelector('#realFit button[data-v=fit]').click();
+      out.fit = fitModes === 'Regular,Fit' && fitWas === 'regular' && fitOn() === 'fit' && S.soloReal.fit === 'fit';
       // whose bars: eras and players once the bars are in
       $('realWhoBtn').click();
       for (let i = 0; i < 200 && !document.querySelector('#realWhoRows button[data-era]'); i++) await sleep(50);
@@ -3786,13 +3812,32 @@ try {
       out.due = $('soloNew').classList.contains('due') && /changed/.test($('soloNew').dataset.tip);
       $('soloNew').click();
       out.rolled = !$('soloNew').classList.contains('due');
-      // Fit ⇄ Adjust: the same bars, applied at once, no roll; As played picks other bars: a roll
-      document.querySelector('#realFit button[data-v=prefer]').click();
+      // Regular ⇄ Fit: the same bars, applied at once, no roll
+      document.querySelector('#realFit button[data-v=regular]').click();
       const fitNoDue = !$('soloNew').classList.contains('due');
-      document.querySelector('#realFit button[data-v=off]').click();
-      const offDue = $('soloNew').classList.contains('due');
-      document.querySelector('#realFit button[data-v=adapt]').click();
-      out.fitLive = fitNoDue && offDue && !$('soloNew').classList.contains('due');
+      document.querySelector('#realFit button[data-v=fit]').click();
+      out.fitLive = fitNoDue && !$('soloNew').classList.contains('due');
+      // Fit: a scale picked on the chart moves the notes, never picks other bars (no roll, no new search)
+      {
+        const A = window.__driller.app, chart = A.chart, S = A.settings;
+        await A.real.make(chart, A.realOpts(chart));
+        const picks0 = JSON.stringify(A.real.built(chart, A.realOpts(chart)).picks), built0 = A.real.builtCount;
+        const savedPicks = S.scalePicks[S.preset];
+        const sc = [...document.querySelectorAll('#chart button.sc')].find((b) => b.offsetParent);
+        sc.click(); await sleep(50);
+        const other = document.querySelector('#scalePick button[data-scale]:not(.on)');
+        other.click(); await sleep(50);
+        const st = A.real.built(chart, A.realOpts(chart));
+        out.scaleFit = { noDue: !$('soloNew').classList.contains('due'), same: !!st && JSON.stringify(st.picks) === picks0,
+          live: A.realOpts(chart).fitScales !== undefined, scale: other.dataset.scale };
+        document.querySelector('#realFit button[data-v=regular]').click();
+        out.scaleFit.regularDue = $('soloNew').classList.contains('due'); // Regular: a new scale is for the next roll
+        document.querySelector('#realFit button[data-v=fit]').click();
+        if (savedPicks) S.scalePicks[S.preset] = savedPicks; else delete S.scalePicks[S.preset];
+        A.renderChart(chart); A.showDice();
+        out.scaleFit.searches = A.real.builtCount - built0; // refits only: the search never ran again
+        out.scaleFit.sameAfter = JSON.stringify(A.real.built(chart, A.realOpts(chart)).picks) === picks0;
+      }
       // Start: it's built from real bars, then plays (Auto-play: every note right)
       if (!$('autoPlay').checked) $('autoPlay').click();
       $('startBtn').click();
@@ -3818,7 +3863,7 @@ try {
       const bars = T.app.real.last.bars.filter((b) => !b.rest);
       out.bebop = bars.length > 0 && bars.every((b) => b.style === 'BEBOP' || b.performer === 'Charlie Parker');
       out.fitted = Array.isArray(T.app.real.last.stitched.fitted) && T.app.real.last.key.includes('"scales"');
-      // Adjust's moved notes: a dot on each ribbon cell with one, and on the staff each moved note marked, with its hover
+      // Fit's moved notes: a dot on each ribbon cell with one, and on the staff each moved note marked, with its hover
       await sleep(300);
       const st = T.app.real.last.stitched, cellsMoved = new Set(st.fitted.map((m) => m.cell));
       out.moves = st.fitted.length;
@@ -3837,8 +3882,10 @@ try {
     check(ui.whoOpen && ui.who && ui.whoCloses, `whose bars: eras and players: ${JSON.stringify(ui)}`);
     check(ui.started && ui.mode === 'solo' && ui.notes > 10 && ui.stats.correct === ui.notes && ui.vel && ui.figs.some((f) => f !== 'scale' && f !== 'target'),
       `a solo stitched from real bars plays and grades: ${JSON.stringify({ ...ui, figs: ui.figs })}`);
-    check(ui.due && ui.rolled && ui.fitLive, `the dice lights when the settings change (not for Fit ⇄ Adjust), and goes out when rolled: ${JSON.stringify({ due: ui.due, rolled: ui.rolled, fitLive: ui.fitLive })}`);
-    check(ui.dots && ui.marked, `Adjust's moved notes: ribbon dots and marked notes on the staff: ${JSON.stringify({ moves: ui.moves, dots: ui.dots, marked: ui.marked, markedCount: ui.markedCount })}`);
+    check(ui.due && ui.rolled && ui.fitLive, `the dice lights when the settings change (not for Regular ⇄ Fit), and goes out when rolled: ${JSON.stringify({ due: ui.due, rolled: ui.rolled, fitLive: ui.fitLive })}`);
+    check(ui.scaleFit.noDue && ui.scaleFit.same && ui.scaleFit.live && ui.scaleFit.regularDue && ui.scaleFit.sameAfter,
+      `Fit: a scale picked on the chart moves the notes, the bars kept (no roll); Regular lights the dice: ${JSON.stringify(ui.scaleFit)}`);
+    check(ui.dots && ui.marked, `Fit's moved notes: ribbon dots and marked notes on the staff: ${JSON.stringify({ moves: ui.moves, dots: ui.dots, marked: ui.marked, markedCount: ui.markedCount })}`);
     check(ui.sources && ui.bebop, `sources list each bar, all from the chosen era and player: ${JSON.stringify(ui)}`);
     await shot('realsolo-sources');
     await evaluate(`(() => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); document.getElementById('lineTargets').click(); })()`);
@@ -3958,6 +4005,19 @@ try {
       set('preset', '251-long'); set('key', 'C');
       if (!S.chartStitches) $('stitchBtn').click();
       for (let i = 0; i < 200 && (!document.querySelector('#chart .st.sc0') || document.querySelector('#chart .st.scramble')); i++) await sleep(50);
+      // the bars line up in equal columns, however long a cell's label (a column never grows to hold it)
+      {
+        const ch = $('chart'), cs = getComputedStyle(ch), x0 = ch.getBoundingClientRect().left + parseFloat(cs.paddingLeft);
+        const cols = cs.gridTemplateColumns.split(' ').map(parseFloat), w = cols[0];
+        const label = [...document.querySelectorAll('#chart .st')].find((el) => el.textContent.length > 10);
+        if (label) label.querySelector('span, b, i')?.insertAdjacentText('beforeend', ' and a very long title to push its column wider');
+        await sleep(50);
+        const cols2 = getComputedStyle(ch).gridTemplateColumns.split(' ').map(parseFloat);
+        out.equalCols = { cols: cols2, same: cols2.every((c) => Math.abs(c - cols2[0]) < 1),
+          onLines: [...ch.querySelectorAll(':scope > .bar')].every((b) => { const f = (b.getBoundingClientRect().left - x0) / w; return Math.abs(f - Math.round(f)) < 0.02; }) };
+        window.__driller.app.showStitches();
+      }
+      await sleep(50);
       const cells = [...document.querySelectorAll('#chart .stitches .st')];
       const bars = window.__driller.app.chart.bars.length;
       out.shown = !$('stitchBtn').hidden && $('stitchBtn').getAttribute('aria-pressed') === 'true';
@@ -4027,6 +4087,7 @@ try {
       out.srcCleared = getComputedStyle($('fbSrc')).display === 'none';
       return out;
     })()`);
+    check(ui.equalCols.same && ui.equalCols.onLines, `the chart's columns stay equal with long stitch labels: ${JSON.stringify(ui.equalCols)}`);
     check(ui.chips, `stitches: each cell's words as chips under the ribbon: ${ui.chipErr}`);
     check(ui.hiddenOff && ui.shown && ui.cells && ui.first && ui.pieces, `stitches: a ribbon cell per bar, a label where each piece starts: ${JSON.stringify(ui)}`);
     check(ui.tip, `a bar's card names its source and how it joins: ${ui.tipText}`);
@@ -4808,7 +4869,7 @@ try {
     await shot('fretboard');
     await evaluate(`(() => { const $ = (id) => document.getElementById(id); $('monKeys').querySelector('.mk.on')?.click(); window.__driller.app.setInstrument('piano'); })()`);
     const n = r.nokey;
-    check(!n.piano && n.fret && n.strings === 4 && n.card === '4-string bass' && n.dots === 0 && n.hint && !n.pos && !n.rootless && n.sub === 'Play a note',
+    check(!n.piano && n.fret && n.strings === 4 && n.card === 'Neck' && n.dots === 0 && n.hint && !n.pos && !n.rootless && n.sub === 'Play a note',
       'fretboard: bass\'s Monitor draws a 4-string neck, no piano, no Rootless, asks for a key: ' + JSON.stringify(n));
     check(r.box1.frets[0] >= 7 && r.box1.frets[1] <= 11 && r.box1.inC && r.box1.roots.join() === '0:8:1,2:10:1' && [...new Set(r.box1.ct.split(','))].join() === '3,5,7' && r.box1.frame && r.box1.n >= 12 && r.box1.name === 'Frets 7–11',
       'fretboard: C major in its first box, within frets 7–11, the tonic filled, 3 5 7 ringed: ' + JSON.stringify(r.box1));

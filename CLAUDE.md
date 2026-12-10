@@ -12,7 +12,7 @@ Chrome or Edge only: the app needs Web MIDI.
 - `npm test`: Vitest unit tests (Node; core + pure engine/ui helpers)
 - `npm run typecheck`: `tsc --noEmit`, strict
 - `npm run smoke`: headless-Chrome end-to-end check (muted); needs `npm run dev` running. Prints failures and a
-  one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, play, ui, header, songpop, tempopill, metronome, range, sections, sidefold, repeats, layout, sidecard, pianowidth, phone, feel, tap,
+  one-line total. `SMOKE_ONLY=wizard,ui` runs only those sections (lines, play, ui, header, songpop, tempopill, metronome, range, sections, leadsound, sidefold, repeats, layout, sidecard, pianowidth, phone, feel, tap,
   progressions, play, ireal, irealpaste, irealmain, keys, comping, report, stopgo, pause, hover, touch, autoplay, octave, autovel, rhythms, midiout, bridge, tips, practice, tension, together, togethersolo, pagestill, lineruns, autolines, solo, realsolo, stitches, locks, startat, stepper, charts, halfbeat, form, levels, rules, graded, strictness, rootok, voicings, shapes, forms, why, upper, monitor, monscale, chordscales, glance, wizard, lessons, instrument, walking, fretboard, tuner, fretpitch, fretsame, walktab, walkneck, walkstop, walkcard, folds, reorder, clickplay); `SMOKE_VERBOSE=1` prints every check; `SMOKE_SHOTS=dir` saves screenshots. `SMOKE_PORT=9447` uses another Chrome debug port, so two runs at once don't drive each other's page.
 - `npm run smoke:webkit`: the same smoke sections in WebKit (Safari's engine, as on the iPad) through Playwright
   (`npx playwright install webkit` once). Run it too when a change could behave differently in Safari (audio, CSS, dialogs, events).
@@ -125,10 +125,10 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   little), eras and players (strict: only their bars, over the chords as written or, where they have too few, over chords with the
   same notes, `SAME_SCALE`: Dm7 takes their G7 bars a 4th up, Cmaj7 a 5th up…, `Piece.over`; a bar may repeat at a price; anyone's
   only where they have nothing), language, busy, phrase, run, fit (the chart's chord scales, `scales`
-  per segment from `app.scaleChoices`, so a scale picked on the chart steers the lines: 'off' as played; 'prefer' costs each
+  per segment from `app.scaleChoices`, so a scale picked on the chart steers the lines; two modes, `FitMode` 'regular' | 'fit' (stored 'off'/'prefer'/'adapt' read by `fitModeOf`), both picking the same bars: the search costs each
   note outside its beat's scale (`FIT_COST`: on a beat or held, off it; a chromatic approach or enclosure next to nothing), key-
-  independent per note (`bank.pu`/`nb`/`strong`); 'adapt' also moves what's left a half step into the scale, keeping the line's
-  shape (`fitLine`, `Stitched.fitted`, `SoloNote.moved`: the pitch as played; named on the bar's card, a ringed dot on its ribbon cell and Sources row, the note itself dark orange on the score with a hover saying what was played, `movedWords`)); after the search,
+  independent per note (`bank.pu`/`nb`/`strong`); 'regular' plays them as played; 'fit' moves the structural notes outside the scale a half step into it, keeping the line's
+  shape: the player's chord tones (`StitchedNote.ct`, from the source bar's own chord) and any note on the beat or held, but never an off-beat passing or chromatic note, nor an altered tension (♭9 ♯9 ♯11 ♭13) over a dominant. Fit follows the chart's scale picks as they are now (`fitScales`, `fitsLive`): a scale picked after the roll only moves notes, never lights the dice or picks other bars (`RealBars` refits with the same `picks`, at once, no search) (`fitLine`, `Stitched.fitted`, `SoloNote.moved`: the pitch as played; named on the bar's card, a ringed dot on its ribbon cell and Sources row, the note itself dark orange on the score with a hover saying what was played, `movedWords`)); after the search,
   `joinsOf` reads how each bar joins the one before (start, continues the source, splice inside a phrase, breath after a rest,
   rest; a splice's notes either side and the shared lick across it) and `piecesOf` groups the bars into pieces (runs from one
   source solo, a colour per source); `pieceAsPlayed`: a piece as its player played it (its whole source bars, their own
@@ -203,7 +203,7 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   devices: the same solo (`soloEach: 'same'` repeats it every chorus, to learn it).
   A solo is made only by the dice: it's made from `settings.soloGen` (`soloGenOf`, taken when the dice is rolled; `soloGenView` lays it
   over the live settings), so changing the vocabulary, style, range, scale picks or (real bars) stitch style, tempo or choruses
-  lights the dice (`soloGenDue`, class `due`) instead of making another (but Fit ⇄ Adjust applies at once: the same bars, Adjust only moves notes); a new chart still makes one, from the same copy.
+  lights the dice (`soloGenDue`, class `due`) instead of making another (but Regular ⇄ Fit applies at once: the same bars, Fit only moves notes; and in Fit a scale pick moves notes, no dice); a new chart still makes one, from the same copy.
   Locks and picks (real bars): every ribbon cell (a bar, or part of a long one) has its own lock and dice, shown on hover; Sources has them per piece. A lock keeps its cells through the dice (`settings.soloLocks`,
   by cell, for the chart and choruses `soloSig` names; locking changes nothing heard); the dice beside it
   picks cells to reroll, and the dice then rerolls only those (the dice gives way to a Reroll button under it, × to unpick). While a new solo stitches,
@@ -234,7 +234,9 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
 - While the band plays, the tempo (every tempo control), Walking bass (`SessionConfig.walkingLive`, read per scheduled window)
   and Auto-play (`autoLive`; its lanes made the first time it's on, `makeAuto`; not with Stop & go, `stopsOn`) stay live; a run
   that ever had Auto-play on (`autoUsed`) has no summary. A tab clicked while playing stops the band and opens the tab.
-- Play holds its layout still from stopped to playing: the sidebar doesn't fold (the fold rules are `body:is([data-phase=playing]:not(.play), .side-folded)`), the Chord card keeps its size, the bars keep no beat marks.
+- The mixer's Melody row: its own bus (`lead`, `vLead`) for Auto-play's right-hand line and the solos (generated or real), a sound (`leadVoice`: Piano, or a synthesized Tenor, Trumpet or Flute horn, `AudioEngine.lead`, its velocity heard: `hornDyn` (44–108 of 127 over 0–1) and `hornGain` (16 dB, a median note as before) set its level, its brightness, attack speed and edge, and its breath; a pick plays a lick) and a reverb (`vLeadVerb`: a send after the bus into a convolver whose room is made in code, `roomImpulse`, eased by `verbGain`; `setLeadReverb`).
+- The sidebar compacts only when the player asks (`#sideFold` or `[`, also while playing; the rules are `body.side-folded`): playing never folds it, in any mode.
+- Play holds its layout still from stopped to playing: the Chord card keeps its size, the bars keep no beat marks.
 - The count-in: the bar the band comes in on (the top, or a chord clicked on the chart) flashes once a count-in beat (`chartView.flash`, `.count-flash`).
 - Timing (the grading window) is no longer a setting: `TIMING_MS` (100 ms) in `ui/settings`; a stored `tol` is dropped on load.
 - Auto-play works on every tab (but Play), with its own switch per tab (`autoPlay` Comping, `autoLines`, `autoTogether`;

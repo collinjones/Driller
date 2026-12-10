@@ -1,17 +1,57 @@
 // Web Audio: context, mixer buses, clock mapping and the built-in synth voices.
 
-export type Bus = 'bass' | 'comp' | 'drums' | 'me';
+export type Bus = 'bass' | 'comp' | 'drums' | 'me' | 'lead';
+
+/** The melody's sound (Auto-play's line, a generated or real solo): the piano, or a horn. */
+export type LeadVoice = 'piano' | 'tenor' | 'trumpet' | 'flute';
+export const LEAD_VOICES: { id: LeadVoice; name: string; tip: string }[] = [
+  { id: 'piano', name: 'Piano', tip: 'The melody on the electric piano' },
+  { id: 'tenor', name: 'Tenor', tip: 'Tenor sax: breathy, a scoop into each note, vibrato on the long ones' },
+  { id: 'trumpet', name: 'Trumpet', tip: 'Trumpet: bright and brassy, a crisp attack' },
+  { id: 'flute', name: 'Flute', tip: 'Flute: airy and pure' },
+];
+
+/** A horn, synthesized: its source, how it speaks (scoop, attack, filter opening), its body (formants), breath, vibrato. */
+interface HornShape {
+  wave: OscillatorType; wave2: OscillatorType; mix2: number; detune2: number;
+  scoop: number; scoopTime: number; // cents below, and how long it takes to reach the note
+  attack: number; sustain: number; release: number; level: number;
+  cutLo: number; cutHi: number; cutSus: number; q: number; // the low-pass, as multiples of the note's frequency
+  formants: [number, number, number][]; // [Hz, gain dB, Q]
+  breath: number; breathSus: number; breathHz: number;
+  vibRate: number; vibDepth: number; vibAfter: number; // Hz, fraction of the pitch, seconds into the note
+}
+const HORNS: Record<Exclude<LeadVoice, 'piano'>, HornShape> = {
+  tenor: { wave: 'sawtooth', wave2: 'square', mix2: 0.35, detune2: 5, scoop: -45, scoopTime: 0.06, attack: 0.035, sustain: 0.78, release: 0.09, level: 0.2,
+    cutLo: 1.4, cutHi: 7, cutSus: 4, q: 1.1, formants: [[480, 6, 1.3], [1500, 4, 1.6], [2900, -3, 1]], breath: 0.06, breathSus: 0.018, breathHz: 1700,
+    vibRate: 5.1, vibDepth: 0.0045, vibAfter: 0.22 },
+  trumpet: { wave: 'sawtooth', wave2: 'sawtooth', mix2: 0.5, detune2: -4, scoop: -25, scoopTime: 0.035, attack: 0.018, sustain: 0.84, release: 0.07, level: 0.16,
+    cutLo: 2, cutHi: 11, cutSus: 6.5, q: 2.2, formants: [[1150, 6, 1.4], [2500, 3, 2], [350, -4, 1]], breath: 0.035, breathSus: 0.008, breathHz: 3000,
+    vibRate: 5.6, vibDepth: 0.003, vibAfter: 0.3 },
+  flute: { wave: 'triangle', wave2: 'sine', mix2: 0.6, detune2: 3, scoop: -12, scoopTime: 0.05, attack: 0.05, sustain: 0.85, release: 0.11, level: 0.26,
+    cutLo: 3, cutHi: 6, cutSus: 5, q: 0.7, formants: [[2000, 2, 1]], breath: 0.09, breathSus: 0.03, breathHz: 2600,
+    vibRate: 5, vibDepth: 0.006, vibAfter: 0.18 },
+};
 
 /** Per-session outputs, so Stop can silence everything already scheduled. */
 export interface SessionOutput {
   bass: GainNode;
   comp: GainNode;
   drums: GainNode;
+  lead: GainNode;
   click: GainNode;
   kill(): void;
 }
 
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+
+/**
+ * A horn's dynamics, 0 (softest) to 1 (loudest), from a note's velocity (0–1): played velocities sit mostly between
+ * 56 and 98 of 127, so 44 is the floor and 108 the top, and that middle spreads over most of the range.
+ */
+export const hornDyn = (vel: number): number => Math.max(0, Math.min(1, (vel - 0.35) / 0.5));
+/** Its level over the horn's own: 16 dB from softest to loudest, a median note (velocity 82) as loud as before. */
+export const hornGain = (d: number): number => 0.8 * Math.pow(10, (d - 0.59) * 0.8);
 
 /**
  * On an iPhone, Web Audio is "ambient" sound: the silent switch mutes it. The band is the point, so it plays as
@@ -57,16 +97,42 @@ export function trustedStamp(ts: AudioTimestamp | undefined, nowMs: number, curr
   return { contextTime: ts.contextTime, performanceTime: ts.performanceTime };
 }
 
+/** The reverb send for a 0–1 amount: eased, so the first part of the slider is the useful "a bit". */
+const verbGain = (v: number): number => 1.1 * v * v + 0.5 * v;
+
+/**
+ * A room's impulse response, made rather than recorded: stereo noise under an exponential decay (to -60 dB by
+ * `secs`), a short gap before it (pre-delay), the two sides different so the tail spreads wide.
+ */
+function roomImpulse(ctx: BaseAudioContext, secs: number): AudioBuffer {
+  const rate = ctx.sampleRate, pre = Math.round(0.018 * rate), len = Math.round(secs * rate);
+  const buf = ctx.createBuffer(2, len, rate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    let lp = 0; // a gentle lowpass that closes as the tail goes on
+    for (let i = pre; i < len; i++) {
+      const t = (i - pre) / rate;
+      const k = 0.55 + 0.4 * Math.min(1, t / secs);
+      lp = lp * k + (Math.random() * 2 - 1) * (1 - k);
+      d[i] = lp * Math.exp(-6.9 * t / secs) * 2.2;
+    }
+  }
+  return buf;
+}
+
 export class AudioEngine {
   private _ctx: AudioContext | null = null;
   private master!: GainNode;
   private buses = {} as Record<Bus, GainNode>;
   private noiseBuf!: AudioBuffer;
+  private leadVerb!: GainNode; // the melody's send into the reverb
+  private leadVerbAmt: number;
   private volumes: Record<Bus, number>;
   private held = new Map<number, { o1: OscillatorNode; o2: OscillatorNode; g: GainNode }>();
 
-  constructor(volumes: Record<Bus, number>) {
+  constructor(volumes: Record<Bus, number>, leadReverb = 0) {
     this.volumes = { ...volumes };
+    this.leadVerbAmt = leadReverb;
   }
 
   get ready(): boolean { return this._ctx !== null; }
@@ -110,7 +176,7 @@ export class AudioEngine {
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
     this.master.connect(comp).connect(ctx.destination);
-    for (const b of ['bass', 'comp', 'drums', 'me'] as Bus[]) {
+    for (const b of ['bass', 'comp', 'drums', 'me', 'lead'] as Bus[]) {
       const g = ctx.createGain();
       g.gain.value = this.volumes[b];
       g.connect(this.master);
@@ -119,12 +185,27 @@ export class AudioEngine {
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // The melody's reverb: a send after its volume (so it follows the fader) into a room made here, no samples
+    const verb = ctx.createConvolver();
+    verb.buffer = roomImpulse(ctx, 2.2);
+    const tone = ctx.createBiquadFilter(); // a darker tail, as a room's walls take the highs first
+    tone.type = 'lowpass';
+    tone.frequency.value = 5200;
+    this.leadVerb = ctx.createGain();
+    this.leadVerb.gain.value = verbGain(this.leadVerbAmt);
+    this.buses.lead.connect(this.leadVerb).connect(verb).connect(tone).connect(this.master);
     return ctx;
   }
 
   setVolume(bus: Bus, v: number): void {
     this.volumes[bus] = v;
     if (this._ctx) this.buses[bus].gain.setTargetAtTime(v, this._ctx.currentTime, 0.02);
+  }
+
+  /** How much reverb the melody has, 0 (dry) to 1. */
+  setLeadReverb(v: number): void {
+    this.leadVerbAmt = v;
+    if (this._ctx) this.leadVerb.gain.setTargetAtTime(verbGain(v), this._ctx.currentTime, 0.02);
   }
 
   /** Audio-clock time (as heard at the speakers) of a performance.now() timestamp. */
@@ -146,7 +227,7 @@ export class AudioEngine {
   createSessionOutput(): SessionOutput {
     const ctx = this.ctx;
     const mk = (dest: AudioNode) => { const g = ctx.createGain(); g.connect(dest); return g; };
-    const out = { bass: mk(this.buses.bass), comp: mk(this.buses.comp), drums: mk(this.buses.drums), click: mk(this.master) };
+    const out = { bass: mk(this.buses.bass), comp: mk(this.buses.comp), drums: mk(this.buses.drums), lead: mk(this.buses.lead), click: mk(this.master) };
     let dead = false;
     return {
       ...out,
@@ -194,6 +275,69 @@ export class AudioEngine {
     g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     o1.connect(g1).connect(dest); o2.connect(g2).connect(dest);
     o1.start(t); o2.start(t); o1.stop(t + dur + 0.3); o2.stop(t + 0.2);
+  }
+
+  /** The melody: the electric piano, or a horn (`HORNS`). vel 0..1. */
+  lead(voice: LeadVoice, t: number, midi: number, dur: number, vel: number, dest: AudioNode): void {
+    if (voice === 'piano') { this.ep(t, midi, dur, vel, dest); return; }
+    const h = HORNS[voice], ctx = this.ctx, f0 = hz(midi), d = hornDyn(vel);
+    const len = Math.max(dur, 0.06), end = t + len, stop = end + h.release + 0.1;
+    const attack = Math.min(h.attack * (1.3 - 0.6 * d), len * 0.45); // pushed harder, it speaks quicker
+    // the source: two oscillators, scooped up into the note; vibrato only on a note long enough to sing
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), m2 = ctx.createGain();
+    o1.type = h.wave; o2.type = h.wave2; o2.detune.value = h.detune2; m2.gain.value = h.mix2;
+    const from = f0 * Math.pow(2, h.scoop / 1200);
+    for (const o of [o1, o2]) {
+      o.frequency.setValueAtTime(from, t);
+      o.frequency.exponentialRampToValueAtTime(f0, t + Math.min(h.scoopTime, len * 0.5));
+    }
+    if (len > h.vibAfter + 0.15) {
+      const lfo = ctx.createOscillator(), depth = ctx.createGain();
+      lfo.frequency.value = h.vibRate;
+      depth.gain.setValueAtTime(0, t);
+      depth.gain.setValueAtTime(0, t + h.vibAfter);
+      depth.gain.linearRampToValueAtTime(f0 * h.vibDepth, Math.min(end, t + h.vibAfter + 0.35));
+      lfo.connect(depth); depth.connect(o1.frequency); depth.connect(o2.frequency);
+      lfo.start(t); lfo.stop(stop);
+    }
+    // it speaks: the low-pass opens with the attack (harder: wider), then settles
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = h.q;
+    const cap = (x: number) => Math.min(14000, Math.max(200, x));
+    lp.frequency.setValueAtTime(cap(f0 * h.cutLo), t);
+    lp.frequency.exponentialRampToValueAtTime(cap(f0 * h.cutHi * (0.35 + 0.9 * d)), t + attack * 1.4); // soft: dark; hard: brassy
+    lp.frequency.exponentialRampToValueAtTime(cap(f0 * h.cutSus * (0.45 + 0.75 * d)), t + attack * 1.4 + 0.22);
+    // the body: its resonances, and no rumble under the note
+    let body: AudioNode = lp;
+    for (const [fq, db, q] of h.formants) {
+      const pk = ctx.createBiquadFilter();
+      pk.type = 'peaking'; pk.frequency.value = fq; pk.gain.value = db; pk.Q.value = q;
+      body.connect(pk); body = pk;
+    }
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = Math.max(40, f0 * 0.6);
+    body.connect(hp);
+    // the level: up with the attack, easing to the held level, let go at the end
+    const g = ctx.createGain(), peak = h.level * hornGain(d);
+    const edge = 1 + 0.3 * Math.max(0, d - 0.55) / 0.45; // an accent's front edge: a little over, then it settles
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak * edge, t + attack);
+    g.gain.setTargetAtTime(peak * h.sustain, t + attack, 0.08);
+    g.gain.setValueAtTime(peak * h.sustain, Math.max(t + attack + 0.01, end - 0.01));
+    g.gain.setTargetAtTime(0.0001, end, h.release / 3);
+    o1.connect(lp); o2.connect(m2).connect(lp);
+    hp.connect(g).connect(dest);
+    // breath: a puff of band-passed noise on the attack, a little air under the held note
+    const n = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    n.buffer = this.noiseBuf; n.loop = true;
+    bp.type = 'bandpass'; bp.frequency.value = h.breathHz; bp.Q.value = 0.9;
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(h.breath * (0.3 + d), t + attack * 0.6); // a harder puff on a harder note
+    ng.gain.setTargetAtTime(h.breathSus * (1.3 - 0.6 * d), t + attack, 0.05); // more air under a soft one
+    ng.gain.setTargetAtTime(0.0001, end, h.release / 3);
+    n.connect(bp).connect(ng).connect(dest);
+    o1.start(t); o2.start(t); n.start(t, Math.random() * 0.5);
+    o1.stop(stop); o2.stop(stop); n.stop(stop);
   }
 
   private noise(t: number, o: { hp: number; bp?: number; peak: number; decay: number; dest: AudioNode }) {

@@ -137,6 +137,7 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
         n.addModifier(new GraceNoteGroup([g], false).beamNotes(), 0);
       }
       if (p.idx >= 0) n.addClass(`n${p.idx}`);
+      if (p.carried) n.addClass('carried');
       return n;
     });
     const voice = new Voice({ numBeats: bar.beats, beatValue: 4 }).setMode(Voice.Mode.SOFT).addTickables(notes);

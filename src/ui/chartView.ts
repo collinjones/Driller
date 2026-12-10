@@ -29,7 +29,7 @@ export interface StitchCell {
   body: string;
   /** The piece being played. */
   now?: boolean;
-  /** Notes in it were moved to fit the chord scale (Adjust). */
+  /** Notes in it were moved to fit the chord scale (Fit). */
   adjusted?: boolean;
   /** The jazz words heard in it (core/stitch `Word`s), shown as chips under the ribbon. */
   words?: readonly string[];

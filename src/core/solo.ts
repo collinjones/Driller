@@ -51,7 +51,7 @@ export interface SoloNote {
   at?: number;
   /** Octave displacement: moved an octave up (1) or down (-1) from where the line had it. */
   leap?: 1 | -1;
-  /** The pitch it was played as, when it was moved to fit the chord scale (core/stitch, fit 'adapt'). */
+  /** The pitch it was played as, when it was moved to fit the chord scale (core/stitch, fit 'fit'). */
   moved?: number;
   /** How hard it was played (MIDI velocity), when it comes from a real solo (core/stitch): Auto-play keeps it. */
   vel?: number;

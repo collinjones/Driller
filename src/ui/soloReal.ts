@@ -60,7 +60,7 @@ export function sourceRows(st: Pick<Stitched, 'bars' | 'cells' | 'pieces'> & { f
       const b = bars[t];
       const what = b.rest ? '<span class="rest">rest</span>'
         : `bar ${b.bar}` + (b.words.length ? ` <span class="w">${b.words.map((w) => esc(wordName(w))).join(' · ')}</span>` : '');
-      const adj = moved.has(t) ? ' <i class="adj" data-tip="Notes moved to fit the scale (Adjust): hover the bar\'s ribbon for which"></i>' : '';
+      const adj = moved.has(t) ? ' <i class="adj" data-tip="Notes moved to fit the scale (Fit): hover the bar\'s ribbon for which"></i>' : '';
       rows.push(`<span class="n">${num(t)}</span><span>${what}${adj}</span>`);
     }
     return head + rows.join('');
@@ -77,8 +77,10 @@ export function soloSig(chart: Chart, choruses: number): string {
 
 export interface RealOpts {
   tempo: number; lo: number; hi: number; seed: number; choruses: number;
-  /** Each chart segment's chord scale, its notes over the root (the chart's scale choices). */
+  /** Each chart segment's chord scale, its notes over the root (the chart's scale choices as rolled): the bars fit these. */
   scales: number[][];
+  /** Fit: the chart's scale choices now, the notes moved into them (the bars kept). */
+  fitScales?: number[][];
   /** Cells the dice kept as they were: [cell, unit, transposition] (core/stitch `StitchOptions.fixed`). */
   fixed?: [number, number, number][];
   /** Bars a reroll of some pieces took away (dearer, so they come back new). */
@@ -88,7 +90,7 @@ export interface RealOpts {
 export class RealBars {
   private bank: StitchBank | null = null;
   private loading: Promise<StitchBank> | null = null;
-  private last: { key: string; sig: string; made: SoloNote[][]; bars: BarSource[]; perChorus: number; stitched: Stitched } | null = null;
+  private last: { key: string; pickKey: string; sig: string; made: SoloNote[][]; bars: BarSource[]; perChorus: number; stitched: Stitched } | null = null;
   private locked = false;
   /** Solos built so far (a new number: a new solo). */
   builtCount = 0;
@@ -129,15 +131,32 @@ export class RealBars {
   private key(chart: Chart, o: RealOpts): string {
     return JSON.stringify([chart.bars.map((b) => b.segments.map((g) => [g.sym, g.startBeat, g.beats])), o, this.h.style()]);
   }
+  /** What picks the bars: all of it but how the notes are fitted (Regular or Fit, the scales Fit moves them into). */
+  private pickKey(chart: Chart, o: RealOpts): string {
+    const { fitScales: _f, ...pick } = o;
+    return this.key(chart, pick).replace(/"fit":"\w+"/, '');
+  }
+
+  /**
+   * The solo for this chart and these options if it's built, or only fitted another way: the same bars, its notes
+   * moved into other scales (Regular ⇄ Fit, a scale picked in Fit), made at once, never picked again.
+   */
+  private ready(chart: Chart, o: RealOpts): NonNullable<RealBars['last']> | null {
+    const L = this.last;
+    if (!L) return null;
+    if (L.key === this.key(chart, o)) return L;
+    if (this.bank && L.pickKey === this.pickKey(chart, o)) { this.build(this.bank, chart, o, L.stitched.picks); return this.last; }
+    return null;
+  }
 
   /** The solo for this chart and these options, if it's built already. */
   cached(chart: Chart, o: RealOpts): SoloNote[][] | null {
-    return this.last?.key === this.key(chart, o) ? this.last.made : null;
+    return this.ready(chart, o)?.made ?? null;
   }
 
   /** The whole stitched solo for this chart and these options (pieces and joins too), if it's built already. */
   built(chart: Chart, o: RealOpts): Stitched | null {
-    return this.last?.key === this.key(chart, o) ? this.last.stitched : null;
+    return this.ready(chart, o)?.stitched ?? null;
   }
 
   /** Piece `k` of the last solo built, as its player played it (null: none, or a rest). */
@@ -154,13 +173,14 @@ export class RealBars {
     return this.build(bank, chart, o);
   }
 
-  private build(bank: StitchBank, chart: Chart, o: RealOpts): SoloNote[][] {
-    const key = this.key(chart, o);
+  private build(bank: StitchBank, chart: Chart, o: RealOpts, picks?: readonly [number, number][]): SoloNote[][] {
+    const key = this.key(chart, o), pickKey = this.pickKey(chart, o);
     if (this.last?.key === key) return this.last.made;
+    if (!picks && this.last?.pickKey === pickKey) picks = this.last.stitched.picks; // only fitted another way
     const t0 = performance.now();
-    const made = stitchSolo(bank, chart, { ...o, style: this.h.style() });
+    const made = stitchSolo(bank, chart, { ...o, style: this.h.style(), ...(picks && { picks }) });
     console.info(`stitched solo: ${made.choruses.reduce((a, c) => a + c.length, 0)} notes, ${made.bars.length} bars in ${Math.round(performance.now() - t0)} ms`);
-    this.last = { key, sig: soloSig(chart, o.choruses), made: made.choruses, bars: made.bars, perChorus: chart.bars.length, stitched: made };
+    this.last = { key, pickKey, sig: soloSig(chart, o.choruses), made: made.choruses, bars: made.bars, perChorus: chart.bars.length, stitched: made };
     this.builtCount++;
     this.showSources();
     return made.choruses;

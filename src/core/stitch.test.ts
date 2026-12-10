@@ -336,13 +336,17 @@ suite('stitched solo: odd meters', () => {
 suite('stitched solo: the chord scales', () => {
   const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 | Em7b5 | A7b9 | Dm7 | G7alt | Cmaj7 | Cmaj7 |');
   const scales = chartScales(chart).map((c) => c.scale.rels);
-  const solo = (fit: 'off' | 'prefer' | 'adapt', seed: number) => stitchSolo(bank, chart, { ...base, seed, style: { ...DEFAULT_STITCH_STYLE, fit }, scales });
+  const solo = (fit: 'regular' | 'fit', seed: number, more: Partial<Parameters<typeof stitchSolo>[2]> = {}) =>
+    stitchSolo(bank, chart, { ...base, seed, style: { ...DEFAULT_STITCH_STYLE, fit }, scales, ...more });
+  // scales picked after the roll: Cmaj7 as Lydian, Dm7 as Aeolian, G7 as altered: not those the bars were picked for
+  const lyd = [0, 2, 4, 6, 7, 9, 11], aeo = [0, 2, 3, 5, 7, 8, 10], alt = [0, 1, 3, 4, 6, 8, 10];
+  const now = scales.map((sc, i) => ({ Cmaj7: lyd, Dm7: aeo, G7: alt } as Record<string, number[]>)[chart.segments[i].sym] ?? sc);
   /** Notes outside their chord's scale: on a beat or held, and all. */
-  const outside = (s: ReturnType<typeof stitchSolo>) => {
+  const outside = (s: ReturnType<typeof stitchSolo>, sc: readonly (readonly number[])[] = scales) => {
     let strong = 0, all = 0;
     for (const n of s.choruses[0]) {
       const seg = chart.segAt(n.beat);
-      if (scales[seg.index].includes(((n.midi - seg.chord.root.pc) % 12 + 12) % 12)) continue;
+      if (sc[seg.index].includes(((n.midi - seg.chord.root.pc) % 12 + 12) % 12)) continue;
       all++;
       if (Math.abs(n.beat - Math.round(n.beat)) < 1e-6 || n.len >= 0.75) strong++;
     }
@@ -354,28 +358,30 @@ suite('stitched solo: the chord scales', () => {
     expect(scaleMask([0, 1, 3, 4, 6, 8, 10]) & (1 << 2)).toBe(0); // the altered scale has no natural 9
   });
 
-  it('prefer: lines that fit the scales: far fewer notes outside them on the beat, the altered dominant above all', () => {
-    let off = 0, prefer = 0, offAlt = 0, preferAlt = 0;
+  it('regular: lines that fit the scales: far fewer notes outside them on the beat, the altered dominant above all', () => {
+    let off = 0, regular = 0, offAlt = 0, regularAlt = 0;
     const alt = (s: ReturnType<typeof stitchSolo>) => s.choruses[0].filter((n) => chart.segAt(n.beat).sym === 'G7alt'
       && !scales[chart.segAt(n.beat).index].includes(((n.midi - 7) % 12 + 12) % 12)).length;
     for (const seed of [1, 2, 3, 4]) {
-      const a = solo('off', seed), b = solo('prefer', seed);
-      off += outside(a).strong; prefer += outside(b).strong;
-      offAlt += alt(a); preferAlt += alt(b);
+      const a = stitchSolo(bank, chart, { ...base, seed }), b = solo('regular', seed); // no scales: the chord family alone
+      off += outside(a).strong; regular += outside(b).strong;
+      offAlt += alt(a); regularAlt += alt(b);
     }
-    expect(prefer).toBeLessThan(off / 2);
-    expect(preferAlt).toBeLessThan(offAlt / 2);
+    expect(regular).toBeLessThan(off / 2);
+    expect(regularAlt).toBeLessThan(offAlt / 2);
+    expect(solo('regular', 3).fitted).toEqual([]); // as played
   });
 
-  it('off, or no scales: the bars as before (the fit costs nothing)', () => {
+  it('no scales: the bars as before (the fit costs nothing), nothing moved', () => {
     const plain = stitchSolo(bank, chart, { ...base, seed: 3 });
-    expect(solo('off', 3).picks).toEqual(plain.picks);
-    expect(stitchSolo(bank, chart, { ...base, seed: 3, style: { ...DEFAULT_STITCH_STYLE, fit: 'adapt' } }).picks).toEqual(plain.picks);
+    const fit = stitchSolo(bank, chart, { ...base, seed: 3, style: { ...DEFAULT_STITCH_STYLE, fit: 'fit' } });
+    expect(fit.picks).toEqual(plain.picks);
+    expect(fit.fitted).toEqual([]);
   });
 
-  it('adapt: the same bars as prefer, a note outside the scale moved only where it is no approach note', () => {
+  it('fit: the same bars as regular, chord tones outside the scale moved a step into it', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const p = solo('prefer', seed), a = solo('adapt', seed);
+      const p = solo('regular', seed), a = solo('fit', seed);
       expect(a.picks).toEqual(p.picks);
       expect(outside(a).all).toBeLessThanOrEqual(outside(p).all);
       for (const m of a.fitted) {
@@ -386,10 +392,30 @@ suite('stitched solo: the chord scales', () => {
     }
   });
 
-  it('a piece heard as played keeps Adjust\'s moves: every moved note heard moved', () => {
+  it('fit: a scale picked after the roll moves the notes into it, the bars kept (no new search)', () => {
+    let moved = 0, clashP = 0, clashA = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const p = solo('regular', seed), a = solo('fit', seed, { fitScales: now });
+      expect(a.picks).toEqual(p.picks);
+      clashP += outside(p, now).strong; clashA += outside(a, now).strong;
+      for (const m of a.fitted) {
+        const seg = chart.segAt(m.at % chart.totalBeats);
+        expect(now[seg.index]).toContain(((m.to - seg.chord.root.pc) % 12 + 12) % 12);
+      }
+      moved += a.fitted.length;
+      // the picks given: the same solo, no search
+      const again = stitchSolo(bank, chart, { ...base, seed: seed + 100, style: { ...DEFAULT_STITCH_STYLE, fit: 'fit' }, scales, fitScales: now, picks: p.picks });
+      expect(again.picks).toEqual(p.picks);
+      expect(again.fitted).toEqual(a.fitted);
+    }
+    expect(moved).toBeGreaterThan(0);
+    expect(clashA).toBeLessThan(clashP / 2); // on the beat, the new scales heard
+  });
+
+  it('a piece heard as played keeps Fit\'s moves: every moved note heard moved', () => {
     let heardMoves = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const a = solo('adapt', seed);
+      const a = solo('fit', seed, { fitScales: now });
       for (const p of a.pieces) {
         if (p.rest) continue;
         const moves = a.fitted.filter((m) => m.cell >= p.first && m.cell <= p.last);
@@ -407,7 +433,7 @@ suite('stitched solo: the chord scales', () => {
   it('a moved note carries the pitch it was played as; the rest none', () => {
     let total = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const a = solo('adapt', seed), T = chart.totalBeats;
+      const a = solo('fit', seed, { fitScales: now }), T = chart.totalBeats;
       const notes = a.choruses.flatMap((c, k) => c.map((n) => ({ ...n, at: n.beat + k * T })));
       const moved = notes.filter((n) => n.moved !== undefined);
       // every move lands on a note (grace notes fold into the note after them, so a moved grace note isn't one)
@@ -417,7 +443,7 @@ suite('stitched solo: the chord scales', () => {
         const m = a.fitted.find((x) => Math.abs(x.at - n.at) < 1e-6)!;
         expect([n.moved, n.midi]).toEqual([m.from, m.to]);
       }
-      expect(solo('prefer', seed).choruses.flat().some((n) => n.moved !== undefined)).toBe(false);
+      expect(solo('regular', seed).choruses.flat().some((n) => n.moved !== undefined)).toBe(false);
     }
     expect(total).toBeGreaterThan(0);
   });
@@ -440,7 +466,24 @@ suite('stitched solo: the chord scales', () => {
     expect([65, 67]).toContain(mv[0].to);
     // never onto the note next to it
     const rep = line([65, 66, 67, 72]);
-    expect(fitLine(rep, at, 48, 84).every((m) => m.to !== 65 && m.to !== 67)).toBe(true);
+    expect(fitLine(rep, at, 48, 84).every((m) => m.to !== 65 && m.to !== 67)).toBe(true);  });
+
+  it('fitLine: chord tones and notes on the beat move; passing, chromatic and altered notes stay; a chord tone on the beat moves even leading in', () => {
+    const C = scaleMask([0, 2, 4, 5, 7, 9, 11]), at = () => [C, 0] as [number, number];
+    const line = (ps: number[], ct: boolean[], strong: boolean[] = ps.map(() => false)) =>
+      ps.map((pitch, k) => ({ grid: k * 0.5, exact: k * 0.5, pitch, dur: 0.5, vel: 80, bar: 0, pstart: k === 0, ct: ct[k], strong: strong[k] }));
+    // C D Eb G: Eb off the beat, not a chord tone of the player's chord: a passing note, it stays
+    expect(fitLine(line([60, 62, 63, 67], [true, false, false, true]), at, 48, 84)).toEqual([]);
+    // on the beat it's structural: it moves; over a dominant, a ♯9 (an altered tension) stays even there
+    const onBeat = [false, false, true, false];
+    expect(fitLine(line([60, 62, 63, 67], [true, false, false, true], onBeat), at, 48, 84)).toEqual([{ cell: 0, at: 1, from: 63, to: 64 }]);
+    const dom = () => [scaleMask([0, 2, 4, 5, 7, 9, 10]), 0, true] as [number, number, boolean];
+    expect(fitLine(line([60, 62, 63, 67], [true, false, false, true], onBeat), dom, 48, 84)).toEqual([]);
+    // the same Eb as the player's chord tone (a minor 3rd, heard over C major now): it moves to E
+    expect(fitLine(line([60, 62, 63, 67], [true, false, true, true]), at, 48, 84)).toEqual([{ cell: 0, at: 1, from: 63, to: 64 }]);
+    // Eb into E off the beat: an approach, kept; on the beat as a chord tone it moves (to D: E is the next note)
+    expect(fitLine(line([60, 63, 64], [true, true, true]), at, 48, 84)).toEqual([]);
+    expect(fitLine(line([60, 63, 64, 72], [true, true, true, true], [true, true, true, true]), at, 48, 84)).toEqual([{ cell: 0, at: 0.5, from: 63, to: 62 }]);
   });
 });
 

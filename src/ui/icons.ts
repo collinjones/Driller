@@ -37,6 +37,9 @@ const ICONS = {
   /** Lines: a melody, three eighth notes rising under one beam. */
   melody: head(3.6, 12.4, 1.35) + head(8, 10.6, 1.35) + head(12.4, 8.8, 1.35)
     + P('M5.3 12V4.4M9.7 10.2V2.9M14.1 8.4V1.6') + '<path class="fill" d="M5.3 3.6 14.1 .9v2.2L5.3 5.8z"/>',
+  /** Mixer, the melody's reverb: a sound and its echoes fading out across a room. */
+  reverb: '<circle class="fill" cx="3.4" cy="8" r="1.3"/>' + P('M6 5.2a4 4 0 0 1 0 5.6')
+    + '<path d="M8.6 3a7 7 0 0 1 0 10" stroke-opacity=".7"/><path d="M11.2 1.2a9.5 9.5 0 0 1 0 13.6" stroke-opacity=".4"/>',
   /** Comping: a chord on a staff, three notes stacked on one stem. */
   chordStem: chord(3, 7, 1.4, 14.6) + P('M9.05 11.9V1.4'),
   /** Together: the Hand icon twice, the left hand its mirror, thumbs in. */
