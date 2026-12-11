@@ -117,3 +117,76 @@ export function unswingEnd(x: number, swung: ReadonlySet<number>): number {
 export function inTriplet(r: ReadRhythm, k: number): boolean {
   return r.triplet.has(Math.floor(r.at[k] + EPS));
 }
+
+// ------------------------------------------------------------------ laying back
+
+/**
+ * How far behind the beat a player sits, note by note (beats; 0 where they don't, clearly). A laid-back player
+ * (Miles, Konitz, Lacy, Mulligan…) puts their downbeats a fifth of a beat or more after the band's, so WJD writes
+ * plain swung eighths as sixteenth syncopations (2.75 3.25 3.75 for 3 & 4 &). Read per block of `LAY_BLOCK` beats
+ * over `span` beats either side, from one source (`src`): the shift L and swing s that put the most notes near a
+ * beat or its swung "and", kept where it fits clearly better (`LAY_GATE`) than the database's beats give or take a
+ * usual push or drag (in a source that lays back as a whole; elsewhere a block must be clearer still,
+ * `LAY_GATE_ALONE`); a block without enough to tell takes the whole source's. Pure.
+ */
+export function layBack(ns: readonly { at: number; src?: number }[], span = LAY_SPAN): number[] {
+  const out = ns.map(() => 0);
+  const bySrc = new Map<number, number[]>();
+  ns.forEach((n, k) => { const g = bySrc.get(n.src ?? 0); if (g) g.push(k); else bySrc.set(n.src ?? 0, [k]); });
+  for (const idx of bySrc.values()) {
+    const ats = idx.map((k) => ns[k].at);
+    const whole = lagIn(ats);
+    const blocks = new Map<number, number>();
+    for (const k of idx) {
+      const blk = Math.floor(ns[k].at / LAY_BLOCK);
+      if (!blocks.has(blk)) {
+        const c = (blk + 0.5) * LAY_BLOCK;
+        const near = ats.filter((x) => Math.abs(x - c) <= span + LAY_BLOCK / 2);
+        blocks.set(blk, whole ? lagIn(near) || whole : lagIn(near, LAY_GATE_ALONE)); // alone, a block must be clearer
+      }
+      out[k] = blocks.get(blk)!;
+    }
+  }
+  return out;
+}
+/** Beats either side of a block its lay-back is read over. */
+export const LAY_SPAN = 8;
+/** A block's length (beats), the fewest notes to tell, how much better a lay-back must fit. */
+const LAY_BLOCK = 4, LAY_MIN = 12, LAY_GATE = 1.25, LAY_GATE_ALONE = 1.5;
+
+function lagIn(xs: readonly number[], gate = LAY_GATE): number {
+  if (xs.length < LAY_MIN) return 0;
+  const cost = (L: number, s: number) => {
+    let c = 0;
+    for (const x of xs) { const f = x - L - Math.floor(x - L); c += Math.min(f, Math.abs(f - s), 1 - f, 0.12); }
+    return c;
+  };
+  const best = (lo: number, hi: number) => {
+    let b = { c: Infinity, L: 0 };
+    for (let Li = lo; Li <= hi; Li++) for (let si = 50; si <= 72; si += 2) { const c = cost(Li / 100, si / 100); if (c < b.c - 1e-9) b = { c, L: Li / 100 }; }
+    return b;
+  };
+  const any = best(-5, 30), near = best(-5, 5);
+  return any.L >= 0.06 && near.c >= gate * any.c ? any.L : 0;
+}
+
+/**
+ * Where a note played at `at` (beats, against the band's beats) is written, its player `lag` beats behind the beat:
+ * on a beat if it falls from just before it to the lag (and a little) after it; on the "and" from a little before
+ * straight to a hard swing laid back too (soloists keep their off-beats near the band's while their downbeats drag);
+ * else a triplet or a sixteenth if it's nearer one, plain eighths first. Pure.
+ */
+export function layBackPlace(at: number, lag: number): number {
+  const k0 = Math.floor(at);
+  const places: [number, number, number, number][] = [
+    [0, -0.06, lag + 0.1, 0], [0.5, 0.42, 0.72 + lag / 2, 0], [1 / 3, 1 / 3, 1 / 3, 0.08], [0.25, 0.25, 0.25, 0.1], [0.75, 0.75, 0.75, 0.1],
+  ];
+  let best = { cost: Infinity, x: at };
+  for (let k = k0 - 1; k <= k0 + 1; k++) {
+    for (const [x, lo, hi, pen] of places) {
+      const d = at < k + lo ? k + lo - at : at > k + hi ? at - (k + hi) : 0;
+      if (d + pen < best.cost - 1e-9) best = { cost: d + pen, x: k + x };
+    }
+  }
+  return best.x;
+}

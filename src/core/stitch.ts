@@ -8,7 +8,7 @@
 //
 // The data is exported by JazzSoloGenerator (`python -m src.export`) and loaded by the UI; this module is pure.
 // With `noise: 0` the search is deterministic and picks what the Python one picks (see stitch.test.ts).
-import { inTriplet, readRhythm } from './rhythm';
+import { inTriplet, layBackPlace, readRhythm } from './rhythm';
 import type { Chart } from './chart';
 import type { Chord } from './chords';
 import type { Device } from './licks';
@@ -138,6 +138,12 @@ export interface StitchBank {
    * notes (the last: 48 or more). For `StitchStyle.breath` 'natural'.
    */
   breath: { rest: number[]; notes: number[] };
+  /**
+   * How far behind the beat each note's player sits there (beats; core/rhythm `layBack`), once the notes are timed
+   * against their solo's smoothed beats (core/wjdBeats `retimeBank`): a laid-back note is written where it's heard
+   * (`layBackPlace`), not where WJD's sixteenths put it. Absent: every note written as WJD has it.
+   */
+  lag?: Float32Array;
 }
 
 // ------------------------------------------------------------------ the jazz words
@@ -863,6 +869,8 @@ export interface StitchedNote {
   held?: number;
   /** A chord tone of the chord its player played it over (what Fit moves into the scale), and on a beat or held. */
   ct?: boolean; strong?: boolean;
+  /** Its player's lay-back there (beats, `StitchBank.lag`). */
+  lag?: number;
 }
 
 /** The picked bars as one monophonic line (`bar`: the cell each note is in). */
@@ -877,7 +885,8 @@ export function realize(bank: StitchBank, picks: readonly [number, number][], ta
       const dur = tk.cut ? Math.min(N.dur[k] / 96, K - g) : N.dur[k] / 96;
       const b = bank.nb[k], fam = (fams?.[b] ?? fams?.[0]) as Family | undefined;
       const ct = !!fam && !!CHORD_TONES[fam] && CHORD_TONES[fam].includes(mod(bank.pu[k] - (rel[b] ?? 0), 12));
-      notes.push({ grid: start + g, exact: start + g + N.mt[k] / 1000, pitch: N.pitch[k] + tr, dur, vel: N.vel[k], bar: t, pstart: !!N.ps[k], ct, strong: !!bank.strong[k] });
+      const lag = bank.lag?.[k];
+      notes.push({ grid: start + g, exact: start + g + N.mt[k] / 1000, pitch: N.pitch[k] + tr, dur, vel: N.vel[k], bar: t, pstart: !!N.ps[k], ct, strong: !!bank.strong[k], ...(lag ? { lag } : {}) });
     }
   });
   notes.sort((a, b) => a.grid - b.grid);
@@ -1138,8 +1147,10 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
   const T = chart.totalBeats;
   const choruses: SoloNote[][] = Array.from({ length: o.choruses }, () => []);
   const barWords: Set<Word>[] = target.map(() => new Set());
-  let group = 0, lastKey = '', lastAt = -Infinity;
+  let group = 0, lastKey = '', lastAt = -Infinity, lastW = -Infinity;
   const movedAt = new Map(fitted.map((m) => [m.at, m.from]));
+  // even runs (sixteenths, triplets) keep WJD's places: the lay-back reading is for eighths
+  const runs = line.some((n) => n.lag) ? readRhythm(line.map((n) => ({ grid: n.grid, at: n.exact }))).run : [];
   for (let k = 0; k < line.length; k++) {
     const n = line[k], r = read[k];
     for (const w of r.words) barWords[n.bar].add(w);
@@ -1161,8 +1172,16 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
     // where it was played, kept in order (a note played early never before the one before it)
     const at = Math.max(n.exact, lastAt + 0.03);
     lastAt = at;
+    // where it's written: a laid-back player's note where it's heard (in order, in its chorus, near WJD's place)
+    let w = n.grid;
+    if (n.lag && !(runs[k] >= 0)) {
+      const x = layBackPlace(n.exact, n.lag);
+      if (x > lastW + 1e-6 && Math.abs(x - n.grid) <= 0.5 + 1e-6 && Math.floor(x / T + 1e-9) === Math.floor(n.grid / T + 1e-9) && x >= 0) w = x;
+    }
+    lastW = w;
     choruses[c].push({
-      beat: n.grid - c * T, len: Math.max(0.05, Math.min(n.dur, (c + 1) * T - n.grid)), midi: n.pitch, fig: r.fig, group, vel: n.vel, feel: Math.round((at - n.grid) * 1000) / 1000,
+      beat: w - c * T, len: Math.max(0.05, Math.min(n.dur, (c + 1) * T - w)), midi: n.pitch, fig: r.fig, group, vel: n.vel, feel: Math.round((at - w) * 1000) / 1000,
+      ...(n.lag && { lag: n.lag }),
       ...(end && { end: true }), ...(grace !== undefined && { grace }), ...(movedAt.has(n.grid) && { moved: movedAt.get(n.grid) }),
       held: Math.max(0.05, Math.round((n.held ?? n.dur) * 1000) / 1000),
     });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WALKIN_69 } from './fixtures/walkin69';
-import { inTriplet, readRhythm } from './rhythm';
+import { inTriplet, readRhythm, layBack, layBackPlace } from './rhythm';
 
 const near = (xs: number[], ys: number[]) => xs.every((x, i) => Math.abs(x - ys[i]) < 1e-9) && xs.length === ys.length;
 
@@ -65,5 +65,29 @@ describe('reading rhythm as heard', () => {
     const heard = [0.93, 1.04, 1.3, 1.56, 1.85, 2.18, 2.33, 2.62, 2.86, 3.19, 3.44, 3.74];
     const r = readRhythm(db.map((grid, k) => ({ grid, at: heard[k] })));
     expect(r.at.every((x, k) => k === 0 || x > r.at[k - 1])).toBe(true);
+  });
+});
+
+describe('a laid-back player, read as heard', () => {
+  // swung eighths a fifth of a beat behind the band's beats, the "and"s near 0.82: WJD writes them as sixteenths
+  const laid = Array.from({ length: 32 }, (_, i) => ({ at: Math.floor(i / 2) + (i % 2 ? 0.82 : 0.2) + ((i * 7) % 5) * 0.004 }));
+
+  it('reads the lay-back where the notes avoid the beat', () => {
+    const lag = layBack(laid);
+    expect(Math.min(...lag)).toBeGreaterThan(0.12);
+    expect(Math.max(...lag)).toBeLessThan(0.3);
+  });
+
+  it('leaves a player on the beat as they are', () => {
+    const on = Array.from({ length: 32 }, (_, i) => ({ at: Math.floor(i / 2) + (i % 2 ? 0.64 : 0.02) + ((i * 7) % 5) * 0.004 }));
+    expect(layBack(on).every((x) => x === 0)).toBe(true);
+    expect(layBack(laid.slice(0, 6)).every((x) => x === 0)).toBe(true); // too few to tell
+  });
+
+  it('writes the notes on the beat and its "and", not on the sixteenths', () => {
+    // Miles, So What, bar 8 (as played, against the band's beats): 3 & 4 &
+    expect([2.12, 2.84, 3.34, 3.81].map((x) => layBackPlace(x, 0.19))).toEqual([2, 2.5, 3, 3.5]);
+    expect(layBackPlace(2.43, 0.26)).toBe(2.5); // an off-beat with the band's "and"
+    expect(layBackPlace(2.25, 0)).toBe(2.25); // no lay-back: a real sixteenth stays one
   });
 });

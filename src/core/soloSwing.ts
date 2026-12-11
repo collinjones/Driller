@@ -1,7 +1,8 @@
 // A real solo's swing, turned up or down: its swung eighths (the "and" of a beat of eighths) pulled toward straight, or
 // pushed toward as much swing as players use at the tempo. Measured from the player's own beat (the note on it, or
 // the ones near it), so their lay-back stays; triplets, sixteenths and anything that isn't a plain swung eighth stay
-// as played. Only a note's `feel` (where it's played) changes: the written solo, the score, are the same. Pure.
+// as played. And its timing tightened onto the band's. Only a note's `feel` (where it's played) changes: the written
+// solo, the score, are the same. Pure.
 import type { SoloNote } from './solo';
 
 /**
@@ -20,11 +21,13 @@ const AND_SPAN = [0.36, 0.84] as const;
 
 /**
  * The solo with its swing moved by `amount`: 0 as played, -1 straight eighths, 1 the most a player would swing at
- * `bpm` (`maxSwing`; an "and" already later stays). Notes without a `feel` (not from a real solo) are left alone.
+ * `bpm` (`maxSwing`; an "and" already later stays). `tight` (0 as played, 1 tight) pulls the player's timing onto
+ * the band's: their beat onto the band's (their lay-back taken out), each note toward its written place, an "and"
+ * keeping its swing. Notes without a `feel` (not from a real solo) are left alone.
  */
-export function swingSolo(choruses: readonly (readonly SoloNote[])[], amount: number, bpm: number): SoloNote[][] {
-  const a = Math.max(-1, Math.min(1, amount));
-  if (Math.abs(a) < EPS) return choruses.map((c) => [...c]);
+export function swingSolo(choruses: readonly (readonly SoloNote[])[], amount: number, bpm: number, tight = 0): SoloNote[][] {
+  const a = Math.max(-1, Math.min(1, amount)), t = Math.max(0, Math.min(1, tight));
+  if (Math.abs(a) < EPS && t < EPS) return choruses.map((c) => [...c]);
   const top = maxSwing(bpm);
   return choruses.map((notes) => {
     const out = notes.map((n) => ({ ...n }));
@@ -38,16 +41,22 @@ export function swingSolo(choruses: readonly (readonly SoloNote[])[], amount: nu
       const near = [b - 1, b + 1, b - 2, b + 2].map(on).filter((n): n is SoloNote => !!n).map((n) => n.feel!).sort((x, y) => x - y);
       return near.length ? near[near.length >> 1] : 0;
     };
+    const ands = new Map<SoloNote, number>(); // each swung "and" and where it goes, from the beat
     for (const [b, idx] of byBeat) {
       const offs = idx.filter((i) => frac(out[i].beat) > EPS);
       if (offs.length !== 1) continue; // a beat of triplets or sixteenths, or none off it
       const n = out[offs[0]];
       if (n.feel === undefined || !isAnd(frac(n.beat))) continue;
-      const lag = Math.max(-0.15, Math.min(0.25, lagAt(b)));
+      const lag = Math.max(-0.15, Math.min(0.35, lagAt(b)));
       const p = n.beat + n.feel - b - lag; // where its "and" falls, in the player's beat
       if (p < AND_SPAN[0] || p > AND_SPAN[1]) continue;
-      const to = a < 0 ? p + -a * (0.5 - p) : p < top ? p + a * (top - p) : p;
-      n.feel = Math.round((b + lag + to - n.beat) * 1000) / 1000;
+      const to = Math.abs(a) < EPS ? p : a < 0 ? p + -a * (0.5 - p) : p < top ? p + a * (top - p) : p;
+      ands.set(n, b + lag * (1 - t) + to);
+    }
+    for (const n of out) {
+      if (n.feel === undefined) continue;
+      const at = ands.get(n);
+      n.feel = Math.round((at !== undefined ? at - n.beat : n.feel * (1 - t)) * 1000) / 1000;
     }
     return out;
   });

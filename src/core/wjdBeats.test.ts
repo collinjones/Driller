@@ -95,3 +95,24 @@ describe("the record's tempo curve", () => {
     expect(tempoCurve(beats, MILES, 1, 1e6)).toBeNull();
   });
 });
+
+describe("a laid-back solo's lines, written as heard", () => {
+  it("writes Miles's bar 8 of So What as 3 & 4 &, played as he played it", async () => {
+    const { stitchSolo } = await import('./stitch');
+    const { soloChartText, soloPicks } = await import('./wjdSolos');
+    const { parseChartText } = await import('./chart');
+    const bank = prepareStitch(read<StitchData>('wjd-stitch.json'));
+    retimeBank(bank, beats);
+    const solo = findSolo(wjdSolos(bank), MILES)!;
+    const chart = parseChartText(soloChartText(bank, solo));
+    const st = stitchSolo(bank, chart, { picks: soloPicks(bank, solo, chart)!, choruses: 1, tempo: 138.5, lo: 40, hi: 100, seed: 1 });
+    const b0 = (8 - bank.units[solo.first].bar) * 4; // WJD's bar 8
+    const bar = st.choruses[0].filter((n) => n.beat >= b0 && n.beat < b0 + 4);
+    expect(bar.map((n) => n.beat - b0)).toEqual([2, 2.5, 3, 3.5]);
+    expect(bar.map((n) => +(n.beat + n.feel! - b0).toFixed(2))).toEqual([2.12, 2.84, 3.34, 3.81]);
+    // Parker, on the beat: every note where WJD has it
+    const bird = findSolo(wjdSolos(bank), soloKey('Charlie Parker', 'Donna Lee', 225.7))!;
+    const u0 = bank.units[bird.first];
+    expect(Array.from(bank.lag!.slice(u0.n0, u0.n0 + 200)).every((x) => x === 0)).toBe(true);
+  });
+});

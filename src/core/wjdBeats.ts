@@ -4,6 +4,7 @@
 // out lumpy. Here the beats are smoothed (a straight line fitted through each beat's neighbours: the record's tempo, its
 // drift kept, the jitter gone) and the notes re-timed against that tempo, so a line is as even as its player played
 // it. The smoothed tempo is also the record's tempo curve, for a band to follow. Pure.
+import { layBack } from './rhythm';
 import type { StitchBank } from './stitch';
 import { soloKey } from './wjdSolos';
 
@@ -92,7 +93,8 @@ const retimed = new WeakSet<StitchBank>();
 
 /**
  * Every note of the bank re-timed against its solo's smoothed beats (its `mt`, thousandths of a beat off its grid
- * place): a solo without a beat track, or a bar outside it, is left as it is. Once per bank; the notes' grid places,
+ * place): a solo without a beat track, or a bar outside it, is left as it is. Then each note's lay-back read
+ * (`StitchBank.lag`), so a laid-back player's lines are written as heard. Once per bank; the notes' grid places,
  * lengths and everything the search reads stay. Returns how many notes it moved.
  */
 export function retimeBank(bank: StitchBank, data: WjdBeatsData, half = SMOOTH_HALF): number {
@@ -114,6 +116,19 @@ export function retimeBank(bank: StitchBank, data: WjdBeatsData, half = SMOOTH_H
       if (shift) { N.mt[k] += shift; moved++; }
     }
   }
+  // each solo's lay-back, read against its smoothed beats
+  const lag = new Float32Array(N.mt.length);
+  const bySolo = new Map<number, { at: number; k: number }[]>();
+  const offs = new Map<number, number>();
+  for (const u of bank.units) {
+    const off = offs.get(u.solo) ?? 0;
+    const list = bySolo.get(u.solo) ?? [];
+    for (let k = u.n0; k < u.n0 + u.nc; k++) list.push({ at: off + N.p12[k] / 12 + N.mt[k] / 1000, k });
+    bySolo.set(u.solo, list);
+    offs.set(u.solo, off + u.beats);
+  }
+  for (const list of bySolo.values()) layBack(list).forEach((x, i) => { lag[list[i].k] = x; });
+  bank.lag = lag;
   return moved;
 }
 

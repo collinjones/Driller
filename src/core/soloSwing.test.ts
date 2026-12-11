@@ -42,6 +42,14 @@ describe('turning a real solo\'s swing up or down', () => {
     expect(swingSolo([invented], 1, 140)[0].every((n) => n.feel === undefined)).toBe(true);
   });
 
+  it('tightens the timing onto the band\'s, each "and" keeping its swing', () => {
+    expect(at(swingSolo([line], 0, 140, 1)[0])).toEqual([0, 0.6, 1, 1.6]); // the 0.05 lay-back gone, "and"s at 0.6
+    expect(at(swingSolo([line], 0, 140, 0.5)[0])).toEqual([0.025, 0.625, 1.025, 1.625]);
+    expect(at(swingSolo([line], -1, 140, 1)[0])).toEqual([0, 0.5, 1, 1.5]); // tight and straight: on the grid
+    const trip = [note(0, 0.04), note(1 / 3, 0.06), note(2 / 3, 0.02)];
+    expect(at(swingSolo([trip], 0, 140, 1)[0])).toEqual(at([note(0), note(1 / 3), note(2 / 3)]));
+  });
+
   it('never changes the solo it was given', () => {
     const copy = JSON.stringify(line);
     swingSolo([line], 1, 140);

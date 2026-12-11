@@ -61,6 +61,8 @@ export interface Settings {
   soloTake: 'solo' | 'stitched';
   /** A real solo's swing (core/soloSwing): 0 as played, -1 straight eighths, 1 as much as players swing at the tempo. */
   soloSwing: number;
+  /** A real solo's timing (core/soloSwing): 0 as played, 1 tight on the band's beat. */
+  soloTight: number;
   soloReal: StitchStyle; // ...from real bars: the words favoured or avoided, whose bars, language, busy, phrase, run
   /** The settings the solo was made with (the dice made it): it's made from these, not the live ones, till the dice again. */
   soloGen: SoloGen | null;
@@ -165,7 +167,7 @@ export interface Settings {
 export const TIMING_MS = 100;
 
 export const DEFAULTS: Settings = {
-  instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloSwing: 0, soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
+  instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloSwing: 0, soloTight: 0, soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
   cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: false, autoLines: false, autoWalk: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0, vLead: 0.55, leadVoice: 'piano', vLeadVerb: 0.25,
 };
 
@@ -271,6 +273,7 @@ export function loadSettings(): Settings {
     for (const k of ['autoRhLo', 'autoRhHi'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(1, Math.min(127, Math.round(+s[k]))) : DEFAULTS[k];
     if (s.autoRhLo > s.autoRhHi) [s.autoRhLo, s.autoRhHi] = [s.autoRhHi, s.autoRhLo];
     s.soloSwing = Number.isFinite(+s.soloSwing) ? Math.max(-1, Math.min(1, +s.soloSwing)) : 0;
+    s.soloTight = Number.isFinite(+s.soloTight) ? Math.max(0, Math.min(1, +s.soloTight)) : 0;
     for (const k of ['autoVelLh', 'autoVelRh'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(0.2, Math.min(1.5, +s[k])) : 1;
     if (!isApproach(s.approach)) s.approach = 'off';
     for (const k of ['secondary', 'minorIv', 'sus'] as const) s[k] = s[k] === true;

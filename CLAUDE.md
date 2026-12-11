@@ -159,11 +159,19 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   loads, moves every note's `mt` from the tapped beats onto the smoothed ones, so a real bar plays as its player played it, stitched
   or whole (Miles, So What: 59 ms off the record before, 7 after); `tempoCurve`: each beat's smoothed length over the mean, which
   `RealBars.tempoShape` gives the session for the chart's own solo, `SessionConfig.tempoShape`, `ChangeableTempoMap`'s shape: the
-  band speeds up and slows down as the record did, at the tempo set on average), and their swing (`core/soloSwing`: the Swing
-  slider under the solo card, for any real solo, own or stitched, `settings.soloSwing` -1–1, 0 as played; `swingSolo` moves only a
-  beat's lone swung "and" (written on ½ or ⅔, played 0.36–0.84 into the player's own beat: the note on the beat, else the nearest
-  ones), toward straight or toward `maxSwing(bpm)` (0.70 to 120 bpm, 0.58 by 270), never straighter; only `SoloNote.feel` changes,
-  applied to `made` at Start, so the grader and Auto-play agree). Changes › Solos lists them (`#spSolos`, `app.openWjdSolo`): one opens as a saved progression linked
+  band speeds up and slows down as the record did, at the tempo set on average; then each note's lay-back, `StitchBank.lag`, from
+  core/rhythm `layBack`: laid-back players (Miles' So What, Konitz, Mulligan, Lacy) put their downbeats a fifth of a beat after
+  the band's, so WJD writes plain swung eighths as sixteenths (2.75 3.25 3.75 for 3 & 4 &); read per 4-beat block over ±8 beats per
+  source, the shift that puts the most notes near a beat or its swung "and", kept only where it fits clearly better than WJD's beats
+  (1.25×, 1.5× for a block in a solo that doesn't lay back as a whole; Parker, Coltrane: none); `stitchSolo` writes such a note where
+  it's heard (`layBackPlace`: on the beat up to the lag after it, the "and" from 0.42 to a hard swing laid back, triplets and
+  sixteenths dearer; even runs keep WJD's places; in order, in its chorus), `SoloNote.beat` the place written, `feel` from there, so
+  it plays exactly as before), and their swing and timing (`core/soloSwing`: the Swing and Timing sliders under the solo card, for any
+  real solo, own or stitched, `settings.soloSwing` -1–1, 0 as played, and `soloTight` 0–1; `swingSolo` moves a beat's lone swung "and"
+  (written on ½ or ⅔, played 0.36–0.84 into the player's own beat: the note on the beat, else the nearest ones) toward straight or
+  toward `maxSwing(bpm)` (0.70 to 120 bpm, 0.58 by 270), never straighter; tight pulls the player's beat onto the band's and every
+  other note toward its written place, an "and" keeping its swing; only `SoloNote.feel` changes, applied to `made` at Start, so the
+  grader and Auto-play agree). Changes › Solos lists them (`#spSolos`, `app.openWjdSolo`): one opens as a saved progression linked
   to it (`SavedProgression.wjd`, its `soloKey`) at the record's tempo on Lines · Generate solo; the header's SOLO badge
   (`#hdrWjd`) marks a linked chart, and Generate solo shows the solo card (`#wjdTake`: whose, the WJD credit, The solo /
   Stitched, `settings.soloTake`). Playing the solo, `RealOpts.solo` makes `RealBars` build it from those picks (no search,
