@@ -7,6 +7,7 @@ import type { Chart } from '../core/chart';
 import { DEVICES } from '../core/licks';
 import type { SoloNote } from '../core/solo';
 import { pieceAsPlayed, prepareStitch, stitchSolo, WORDS, type BarSource, type Breath, type FitMode, type PlayedNote, type StitchBank, type StitchData, type StitchStyle, type Stitched, type Word } from '../core/stitch';
+import { retimeBank, tempoCurve, type WjdBeatsData } from '../core/wjdBeats';
 import { findSolo, soloPicks, wjdSolos, type WjdSolo } from '../core/wjdSolos';
 import { fillIcons } from './icons';
 import type { Settings } from './settings';
@@ -16,6 +17,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export const STITCH_DATA_URL = 'data/wjd-stitch.json';
+/** WJD's beat tracks (scripts/wjd-beats.py): the notes are re-timed against the smoothed beats, the band follows the record's tempo. */
+export const BEATS_DATA_URL = 'data/wjd-beats.json';
 /** Choruses stitched as one line at most ("New each chorus"); a longer session plays them again. */
 export const REAL_MAX_CHORUSES = 4;
 
@@ -95,6 +98,7 @@ export interface RealOpts {
 
 export class RealBars {
   private bank: StitchBank | null = null;
+  private beats: WjdBeatsData | null = null;
   private solos: WjdSolo[] = [];
   private loading: Promise<StitchBank> | null = null;
   private last: { key: string; pickKey: string; sig: string; made: SoloNote[][]; bars: BarSource[]; perChorus: number; stitched: Stitched } | null = null;
@@ -123,6 +127,17 @@ export class RealBars {
   /** Called once the bars have loaded (the WJD solos are known from then). */
   onLoad?: () => void;
 
+  /**
+   * The record's tempo curve for the chart's own WJD solo (`o.solo`), a shape per chart beat (core/wjdBeats
+   * `tempoCurve`), so the band speeds up and slows down as the record's did. Null: not the solo, or no beat track.
+   */
+  tempoShape(chart: Chart, o: RealOpts): number[] | null {
+    if (!o.solo || !this.bank || !this.beats) return null;
+    const solo = findSolo(this.solos, o.solo.key);
+    const u = solo && this.bank.units[solo.first + o.solo.from];
+    return u ? tempoCurve(this.beats, o.solo.key, u.bar, chart.totalBeats) : null;
+  }
+
   /** The bars, if they've loaded. */
   loaded(): StitchBank | null { return this.bank; }
 
@@ -137,9 +152,17 @@ export class RealBars {
   /** The bars, loaded once. */
   load(): Promise<StitchBank> {
     if (this.bank) return Promise.resolve(this.bank);
+    // the beat tracks are a refinement: without them the notes keep their timing as tapped
+    const beats = fetch(new URL(BEATS_DATA_URL, document.baseURI))
+      .then((r) => (r.ok ? r.json() as Promise<WjdBeatsData> : null)).catch(() => null);
     this.loading ??= fetch(new URL(STITCH_DATA_URL, document.baseURI))
       .then((r) => { if (!r.ok) throw new Error(`Couldn't load the real bars (${r.status})`); return r.json() as Promise<StitchData>; })
-      .then((d) => { this.bank = prepareStitch(d); this.solos = wjdSolos(this.bank); this.onLoad?.(); this.fillWho(); $('realCredit').textContent = `Bars from the ${d.credit}.`; return this.bank; })
+      .then(async (d) => {
+        const bank = prepareStitch(d);
+        this.beats = await beats;
+        if (this.beats) retimeBank(bank, this.beats);
+        this.bank = bank; this.solos = wjdSolos(bank); this.onLoad?.(); this.fillWho(); $('realCredit').textContent = `Bars from the ${d.credit}.`; return bank;
+      })
       .catch((e: Error) => { this.loading = null; throw e; });
     return this.loading;
   }

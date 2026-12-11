@@ -4256,7 +4256,24 @@ try {
       await until(() => window.__driller.session, 100);
       const g = window.__driller.session?.grading;
       out.session = g?.mode === 'solo' ? g.solo.chorus(0).length : String(g?.mode);
+      // the band follows the record's tempo (its smoothed beats), its mean the tempo set
+      const ses = window.__driller.session, sh = ses?.cfg.tempoShape, spb = (b) => ses.tempoMap.inner.secondsPerBeatAt(b);
+      out.shape = !!sh && sh.length === 96 && Math.abs(sh.reduce((a, x) => a + x, 0) / 96 - 1) < 1e-6
+        && new Set(sh.slice(0, 16).map((x) => x.toFixed(4))).size > 1 && Math.abs(spb(10) / (60 / 175) - sh[10]) < 1e-6;
+      const asPlayed = g?.solo.chorus(0).map((n) => n.feel);
       A.stop(false);
+      // Swing all the way: the "and"s later (none earlier), the rest as played; the slider says so
+      const sw = $('soloSwing'), swung = (v) => { sw.value = String(v); sw.dispatchEvent(new Event('input')); };
+      swung(1);
+      out.swingSet = A.settings.soloSwing;
+      $('startBtn').click();
+      await until(() => window.__driller.session, 100);
+      const notes = window.__driller.session?.grading.solo.chorus(0) ?? [], more = notes.map((n) => n.feel);
+      const and = notes.map((n) => { const f = n.beat % 1; return Math.abs(f - 0.5) < 0.01 || Math.abs(f - 2 / 3) < 0.01; });
+      out.swing = more.length === asPlayed?.length && more.some((f, i) => f > asPlayed[i] + 0.01) && more.every((f, i) => f >= asPlayed[i] - 1e-9)
+        && more.every((f, i) => and[i] || f === asPlayed[i]);
+      A.stop(false);
+      swung(0);
       // another chart: no badge, no card
       $('hdrSong').click(); $('spMine').click();
       $('preset').value = '251-long'; $('preset').dispatchEvent(new Event('input'));
@@ -4266,7 +4283,7 @@ try {
       return out;
     })()`);
     const ok = r.list && r.badgeBefore && r.found && r.saved && r.where === 'lines,solo,175' && r.badge && r.card && r.built && r.ownBars
-      && r.noLocks && r.stitched && r.back && r.session > 150 && r.after;
+      && r.noLocks && r.stitched && r.back && r.session > 150 && r.shape && r.swingSet === 1 && r.swing && r.after;
     if (SHOTS) {
       await evaluate(`(async () => {
         const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), A = window.__driller.app;
@@ -4280,7 +4297,7 @@ try {
       await shot('wjdsolo-card');
       await evaluate(`(() => { const A = window.__driller.app; A.storeProgressions(A.saved.filter((p) => !p.wjd)); })()`);
     }
-    check(ok, `wjdsolo: Solos lists the WJD; Bag's Groove opens with its solo (badge, card, 175 bpm, Lines · solo), note for note; Stitched and back: ${JSON.stringify(r)}`);
+    check(ok, `wjdsolo: Solos lists the WJD; Bag's Groove opens with its solo (badge, card, 175 bpm, Lines · solo), note for note, the band on the record's tempo, Swing turned up; Stitched and back: ${JSON.stringify(r)}`);
   });
 
   // Lines · Invented solo from real bars: the stitches under the bars (a colour per source, notches and gaps at the

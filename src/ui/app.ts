@@ -14,6 +14,7 @@ import { notateSolo, scorePerLine, wordSpans, type NotationBar } from '../core/n
 import { drawScore, loadVexFlow, scoreWidth, type ScoreLayout } from './notation';
 import { RealBars, REAL_MAX_CHORUSES, soloSig, type PieceMarks, type RealOpts } from './soloReal';
 import { findSolo, instrumentName, soloChartText, soloKeyGuess, type WjdSolo } from '../core/wjdSolos';
+import { swingSolo } from '../core/soloSwing';
 import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } from './stitchMessages';
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
@@ -402,9 +403,11 @@ export class App {
     this.showSongPop(false); // the chart's in view to play over
     const s0 = this.settings;
     let made: SoloNote[][] | undefined;
+    let tempoShape: number[] | undefined; // the chart's own WJD solo: the band follows the record's tempo
     if (soloOn(s0) && isSoloDrill(s0.exercise) && s0.soloSource === 'real') {
       const o = this.realOpts(chart);
       made = this.real.cached(chart, o) ?? undefined;
+      if (made) tempoShape = this.real.tempoShape(chart, o) ?? undefined;
       if (!made) {
         if (this.realBusy) return;
         this.realBusy = true;
@@ -421,7 +424,7 @@ export class App {
     const s = this.settings;
     const free = s.mode === 'play'; // Play: the full band, nothing graded
     this.session = new PracticeSession(this.audio, {
-      chart, free, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, choruses: chorusCount(s),
+      chart, free, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, tempoShape, choruses: chorusCount(s),
       toleranceMs: TIMING_MS, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
       stopGo: (s.mode === 'comping' || s.mode === 'walking') && s.stopGo,
       autoPlay: !free && autoOn(s), autoLive: () => !free && autoOn(this.settings), walkingLive: () => this.settings.walking, suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
@@ -443,7 +446,7 @@ export class App {
       pianoOut: this.midiOut.active && s.midiOutAuto ? midiPiano(this.midiOut, this.audio, () => this.settings.midiOutVel) : undefined,
       solo: !soloOn(s) || !isSoloDrill(s.exercise) ? undefined : ((g) => ({
         mix: g.soloMix, seed: g.soloSeed, fresh: g.soloEach === 'new', ...this.soloRangeOf(g), scales: this.scaleChoices(chart, g),
-        style: getSoloStyle(g.soloStyle), made,
+        style: getSoloStyle(g.soloStyle), made: made && swingSolo(made, s.soloSwing, s.tempo), // the swing as set
       }))(soloGenView(s)),
       together: s.mode !== 'together' || !runsOn(s) ? undefined : { lhDrill: this.vid(s.togetherLh), ...this.runConfig(chart) },
       lh: s.mode !== 'together' || runsOn(s) ? undefined : { drill: this.vid(s.togetherLh), split: s.runSplit },
@@ -2185,10 +2188,10 @@ export class App {
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeScalePick(); });
     this.fillRhythms();
 
-    const numeric = new Set(['tempo', 'cal', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'runSplit', 'runTop']);
+    const numeric = new Set(['soloSwing', 'tempo', 'cal', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'runSplit', 'runTop']);
     const pct = (v: number | string) => Math.round(+v * 100) + '%';
     const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', autoVelLh: pct, autoVelRh: pct };
-    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'cal', 'suggest', 'approach', 'domSub', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource'] as const) {
+    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'cal', 'suggest', 'approach', 'domSub', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource', 'soloSwing'] as const) {
       const el = $<HTMLInputElement>(id);
       el.value = String(s[id]);
       const label = document.getElementById(id + 'Val');
@@ -5077,6 +5080,7 @@ export class App {
     }
     if (id === 'autoNormRh') this.showAuto();
     if (['midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'autoNormRh'].includes(id)) return; // asked live by Auto-play
+    if (id === 'soloSwing') return; // taken at Start
     if (id === 'midiOutMine' || id === 'midiOutAuto') { this.midiOut.silence(); return; } // nothing left hanging
     if (id === 'split') { this.keyboard.markSplit(this.settings.split); this.showHandsPreview(); }
     if (id === 'hints' || id === 'suggest') { this.updateHints(); this.showSuggestHelp(); }

@@ -85,6 +85,8 @@ export interface SessionConfig {
    * eighths swung as players swing at this tempo (straighter when fast).
    */
   solo?: { mix: Mix; seed: number; fresh: boolean; lo: number; hi: number; scales: ScaleChoice[]; style?: SoloStyle; made?: SoloNote[][] };
+  /** Each beat's length over the mean (a record's tempo curve, core/wjdBeats), round again each chorus: the tempo follows it. */
+  tempoShape?: readonly number[];
   /** Supply a tempo map instead of a constant tempo (e.g. aligned to a recording). Receives the time of beat 0. */
   tempoMap?: (startTime: number) => TempoMap;
   /** Chart-local beat to start at (a chord clicked on the chart), after a bar's count-in. Default 0. */
@@ -177,7 +179,7 @@ export class PracticeSession {
     // Stop & go's own clock stands still while paused
     const makeMap = (t0: number): TempoMap =>
       stops ? (this.stopGo = new StopGoTempoMap(t0, cfg.bpm, () => this.tempoMap.toInner(audio.ctx.currentTime)))
-      : cfg.tempoMap ? cfg.tempoMap(t0) : new ChangeableTempoMap(t0, cfg.bpm); // the tempo can change while it plays
+      : cfg.tempoMap ? cfg.tempoMap(t0) : new ChangeableTempoMap(t0, cfg.bpm, cfg.tempoShape); // the tempo can change while it plays
     let inner = makeMap(startTime);
     // starting mid-chart: shift the map so the start beat (not beat 0) sounds after the count-in
     if (this.startBeat > 0) inner = makeMap(startTime + startTime - inner.beatToTime(this.startBeat));

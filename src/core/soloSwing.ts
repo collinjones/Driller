@@ -1,0 +1,54 @@
+// A real solo's swing, turned up or down: its swung eighths (the "and" of a beat of eighths) pulled toward straight, or
+// pushed toward as much swing as players use at the tempo. Measured from the player's own beat (the note on it, or
+// the ones near it), so their lay-back stays; triplets, sixteenths and anything that isn't a plain swung eighth stay
+// as played. Only a note's `feel` (where it's played) changes: the written solo, the score, are the same. Pure.
+import type { SoloNote } from './solo';
+
+/**
+ * The most swing (where the "and" falls in the beat) that's still a player's swing at this tempo: about a triplet and
+ * a bit (0.70, 2.3:1) at a medium tempo, straighter as it gets fast (0.58 by about 270 bpm), as swing ratios fall with
+ * tempo (Friberg & Sundström 2002).
+ */
+export const maxSwing = (bpm: number): number => Math.max(0.58, Math.min(0.7, 0.7 - Math.max(0, bpm - 120) * 0.0008));
+
+const EPS = 1e-6;
+const frac = (b: number) => b - Math.floor(b + EPS);
+/** Written as an eighth's "and": on the half, or two-thirds through (a swung eighth the database wrote as a triplet). */
+const isAnd = (f: number) => Math.abs(f - 0.5) < 0.01 || Math.abs(f - 2 / 3) < 0.01;
+/** Where a real "and" can be, from the player's beat: outside it, it isn't one (a misread place), and stays. */
+const AND_SPAN = [0.36, 0.84] as const;
+
+/**
+ * The solo with its swing moved by `amount`: 0 as played, -1 straight eighths, 1 the most a player would swing at
+ * `bpm` (`maxSwing`; an "and" already later stays). Notes without a `feel` (not from a real solo) are left alone.
+ */
+export function swingSolo(choruses: readonly (readonly SoloNote[])[], amount: number, bpm: number): SoloNote[][] {
+  const a = Math.max(-1, Math.min(1, amount));
+  if (Math.abs(a) < EPS) return choruses.map((c) => [...c]);
+  const top = maxSwing(bpm);
+  return choruses.map((notes) => {
+    const out = notes.map((n) => ({ ...n }));
+    const byBeat = new Map<number, number[]>();
+    out.forEach((n, i) => { const b = Math.floor(n.beat + EPS); byBeat.set(b, [...(byBeat.get(b) ?? []), i]); });
+    /** Where the player put the beat `b`: the note on it, else the nearest beats' notes on theirs (median), else on it. */
+    const lagAt = (b: number): number => {
+      const on = (x: number) => (byBeat.get(x) ?? []).map((i) => out[i]).find((n) => frac(n.beat) < EPS && n.feel !== undefined);
+      const here = on(b);
+      if (here) return here.feel!;
+      const near = [b - 1, b + 1, b - 2, b + 2].map(on).filter((n): n is SoloNote => !!n).map((n) => n.feel!).sort((x, y) => x - y);
+      return near.length ? near[near.length >> 1] : 0;
+    };
+    for (const [b, idx] of byBeat) {
+      const offs = idx.filter((i) => frac(out[i].beat) > EPS);
+      if (offs.length !== 1) continue; // a beat of triplets or sixteenths, or none off it
+      const n = out[offs[0]];
+      if (n.feel === undefined || !isAnd(frac(n.beat))) continue;
+      const lag = Math.max(-0.15, Math.min(0.25, lagAt(b)));
+      const p = n.beat + n.feel - b - lag; // where its "and" falls, in the player's beat
+      if (p < AND_SPAN[0] || p > AND_SPAN[1]) continue;
+      const to = a < 0 ? p + -a * (0.5 - p) : p < top ? p + a * (top - p) : p;
+      n.feel = Math.round((b + lag + to - n.beat) * 1000) / 1000;
+    }
+    return out;
+  });
+}

@@ -24,25 +24,55 @@ export class ConstantTempoMap implements TempoMap {
 /**
  * A steady tempo that can be changed while it plays: from a beat on, the new tempo (the beats before keep their times).
  * Beats before the first change (the count-in too) run at the starting tempo.
+ *
+ * With a `shape` (each beat's length over the mean, from beat 0, round again after its last: a record's tempo curve,
+ * core/wjdBeats), the tempo is the mean one and each beat as long as the shape has it; a change scales it all from
+ * there. The count-in runs at the first beat's length.
  */
 export class ChangeableTempoMap implements TempoMap {
   private segs: { beat: number; time: number; spb: number }[];
-  constructor(startTime: number, bpm: number) {
+  /** The shape's running total at each beat (prefix sums), when it has one. */
+  private readonly sum: number[] | null;
+  constructor(startTime: number, bpm: number, private readonly shape?: readonly number[]) {
     if (!(bpm > 0)) throw new Error('bpm must be positive');
+    if (shape && (!shape.length || shape.some((x) => !(x > 0)))) throw new Error('tempo shape must be positive');
     this.segs = [{ beat: 0, time: startTime, spb: 60 / bpm }];
+    this.sum = shape ? shape.reduce<number[]>((a, x) => (a.push(a[a.length - 1] + x), a), [0]) : null;
+  }
+  /** Beats as the shape stretches them (beats without one). */
+  private warp(beat: number): number {
+    const P = this.sum, sh = this.shape;
+    if (!P || !sh) return beat;
+    if (beat < 0) return beat * sh[0];
+    const T = sh.length, q = Math.floor(beat / T), r = beat - q * T, k = Math.min(T - 1, Math.floor(r));
+    return q * P[T] + P[k] + (r - k) * sh[k];
+  }
+  private unwarp(w: number): number {
+    const P = this.sum, sh = this.shape;
+    if (!P || !sh) return w;
+    if (w < 0) return w / sh[0];
+    const T = sh.length, q = Math.floor(w / P[T]), r = w - q * P[T];
+    let lo = 0, hi = T - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (P[mid] <= r) lo = mid; else hi = mid - 1; }
+    return q * T + lo + (r - P[lo]) / sh[lo];
   }
   private segAtBeat(beat: number) {
     let s = this.segs[0];
     for (const x of this.segs) if (x.beat <= beat) s = x;
     return s;
   }
-  beatToTime(beat: number): number { const s = this.segAtBeat(beat); return s.time + (beat - s.beat) * s.spb; }
+  beatToTime(beat: number): number { const s = this.segAtBeat(beat); return s.time + (this.warp(beat) - this.warp(s.beat)) * s.spb; }
   timeToBeat(time: number): number {
     let s = this.segs[0];
     for (const x of this.segs) if (x.time <= time) s = x;
-    return s.beat + (time - s.time) / s.spb;
+    return this.unwarp(this.warp(s.beat) + (time - s.time) / s.spb);
   }
-  secondsPerBeatAt(beat: number): number { return this.segAtBeat(beat).spb; }
+  secondsPerBeatAt(beat: number): number {
+    const sh = this.shape, s = this.segAtBeat(beat);
+    if (!sh) return s.spb;
+    const b = beat < 0 ? 0 : Math.floor(beat) % sh.length;
+    return s.spb * sh[b];
+  }
   /** From `beat` on, `bpm` (a later change made before is dropped). */
   setTempo(beat: number, bpm: number): void {
     if (!(bpm > 0)) throw new Error('bpm must be positive');

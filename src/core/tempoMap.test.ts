@@ -47,3 +47,25 @@ describe('ChangeableTempoMap', () => {
     expect(m.timeToBeat(7.5)).toBeCloseTo(6);
   });
 });
+
+describe('ChangeableTempoMap with a tempo shape', () => {
+  it('stretches each beat as the shape has it, round again after its last', () => {
+    const m = new ChangeableTempoMap(0, 60, [1.2, 0.8]); // 1 s mean
+    expect(m.beatToTime(1)).toBeCloseTo(1.2);
+    expect(m.beatToTime(2)).toBeCloseTo(2);
+    expect(m.beatToTime(2.5)).toBeCloseTo(2.6);
+    expect(m.beatToTime(3.5)).toBeCloseTo(3.6);
+    expect(m.secondsPerBeatAt(3.5)).toBeCloseTo(0.8);
+    expect(m.beatToTime(-1)).toBeCloseTo(-1.2); // the count-in at the first beat's length
+    for (const b of [-2, 0, 0.3, 1, 1.7, 5.25, 11]) expect(m.timeToBeat(m.beatToTime(b))).toBeCloseTo(b, 9);
+  });
+
+  it('scales the shape from a change on', () => {
+    const m = new ChangeableTempoMap(0, 60, [1.2, 0.8]);
+    m.setTempo(2, 120);
+    expect(m.beatToTime(2)).toBeCloseTo(2);
+    expect(m.beatToTime(3)).toBeCloseTo(2.6);
+    expect(m.secondsPerBeatAt(3.5)).toBeCloseTo(0.4);
+    expect(m.timeToBeat(2.6)).toBeCloseTo(3, 9);
+  });
+});

@@ -154,7 +154,16 @@ src/platform/  beside the layers, run first by main.ts: fills in what a platform
   · WJD solos whole (`core/wjdSolos`: the bank's solos (`wjdSolos`, `playable`: every bar there, none over 4 beats), each
   one's chart text from WJD's harmony beat by beat (`soloChartText`), its key guessed from that harmony (`soloKeyGuess`),
   and its bars as stitch picks for a chart of it (`soloPicks`: moved with the chart's key, a loop's stretch, the same
-  bars each chorus)). Changes › Solos lists them (`#spSolos`, `app.openWjdSolo`): one opens as a saved progression linked
+  bars each chorus)) and their beats (`core/wjdBeats`: WJD's beat tracks, tapped by hand, jitter ~15 ms; `smoothBeats` fits a
+  parabola through each beat's 8 neighbours either side (the record's tempo, its drift kept); `retimeBank`, once as `RealBars`
+  loads, moves every note's `mt` from the tapped beats onto the smoothed ones, so a real bar plays as its player played it, stitched
+  or whole (Miles, So What: 59 ms off the record before, 7 after); `tempoCurve`: each beat's smoothed length over the mean, which
+  `RealBars.tempoShape` gives the session for the chart's own solo, `SessionConfig.tempoShape`, `ChangeableTempoMap`'s shape: the
+  band speeds up and slows down as the record did, at the tempo set on average), and their swing (`core/soloSwing`: the Swing
+  slider under the solo card, for any real solo, own or stitched, `settings.soloSwing` -1–1, 0 as played; `swingSolo` moves only a
+  beat's lone swung "and" (written on ½ or ⅔, played 0.36–0.84 into the player's own beat: the note on the beat, else the nearest
+  ones), toward straight or toward `maxSwing(bpm)` (0.70 to 120 bpm, 0.58 by 270), never straighter; only `SoloNote.feel` changes,
+  applied to `made` at Start, so the grader and Auto-play agree). Changes › Solos lists them (`#spSolos`, `app.openWjdSolo`): one opens as a saved progression linked
   to it (`SavedProgression.wjd`, its `soloKey`) at the record's tempo on Lines · Generate solo; the header's SOLO badge
   (`#hdrWjd`) marks a linked chart, and Generate solo shows the solo card (`#wjdTake`: whose, the WJD credit, The solo /
   Stitched, `settings.soloTake`). Playing the solo, `RealOpts.solo` makes `RealBars` build it from those picks (no search,
