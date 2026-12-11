@@ -535,3 +535,50 @@ suite('stacks per kind of chord', () => {
     expect(describeSpec(barron)).toMatch(/on major chords: stacked P5 P5 M2 P5 P5/);
   });
 });
+
+suite('right-hand stacks and a preferred bottom note (Mu)', () => {
+  const C = (sym: string) => parseChord(sym);
+  const M = (...names: string[]) => names.map((n) => { const m = /^([A-G][b#]?)(\d)$/.exec(n)!; return 12 * (+m[2] + 1) + parseChord(m[1]).root.pc; });
+  it('a right-hand stack leaves the left hand and the gap free', async () => {
+    const { cleanSpec, spacingFault } = await import('./customVoicings');
+    const s = cleanSpec({ id: 'x', hands: 2, notes: 4, root: 'in', lhNotes: 1, handGap: 14, maxSpan: 28, stackHand: 'rh', stacks: [[5, 5]] });
+    expect(spacingFault(s, C('Cmaj7'), M('E3', 'D4', 'G4', 'C5'))).toBeNull(); // E | D G C
+    expect(spacingFault(s, C('Dm7'), M('F3', 'E4', 'A4', 'D5'))).toBeNull(); // F | E A D: another gap, the same stack
+    expect(spacingFault(s, C('Cmaj7'), M('C3', 'D4', 'E4', 'G4'))).toMatch(/right hand's intervals/);
+    // the whole voicing's stack would fix the gap too
+    const whole = cleanSpec({ ...s, stackHand: 'all', stacks: [[10, 5, 5]] });
+    expect(spacingFault(whole, C('Dm7'), M('F3', 'E4', 'A4', 'D5'))).toMatch(/aren't one of your stacks/);
+  });
+  it('needs a set split: with any split, stacks are the whole voicing\'s', async () => {
+    const { cleanSpec } = await import('./customVoicings');
+    expect(cleanSpec({ id: 'x', hands: 2, notes: 4, lhNotes: 0, stackHand: 'rh' }).stackHand).toBe('all');
+    expect(cleanSpec({ id: 'x', hands: 1, notes: 4, stackHand: 'rh' }).stackHand).toBe('all');
+  });
+  it('the right hand\'s stacks fix its notes; the left hand adds to them', async () => {
+    const { cleanSpec, settle, stackCheck } = await import('./customVoicings');
+    const s = cleanSpec({ id: 'x', hands: 2, notes: 5, lhNotes: 2, handGap: 14, maxSpan: 28, stackHand: 'rh' });
+    expect(settle({ ...s, stacks: [[5, 5]] }, 'stacks').spec.notes).toBe(5); // 2 left, 3 right
+    expect(settle({ ...s, stacks: [[5, 5, 5]] }, 'stacks').spec.notes).toBe(6);
+    const mu = cleanSpec({ ...s, notes: 4, lhNotes: 1, stacks: [[5, 5]] });
+    expect(settle({ ...mu, lhNotes: 2 }, 'lhNotes').spec).toMatchObject({ notes: 5, lhNotes: 2, stacks: [[5, 5]] });
+    expect(stackCheck(mu, [5, 5]).blocked).toMatch(/already/);
+    expect(stackCheck(mu, [9, 9]).blocked).toMatch(/right hand would span 18/);
+    expect(stackCheck(mu, [2, 3]).blocked).toBeNull();
+  });
+  it('the Mu template: the 3rd under 9 5 R in 4ths first, the root under 9 3 5 also counts', async () => {
+    const { fromTemplate, specConflict, chordTable, specDrill } = await import('./customVoicings');
+    const { startingVoicing } = await import('./voicings');
+    const mu = fromTemplate('mu', 'mu');
+    expect(specConflict(mu)).toBeNull();
+    const names = (sym: string) => chordTable(mu, C(sym)).shapes.map((sh) => sh.name + (sh.primary ? '' : '~'));
+    expect(names('Cmaj7')[0]).toBe('3·9·5·R');
+    expect(names('Cmaj7')).toContain('R·9·3·5~');
+    expect(names('Dm7')[0]).toBe('3·9·5·R');
+    const d = specDrill(mu);
+    expect(startingVoicing(C('Cmaj7'), d, WIDE_RANGE)).toEqual(M('E3', 'D4', 'G4', 'C5'));
+    expect(d.match!(M('C3', 'D4', 'E4', 'G4'), C('Cmaj7'))).toBeTruthy(); // the root under 2 3 5
+    expect(d.match!(M('E3', 'D4', 'G4', 'C5'), C('Cmaj7'))).toBeTruthy();
+    expect(chordTable(mu, C('G7')).fallback).toBe(false); // no Mu on a dominant: still voiced (guide tone low)
+    expect(chordTable(mu, C('Bm7b5')).fallback).toBe(false);
+  });
+});

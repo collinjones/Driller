@@ -116,6 +116,23 @@ suite('slash chords', () => {
       expect(d.whyNot!([52, 56, 59, 66], c)).toMatch(/the root is the bass/);
     });
 
+    it('a bass that is the chord\'s own tone is an inversion: Mu\'s Gadd9/B is B | A D G, the 3rd under 9 5 R', () => {
+      const mu = mine('mu');
+      for (const [sym, bottom] of [['Gadd9/B', 4], ['G/B', 4], ['Fadd9/A', 4], ['Aadd9/C#', 4]] as const) {
+        const x = parseChord(sym);
+        const shapes = mu.shapes!(x);
+        expect(shapes.length, sym).toBeGreaterThan(0);
+        for (const sh of shapes) expect(sh.rels[0], `${sym} ${sh.name}`).toBe(bottom); // the bass, never the root, on the bottom
+        expect(shapes[0].name, sym).toBe('3·9·5·R');
+      }
+      const g = parseChord('Gadd9/B');
+      expect(mu.match!([47, 57, 62, 67], g)).toMatchObject({ name: '3·9·5·R', primary: true }); // B | A D G
+      // a reading the rules took before still counts when played, though it isn't suggested
+      const d = mine('rootless', { root: 'in' });
+      expect(d.match!([56, 59, 63, 64], c)).toBeTruthy(); // G# B D# E on Emaj7/D#
+      for (const sh of d.shapes!(c)) expect(sh.rels[0], sh.name).toBe(11); // suggested with the D# on the bottom
+    });
+
     it('rootless rules ignore the slash', () => {
       const d = mine('rootless'), plain = parseChord('Emaj7');
       expect(d.shapes!(c).map((sh) => sh.rels.join())).toEqual(d.shapes!(plain).map((sh) => sh.rels.join()));

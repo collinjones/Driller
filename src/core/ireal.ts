@@ -56,12 +56,14 @@ const composerOf = (c: string): string => {
 
 /** Every song in the first iReal link found in `text` (a link, an export's HTML, an .rtf around it…). Null if none. */
 export function parseIReal(text: string): IRealPlaylist | null {
-  const m = LINK.exec(text);
+  // a link pasted on its own may carry raw spaces and braces ("irealbook://Deacon Blues=…{*A…"): its whole line;
+  // inside a page or an export, a link ends where its quote or the next space does
+  const m = /^\s*(irealb(?:ook)?:\/\/[^\n"'<>]+)/.exec(text)?.slice(1) ?? LINK.exec(text);
   if (!m) return null;
   const book = m[0].startsWith('irealbook');
   let body: string;
   try {
-    body = decodeURIComponent(m[0].replace(/^irealb(?:ook)?:\/\//, ''));
+    body = decodeURIComponent(m[0].trim().replace(/^irealb(?:ook)?:\/\//, ''));
   } catch {
     return null;
   }

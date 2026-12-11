@@ -63,6 +63,8 @@ export interface GradedInput {
   tension: { on: boolean; matters: boolean; split: number } | null;
   /** Approach chords (Comping only): the setting and how many it added. */
   approach: { id: Approach; added: number } | null;
+  /** Reharm's substitutions and sus (Comping only): whether any is on, and how many chords they put in. */
+  subs?: { on: boolean; swapped: number } | null;
   /** Chords of this chart with no voicing that keeps every rule in range. */
   exceptions: number;
   /** A session is running: the switches wait for it to end. */
@@ -160,6 +162,12 @@ export function gradedRules(i: GradedInput): GradedRule[] {
   // ---- this chart
   if (i.forms) {
     out.push({ id: 'forms', icon: 'ab', source: 'chart', tier: 'pref', label: 'A/B picks', text: s(i.forms, 'chord'), short: String(i.forms), detail: 'These chords take only the form you picked from the A/B badge under their shape.', controls: [{ kind: 'action', action: 'clearForms', label: 'Clear the A/B picks' }] });
+  }
+  if (i.subs?.on) {
+    out.push({
+      id: 'subs', icon: 'fork', source: 'chart', tier: 'pref', label: 'Substitutions', text: `${s(i.subs.swapped, 'chord')} swapped in`, short: String(i.subs.swapped),
+      detail: 'Reharm swaps some written chords for others (secondary dominants, tritone or backdoor, minor iv, sus): you voice the chord shown.',
+    });
   }
   if (i.tension) {
     const t = i.tension;

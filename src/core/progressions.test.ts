@@ -21,6 +21,17 @@ describe('saved progressions', () => {
     expect(uniqueName(list, 'Rhythm')).toBe('Rhythm');
   });
 
+  it('keeps the WJD solo a chart comes with, through edits, copies and a reload', () => {
+    const k = "Milt Jackson|Bag's Groove|175.1";
+    let list = addProgression([], 'a', "Bag's Groove", '| F7 |', { key: 'F', play: 'default', wjd: k });
+    expect(list[0].wjd).toBe(k);
+    list = updateProgression(list, 'a', { text: '| F7 | Bb7 |', name: 'Bags' });
+    list = duplicateProgression(list, 'a', 'b');
+    expect(list.map((x) => x.wjd)).toEqual([k, k]);
+    expect(parseProgressions(JSON.parse(JSON.stringify(list))).map((x) => x.wjd)).toEqual([k, k]);
+    expect(parseProgressions([{ id: 'c', name: 'C', text: '| C |', wjd: 3 }])[0].wjd).toBeUndefined();
+  });
+
   it('adds in name order', () => {
     const list = addProgression(addProgression([], '1', 'Tune 10', 'x'), '2', 'Tune 9', 'y');
     expect(list.map((x) => x.name)).toEqual(['Tune 9', 'Tune 10']);

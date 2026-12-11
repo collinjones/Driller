@@ -8,6 +8,7 @@ import { realize, cellsOf, chartTarget, DEFAULT_STITCH_STYLE, familyOf, encloses
 import { parseChord } from './chords';
 import { chartScales } from './scales';
 import parity from './fixtures/stitch-parity.json';
+import { soloFeatures, type StatNote } from './soloStats';
 
 let bank: StitchBank;
 beforeAll(() => {
@@ -283,6 +284,33 @@ suite('stitched solo: joins and pieces', () => {
   it('fewer bars in a row from one solo: more pieces', () => {
     const n = (run: number) => [1, 2, 3].reduce((a, seed) => a + stitchSolo(bank, long, { ...base, seed, style: { ...DEFAULT_STITCH_STYLE, run } }).pieces.length, 0);
     expect(n(1)).toBeGreaterThan(n(8));
+  });
+});
+
+suite('stitched solo: breaths', () => {
+  it('real players\' breaths and phrase lengths, as costs: the commonest free, rarer dearer', () => {
+    const { rest, notes } = bank.breath;
+    expect(rest).toHaveLength(33);
+    expect(notes).toHaveLength(49);
+    expect(Math.min(...rest)).toBe(0);
+    expect(Math.min(...notes)).toBe(0);
+    expect(notes[12]).toBeLessThan(notes[40]); // a phrase of 12 notes is common, of 40 rare
+    expect(rest[6]).toBeLessThan(rest[32]); // a beat and a half's breath is common, two bars' rare
+  });
+
+  // (phrase lengths and their variety need more solos than a unit test makes: `npm run solo-report` measures them)
+  it('Natural: quicker breaths than Classic, as many notes', () => {
+    const chart = parseChartText(Array(2).fill('| Dm7 | G7 | Cmaj7 | Cmaj7 | Cm7 | F7 | Bbmaj7 | Bbmaj7 |').join(' '));
+    const feats = (breath: 'classic' | 'natural') => [1, 2, 3].map((seed) => {
+      const s = stitchSolo(bank, chart, { ...base, seed, choruses: 2, style: { ...DEFAULT_STITCH_STYLE, breath } });
+      const notes: StatNote[] = s.choruses.flatMap((c, k) => c.map((n) => ({ beat: n.beat + k * chart.totalBeats, dur: n.len, pitch: n.midi, end: !!n.end })));
+      return soloFeatures(notes, (b) => { const c = chart.segAt(b).chord; return [c.root.pc, familyOf(c)]; });
+    });
+    const avg = (fs: ReturnType<typeof feats>, k: 'restBefore' | 'restShort' | 'density') => fs.reduce((a, f) => a + f[k], 0) / fs.length;
+    const c = feats('classic'), n = feats('natural');
+    expect(avg(n, 'restBefore')).toBeLessThan(avg(c, 'restBefore'));
+    expect(avg(n, 'restShort')).toBeGreaterThan(avg(c, 'restShort'));
+    expect(avg(n, 'density')).toBeGreaterThan(avg(c, 'density') * 0.9); // not sparser
   });
 });
 

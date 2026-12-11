@@ -11,6 +11,7 @@
     "preview": "vite preview --port 8765",
     "test": "vitest run",
     "test:watch": "vitest",
+    "solo-report": "SOLO_REPORT=1 vitest run src/core/soloReport.test.ts --silent=false",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
     "smoke:webkit": "SMOKE_ENGINE=webkit node scripts/smoke.mjs",

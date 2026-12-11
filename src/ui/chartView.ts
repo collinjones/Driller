@@ -322,7 +322,8 @@ export class ChartView {
         }
         if (l.added) {
           sp.classList.add('added', l.added);
-          sp.title = l.added === 'approach' ? 'Approach chord (added: Playing › Approach)' : 'Natural, then altered (added: Playing › 13 → alt)';
+          sp.title = l.added === 'approach' ? 'Approach chord (added: Reharm › Embellish)'
+            : l.added === 'sub' ? 'Substituted for the chord written here (Reharm › Substitute, or sus)' : 'Natural, then altered (Reharm › 13 → alt)';
         }
         chords.appendChild(sp);
       }

@@ -6,7 +6,8 @@
 import type { Chart } from '../core/chart';
 import { DEVICES } from '../core/licks';
 import type { SoloNote } from '../core/solo';
-import { pieceAsPlayed, prepareStitch, stitchSolo, WORDS, type BarSource, type FitMode, type PlayedNote, type StitchBank, type StitchData, type StitchStyle, type Stitched, type Word } from '../core/stitch';
+import { pieceAsPlayed, prepareStitch, stitchSolo, WORDS, type BarSource, type Breath, type FitMode, type PlayedNote, type StitchBank, type StitchData, type StitchStyle, type Stitched, type Word } from '../core/stitch';
+import { findSolo, soloPicks, wjdSolos, type WjdSolo } from '../core/wjdSolos';
 import { fillIcons } from './icons';
 import type { Settings } from './settings';
 import { eraName } from './stitchMessages';
@@ -85,10 +86,16 @@ export interface RealOpts {
   fixed?: [number, number, number][];
   /** Bars a reroll of some pieces took away (dearer, so they come back new). */
   stale?: number[];
+  /**
+   * The chart's own WJD solo instead of a stitched one (core/wjdSolos): its `soloKey`, and the solo's bar the chart
+   * starts on (a loop's first bar). Its bars as played, moved with the chart's key; nothing is searched.
+   */
+  solo?: { key: string; from: number };
 }
 
 export class RealBars {
   private bank: StitchBank | null = null;
+  private solos: WjdSolo[] = [];
   private loading: Promise<StitchBank> | null = null;
   private last: { key: string; pickKey: string; sig: string; made: SoloNote[][]; bars: BarSource[]; perChorus: number; stitched: Stitched } | null = null;
   private locked = false;
@@ -113,6 +120,15 @@ export class RealBars {
     marks?(): PieceMarks;
   }) {}
 
+  /** Called once the bars have loaded (the WJD solos are known from then). */
+  onLoad?: () => void;
+
+  /** The bars, if they've loaded. */
+  loaded(): StitchBank | null { return this.bank; }
+
+  /** The WJD solos whole (empty till the bars load). */
+  wjd(): readonly WjdSolo[] { return this.solos; }
+
   /** The last solo built, and the chart signature (`soloSig`) it was built for. */
   shown(): { stitched: Stitched; sig: string } | null {
     return this.last && { stitched: this.last.stitched, sig: this.last.sig };
@@ -123,7 +139,7 @@ export class RealBars {
     if (this.bank) return Promise.resolve(this.bank);
     this.loading ??= fetch(new URL(STITCH_DATA_URL, document.baseURI))
       .then((r) => { if (!r.ok) throw new Error(`Couldn't load the real bars (${r.status})`); return r.json() as Promise<StitchData>; })
-      .then((d) => { this.bank = prepareStitch(d); this.fillWho(); $('realCredit').textContent = `Bars from the ${d.credit}.`; return this.bank; })
+      .then((d) => { this.bank = prepareStitch(d); this.solos = wjdSolos(this.bank); this.onLoad?.(); this.fillWho(); $('realCredit').textContent = `Bars from the ${d.credit}.`; return this.bank; })
       .catch((e: Error) => { this.loading = null; throw e; });
     return this.loading;
   }
@@ -177,8 +193,17 @@ export class RealBars {
     const key = this.key(chart, o), pickKey = this.pickKey(chart, o);
     if (this.last?.key === key) return this.last.made;
     if (!picks && this.last?.pickKey === pickKey) picks = this.last.stitched.picks; // only fitted another way
+    let style = this.h.style();
+    if (o.solo) {
+      // the chart's own solo: its bars as played, never fitted
+      const solo = findSolo(this.solos, o.solo.key);
+      const own = solo && soloPicks(bank, solo, chart, o.solo.from, o.choruses);
+      if (!own) throw new Error(solo ? `These changes no longer match ${solo.performer}'s solo bar for bar: play a stitched solo, or open the solo again` : 'This solo isn\'t in the bars loaded');
+      picks = own;
+      style = { ...style, fit: 'regular' };
+    }
     const t0 = performance.now();
-    const made = stitchSolo(bank, chart, { ...o, style: this.h.style(), ...(picks && { picks }) });
+    const made = stitchSolo(bank, chart, { ...o, style, ...(picks && { picks }) });
     console.info(`stitched solo: ${made.choruses.reduce((a, c) => a + c.length, 0)} notes, ${made.bars.length} bars in ${Math.round(performance.now() - t0)} ms`);
     this.last = { key, pickKey, sig: soloSig(chart, o.choruses), made: made.choruses, bars: made.bars, perChorus: chart.bars.length, stitched: made };
     this.builtCount++;
@@ -210,6 +235,13 @@ export class RealBars {
       if (!b || b.disabled) return;
       b.blur();
       set({ fit: b.dataset.v as FitMode });
+    });
+    // how it breathes
+    $('realBreath').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-v]');
+      if (!b || b.disabled) return;
+      b.blur();
+      set({ breath: b.dataset.v as Breath });
     });
     // sliders
     const slide = (id: string, read: (v: number) => Partial<StitchStyle>) =>
@@ -304,6 +336,10 @@ export class RealBars {
     }
     for (const b of document.querySelectorAll<HTMLButtonElement>('#realFit button')) {
       b.setAttribute('aria-pressed', String(b.dataset.v === st.fit));
+      b.disabled = this.locked;
+    }
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#realBreath button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.v === (st.breath ?? 'classic')));
       b.disabled = this.locked;
     }
     $('realWhoVal').textContent = whoLabel(st);

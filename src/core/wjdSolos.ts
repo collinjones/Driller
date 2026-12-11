@@ -1,0 +1,128 @@
+// The Weimar Jazz Database's solos whole, to learn as they were played: each solo's chart (its harmony bar by bar, as
+// WJD annotates it) and the solo itself, note for note, over that chart. Pure; the bars are the stitcher's bank
+// (core/stitch), whose units are every solo's bars in order.
+import type { Chart } from './chart';
+import { MAJOR_KEYS, MINOR_KEYS } from './keys';
+import { chartTarget, type Family, type StitchBank } from './stitch';
+
+/** A WJD solo in the bank. */
+export interface WjdSolo {
+  /** Its index in the bank's solos. */
+  id: number;
+  /** What a chart keeps to find it again (`soloKey`): performer, title and tempo, as two takes can share a title. */
+  key: string;
+  performer: string;
+  title: string;
+  instrument: string;
+  style: string;
+  tempo: number;
+  /** Its units (bars), in order: `first`, then `bars` of them. */
+  first: number;
+  bars: number;
+  /** Whether it can be played as a chart: its bars all there, none longer than 4 beats. */
+  playable: boolean;
+}
+
+const INSTRUMENTS: Record<string, string> = {
+  ts: 'tenor sax', as: 'alto sax', ss: 'soprano sax', bs: 'baritone sax', tp: 'trumpet', cor: 'cornet', tb: 'trombone',
+  cl: 'clarinet', bcl: 'bass clarinet', vib: 'vibes', p: 'piano', g: 'guitar',
+};
+/** The instrument's name in words ('ts' → 'tenor sax'). */
+export const instrumentName = (code: string): string => INSTRUMENTS[code] ?? code;
+
+/** How a chart names a WJD solo: "performer|title|tempo". */
+export const soloKey = (performer: string, title: string, tempo: number): string => `${performer}|${title}|${Math.round(tempo * 10) / 10}`;
+
+/** Every solo in the bank, in the bank's order. */
+export function wjdSolos(bank: StitchBank): WjdSolo[] {
+  const S = bank.data.solos, units = bank.units;
+  const out: WjdSolo[] = S.title.map((title, id) => ({
+    id, key: soloKey(S.performer[id], title, S.tempo[id]), performer: S.performer[id], title, instrument: S.instrument[id],
+    style: S.style[id], tempo: S.tempo[id], first: -1, bars: 0, playable: true,
+  }));
+  units.forEach((u, i) => {
+    const s = out[u.solo];
+    if (s.first < 0) s.first = i;
+    else if (u.bar !== units[i - 1].bar + 1 || units[i - 1].solo !== u.solo) s.playable = false; // a bar missing
+    s.bars++;
+    if (u.beats > 4) s.playable = false;
+  });
+  for (const s of out) if (s.first < 0) s.playable = false;
+  return out;
+}
+
+/** The solo a chart names (its `soloKey`), if the bank has it. */
+export function findSolo(solos: readonly WjdSolo[], key: string | undefined): WjdSolo | undefined {
+  return key ? solos.find((s) => s.key === key) : undefined;
+}
+
+const SUFFIX: Record<Family, string> = { M: 'maj7', m: 'm7', '7': '7', s: '7sus4', h: 'm7b5', o: 'dim7', '+': '+7' };
+const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+/** A root named as lead sheets do: flats, but F♯ for a minor or half-diminished chord. */
+const rootName = (pc: number, f: Family) => (pc === 6 && (f === 'm' || f === 'h' || f === 'o') ? 'F#' : FLATS[pc]);
+
+/**
+ * The solo's chart as chart text: its bars as played, each beat's chord as WJD has it (one chord a bar, two on 1 and
+ * 3, else a chord per beat with "/" holds), "%" for a bar like the one before, a meter where it changes, four bars a line.
+ */
+export function soloChartText(bank: StitchBank, solo: WjdSolo): string {
+  const bars: string[] = [];
+  let meter = 4, prev = '';
+  for (let i = solo.first; i < solo.first + solo.bars; i++) {
+    const u = bank.units[i];
+    const [fams, rels] = u.key.split('|');
+    const rel = rels ? rels.split(',').map(Number) : [];
+    const beats = [...fams].map((f, b) => rootName((u.root + (rel[b] ?? 0)) % 12, f as Family) + SUFFIX[f as Family]);
+    const changes = beats.map((c, b) => (b === 0 || c !== beats[b - 1] ? c : '/'));
+    const named = changes.filter((c) => c !== '/');
+    const body = named.length === 1 ? named[0]
+      : beats.length === 4 && named.length === 2 && changes[2] !== '/' && changes[1] === '/' && changes[3] === '/' ? `${named[0]} ${named[1]}`
+        : changes.join(' ');
+    const m = beats.length !== meter ? `${beats.length}/4 ` : '';
+    meter = beats.length;
+    bars.push(!m && body === prev ? '%' : m + body);
+    prev = body;
+  }
+  const lines: string[] = [];
+  for (let k = 0; k < bars.length; k += 4) lines.push('| ' + bars.slice(k, k + 4).join(' | ') + ' |');
+  return lines.join('\n');
+}
+
+/**
+ * The solo's bars for a chart of it (`from`: its first bar as played, a loop's start; `choruses`: times through, the
+ * same bars each time), as stitch picks: [unit, semitones], moved as the chart is (its first chord against the
+ * solo's there, by the shortest way). Null where the chart isn't the solo's (more bars than it has from there, a bar
+ * of another length).
+ */
+export function soloPicks(bank: StitchBank, solo: WjdSolo, chart: Chart, from = 0, choruses = 1): [number, number][] | null {
+  if (!solo.playable || from < 0 || from + chart.bars.length > solo.bars) return null;
+  const units = chart.bars.map((_, b) => solo.first + from + b);
+  if (chart.bars.some((bar, b) => bar.beats !== bank.units[units[b]].beats)) return null;
+  const t0 = chartTarget(chart)[0];
+  const tr = ((t0.root - bank.units[units[0]].root) % 12 + 18) % 12 - 6;
+  const one = units.map((i): [number, number] => [i, tr]);
+  return Array.from({ length: choruses }, () => one).flat();
+}
+
+/**
+ * The solo's key, from its harmony (WJD's bars carry no key): each beat votes for the key it's the tonic of (a major
+ * or dominant chord: major, a blues; minor: minor), less for the key it's the V7 or ii of; the first and last bars
+ * count double. A blues in F reads F, though its last chord is C7.
+ */
+export function soloKeyGuess(bank: StitchBank, solo: WjdSolo): string {
+  const score = new Array<number>(24).fill(0); // 0-11 major, 12-23 minor
+  for (let i = solo.first; i < solo.first + solo.bars; i++) {
+    const u = bank.units[i], w = i === solo.first || i === solo.first + solo.bars - 1 ? 2 : 1;
+    const [fams, rels] = u.key.split('|');
+    const rel = rels ? rels.split(',').map(Number) : [];
+    [...fams].forEach((f, b) => {
+      const r = (u.root + (rel[b] ?? 0)) % 12;
+      if (f === 'M') score[r] += 2 * w;
+      if (f === '7') { score[r] += 1.5 * w; score[(r + 5) % 12] += 0.75 * w; score[12 + (r + 5) % 12] += 0.75 * w; }
+      if (f === 'm') { score[12 + r] += 2 * w; score[(r + 10) % 12] += 0.5 * w; }
+      if (f === 'h') score[12 + (r + 10) % 12] += 0.5 * w;
+    });
+  }
+  const best = score.indexOf(Math.max(...score));
+  return best < 12 ? MAJOR_KEYS[best] : MINOR_KEYS[best - 12];
+}

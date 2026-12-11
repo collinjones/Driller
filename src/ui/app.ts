@@ -1,7 +1,7 @@
 // UI controller: owns settings and the DOM, wires input -> session -> views.
 import { rangeBar } from './rangeBar';
 import { pageBars, parseChartText, passBeat, sliceChart, type Chart, type Segment } from '../core/chart';
-import { ALT_COLOURS, APPROACHES, reharm, SPLIT_ATS, tensionCue, tensionMatters, tensionReport, type TensionNote } from '../core/reharm';
+import { ALT_COLOURS, APPROACHES, DOM_SUBS, hasSubs, reharm, SPLIT_ATS, type SubOptions, tensionCue, tensionMatters, tensionReport, type TensionNote } from '../core/reharm';
 import { EXERCISES, getExercise } from '../core/exercises';
 import { getWalkDrill, isSkipDrill, isWalkDrill, mixHasSkip, mixId, skipId, moveWord, WALK_DRILLS, WALK_GROUPS, WALK_MOVES, WALK_WORDS, walkPhrases, walkSlots, walkWordSpans, type Token, type WalkGroup } from '../core/walking';
 import { wordInk } from './wordInk';
@@ -13,6 +13,7 @@ import { createSolo, getSoloDrill, isSoloDrill, SOLO_DRILLS, soloFromChoruses, t
 import { notateSolo, scorePerLine, wordSpans, type NotationBar } from '../core/notation';
 import { drawScore, loadVexFlow, scoreWidth, type ScoreLayout } from './notation';
 import { RealBars, REAL_MAX_CHORUSES, soloSig, type PieceMarks, type RealOpts } from './soloReal';
+import { findSolo, instrumentName, soloChartText, soloKeyGuess, type WjdSolo } from '../core/wjdSolos';
 import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } from './stitchMessages';
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
@@ -284,6 +285,8 @@ export class App {
   private realOpts(chart: Chart): RealOpts {
     const s = soloGenView(this.settings);
     const choruses = this.realChoruses();
+    const own = this.ownSolo();
+    if (own) return { tempo: s.tempo, ...this.soloRangeOf(s), seed: 1, choruses, scales: [], solo: { key: own, from: this.loopOffset().bar } };
     const { fixed, stale } = soloKept(this.settings, soloSig(chart, choruses)); // what the last roll kept (locked, or not picked)
     return {
       tempo: s.tempo, ...this.soloRangeOf(s), seed: s.soloSeed, choruses,
@@ -1312,6 +1315,8 @@ export class App {
     $('hintsBtn').setAttribute('aria-pressed', String(this.settings.hints));
     this.keyboard.clearHints();
     $('targets').innerHTML = '';
+    // Comping's hint names the next chord with its voicing: one line, not two
+    $('nextChord').hidden = !!this.session && this.settings.hints && this.session.grading.mode === 'voicing';
     if (!this.session || !this.settings.hints) return;
     const g = this.session.grading;
     if (g.mode === 'together') {
@@ -1337,11 +1342,15 @@ export class App {
       return;
     }
     if (g.mode === 'voicing') {
-      const h = g.grader.hintFor(this.session.hintTime(), this.settings.suggest);
+      // Stop & go waits on the chord now, so its hint stays on it till it's voiced; otherwise the card shows the chord
+      // after the one sounding, changing once a change (the next: line gives way to it, see showChord)
+      const stop = this.session.stopsOn;
+      const h = stop ? g.grader.hintFor(this.session.hintTime(), this.settings.suggest) : g.grader.upcomingFor(this.session.hintTime(), this.settings.suggest);
       this.keyboard.showHints({ targets: h.targets, notes: h.best, label: (m) => keyLabel(describe(m, h.chord).label), range: hintWindow(h.best, this.session.cfg.voicingRange), ahead: h.ahead });
       // The card says only what to play: a picture of the keys; the recipe waits behind a "?" hover.
       const how = !h.fromPrev ? 'start with' : this.settings.suggest === 'plan' ? 'best' : 'smoothest';
-      $('targets').innerHTML = this.voicingCard(`${h.ahead ? 'Next' : 'Play'} ${pretty(h.chord.sym)}`, h.chord, g.grader.drill, this.session.cfg.voicingRange, h.next, h.best, how);
+      const lead = h.last ? `Last: ${pretty(h.chord.sym)}` : `${h.ahead ? 'Next' : 'Play'} <b>${pretty(h.chord.sym)}</b>`;
+      $('targets').innerHTML = this.voicingCard(lead, h.chord, g.grader.drill, this.session.cfg.voicingRange, h.next, h.best, how);
       return;
     }
     if (g.mode === 'solo') {
@@ -1416,13 +1425,20 @@ export class App {
     }
   }
 
-  /** Comping: the chart with the chords the practice options add (13 → alt, approach chords). */
+  /** Comping: the chart reharmonised for practice (Reharm: substitutions, approach chords, sus, 13 → alt). */
   private withPractice(c: Chart): Chart {
     const s = this.settings;
     if (s.mode !== 'comping') return c;
     const tension = s.tension && tensionMatters(getVoicingDrill(s.exercise));
-    if (!tension && s.approach === 'off') return c;
-    return reharm(c, { tension, alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, approach: s.approach, loop: chorusCount(s) > 1 });
+    const subs = this.subOpts();
+    if (!tension && s.approach === 'off' && !hasSubs(subs)) return c;
+    return reharm(c, { ...subs, tension, alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, approach: s.approach, loop: chorusCount(s) > 1 });
+  }
+
+  /** Reharm's Substitute switches and sus, as the core takes them. */
+  private subOpts(): SubOptions {
+    const s = this.settings;
+    return { secondary: s.secondary, domSub: s.domSub, minorIv: s.minorIv, sus: s.sus };
   }
 
   // ---------------------------------------------------------------- looping a section
@@ -1509,6 +1525,7 @@ export class App {
     for (const id of ['tensionAlt', 'tensionAt', 'tensionWhich']) $<HTMLSelectElement>(id).disabled = !matters || !s.tension || locked;
     $<HTMLInputElement>('tensionOver').disabled = !matters || !s.tension || locked;
     $('tensionRow').classList.toggle('off', !matters);
+    $('tensionOpts').hidden = !matters || !s.tension; // 13 → alt's options only while it's on
     this.showSegs();
     this.showTensionList(matters);
   }
@@ -1518,7 +1535,7 @@ export class App {
     const s = this.settings, el = $('tensionList');
     if (s.mode !== 'comping') { el.innerHTML = ''; return; }
     if (!matters) { el.innerHTML = '<p class="tl-note">This drill has no colours: guide tones and shells sound the same natural or altered.</p>'; return; }
-    const notes = this.written ? tensionReport(this.written, { alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }) : [];
+    const notes = this.written ? tensionReport(this.written, { ...this.subOpts(), alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }) : [];
     if (!notes.length) { el.innerHTML = '<p class="tl-note">No dominant chords in this chart.</p>'; return; }
     const p = (sym: string) => pretty(sym);
     const why = (n: TensionNote): [string, string] => {
@@ -1625,6 +1642,57 @@ export class App {
     written.disabled = !!this.session;
   }
 
+  /** The WJD solo the chart comes with (its `soloKey`), when that solo is the one to play (not a stitched one). */
+  private ownSolo(): string | null {
+    const k = this.savedSelected()?.wjd;
+    return k && this.settings.soloTake === 'solo' ? k : null;
+  }
+
+  /** The solo card on Lines · Generate solo, for a chart that comes with its WJD solo: whose, and The solo / Stitched. */
+  private showWjdTake(): void {
+    if (!this.real) return; // not set up yet
+    const k = this.savedSelected()?.wjd, s = this.settings;
+    const box = $('wjdTake');
+    box.hidden = !k;
+    const own = !!k && s.soloTake === 'solo';
+    $('soloBox').classList.toggle('own', own);
+    if (!k) return;
+    const solo = findSolo(this.real.wjd(), k);
+    const [performer, title] = k.split('|');
+    $('wjdWho').textContent = performer;
+    $('wjdWhat').textContent = `${title}${solo ? ` · ${instrumentName(solo.instrument)} · ${Math.round(solo.tempo)} bpm` : ''}`;
+    $('soloTakeSolo').textContent = `${performer.split(' ').pop()}'s solo`;
+    for (const b of $('soloTakeSeg').querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.soloTake));
+    if (own) this.real.closePanels();
+  }
+
+  /**
+   * A WJD solo opened from the Changes card's Solos: its chart as one of the player's progressions, linked to it (the
+   * same solo again selects the one saved), at the record's tempo, on Lines · Generate solo playing it.
+   */
+  private openWjdSolo(solo: WjdSolo): void {
+    if (this.session) return;
+    const bank = this.real.loaded();
+    if (!bank) return;
+    this.endStep();
+    const same = this.saved.find((p) => p.wjd === solo.key);
+    if (same) this.selectProgression(savedValue(same.id));
+    else {
+      const id = newId();
+      this.storeProgressions(addProgression(this.saved, id, `${solo.title} (${solo.performer})`, soloChartText(bank, solo), { key: soloKeyGuess(bank, solo), play: 'default', wjd: solo.key }));
+      this.selectProgression(savedValue(id));
+    }
+    const s = this.settings;
+    s.soloTake = 'solo';
+    const slider = $<HTMLInputElement>('tempo');
+    const bpm = Math.min(+slider.max, Math.max(+slider.min, Math.round(solo.tempo)));
+    if (bpm !== s.tempo) { slider.value = String(bpm); slider.dispatchEvent(new Event('input')); }
+    if (s.instrument === 'piano' && !(s.mode === 'lines' && s.lineKind === 'solo')) { s.lineKind = 'solo'; this.setMode('lines'); }
+    saveSettings(s);
+    this.showSolo();
+    this.showSummaries();
+  }
+
   /** The saved progression picked, if one is. */
   private savedSelected(): SavedProgression | undefined {
     const id = savedId(this.settings.preset);
@@ -1659,7 +1727,7 @@ export class App {
   }
 
   /** Which list the Changes card shows: the player's sheets, or the standards of the iReal Pro playlist loaded. */
-  private songSrc: 'mine' | 'std' = (() => { try { return localStorage.getItem('driller-changes-src') === 'std' ? 'std' : 'mine'; } catch { return 'mine'; } })();
+  private songSrc: 'mine' | 'std' | 'solos' = (() => { try { const v = localStorage.getItem('driller-changes-src'); return v === 'std' || v === 'solos' ? v : 'mine'; } catch { return 'mine'; } })();
 
   /**
    * The Changes card's list, searched: My sheets (my progressions, the built-ins, the Custom chart; a click picks one, through the
@@ -1667,9 +1735,10 @@ export class App {
    * as the iReal dialog's Open does). The chart playing is lit.
    */
   private showSongList(): void {
-    const std = this.songSrc === 'std';
-    $('spMine').setAttribute('aria-pressed', String(!std));
+    const std = this.songSrc === 'std', solos = this.songSrc === 'solos';
+    $('spMine').setAttribute('aria-pressed', String(this.songSrc === 'mine'));
     $('spStd').setAttribute('aria-pressed', String(std));
+    $('spSolos').setAttribute('aria-pressed', String(solos));
     const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
     const words = $<HTMLInputElement>('spSearch').value.toLowerCase().split(/\s+/).filter(Boolean);
     const hit = (...t: string[]) => { const hay = t.join(' ').toLowerCase(); return words.every((w) => hay.includes(w)); };
@@ -1681,9 +1750,22 @@ export class App {
     const empty = std && !list;
     $('spList').hidden = empty;
     $('spStdEmpty').hidden = !empty;
-    $<HTMLInputElement>('spSearch').placeholder = std ? 'Search title, composer, style' : 'Search my sheets';
+    $<HTMLInputElement>('spSearch').placeholder = std ? 'Search title, composer, style' : solos ? 'Search player, title, instrument' : 'Search my sheets';
     let html = '';
-    if (!std) {
+    if (solos) {
+      const all = this.real.wjd();
+      if (!all.length) {
+        html = none('Loading the solos…');
+        this.real.load().then(() => this.showSongList()).catch((e: Error) => { $('spList').innerHTML = none(e.message); });
+      } else {
+        const cur = this.savedSelected()?.wjd;
+        const ok = all.filter((x) => x.playable).sort((a, b) => a.performer.localeCompare(b.performer) || a.title.localeCompare(b.title) || a.tempo - b.tempo);
+        const rows = ok.filter((x) => hit(x.performer, x.title, instrumentName(x.instrument), x.style))
+          .map((x) => row(`data-w="${x.id}"`, x.title, `${x.performer} · ${instrumentName(x.instrument)} · ${Math.round(x.tempo)} bpm · ${x.bars} bars`, x.key === cur));
+        const count = words.length ? `${rows.length} of ${ok.length}` : `${ok.length} solos`;
+        html = head(`Weimar Jazz Database · ${count}`) + (rows.length ? rows.join('') : none('No match'));
+      }
+    } else if (!std) {
       const cur = this.settings.preset;
       const mine = this.saved.filter((p) => hit(p.name)).map((p) => row(`data-v="${savedValue(p.id)}"`, p.name, p.key ? `in ${keyLbl(p.key)}` : '', savedValue(p.id) === cur));
       const built = PRESETS.filter((p) => hit(p.name)).map((p) => row(`data-v="${p.id}"`, p.name, '', p.id === cur));
@@ -1705,6 +1787,11 @@ export class App {
   /** A row of the Changes card's list clicked: a sheet picked, or a standard opened. */
   private pickSongRow(li: HTMLElement): void {
     if (this.session) return;
+    if (li.dataset.w !== undefined) {
+      const solo = this.real.wjd()[+li.dataset.w];
+      if (solo) this.openWjdSolo(solo);
+      return;
+    }
     if (li.dataset.v !== undefined) {
       const sel = $<HTMLSelectElement>('preset');
       if (sel.value === li.dataset.v) return;
@@ -1721,7 +1808,7 @@ export class App {
   }
 
   private initSongList(): void {
-    const setSrc = (src: 'mine' | 'std') => {
+    const setSrc = (src: 'mine' | 'std' | 'solos') => {
       if (this.songSrc === src) return;
       this.songSrc = src;
       try { localStorage.setItem('driller-changes-src', src); } catch { /* not kept */ }
@@ -1731,17 +1818,30 @@ export class App {
     };
     $('spMine').addEventListener('click', () => setSrc('mine'));
     $('spStd').addEventListener('click', () => setSrc('std'));
+    $('spSolos').addEventListener('click', () => setSrc('solos'));
+    for (const b of $('soloTakeSeg').querySelectorAll<HTMLButtonElement>('button')) {
+      b.addEventListener('click', () => {
+        b.blur();
+        if (this.session || this.settings.soloTake === b.dataset.v) return;
+        this.settings.soloTake = b.dataset.v as 'solo' | 'stitched';
+        saveSettings(this.settings);
+        this.stopHearing();
+        this.showSolo();
+        this.showDice();
+        this.showStitches();
+      });
+    }
     $('spSearch').addEventListener('input', () => { this.showSongList(); $('spList').scrollTop = 0; });
     $('spSearch').addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      const li = $('spList').querySelector<HTMLElement>('li[data-v], li[data-s]');
+      const li = $('spList').querySelector<HTMLElement>('li[data-v], li[data-s], li[data-w]');
       if (li) this.pickSongRow(li);
     });
     $('spList').addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       if (t.closest('[data-get]')) { $('irealBtn').click(); return; }
-      const li = t.closest<HTMLElement>('li[data-v], li[data-s]');
+      const li = t.closest<HTMLElement>('li[data-v], li[data-s], li[data-w]');
       if (li) this.pickSongRow(li);
     });
     $('spGet').addEventListener('click', () => $('irealBtn').click());
@@ -2033,7 +2133,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'hdrMetro', 'feel', 'choruses', 'calBtn', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'hdrMetro', 'feel', 'choruses', 'calBtn', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'secondary', 'domSub', 'minorIv', 'sus', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     // the tempo, the tabs and Walking bass stay live while the band plays; Auto-play too, but not while Stop & go waits on the player
@@ -2066,6 +2166,8 @@ export class App {
     fill('tensionAlt', ALT_COLOURS.map((a): [string, string] => [a.id, a.name]));
     fill('tensionAt', SPLIT_ATS.map((a): [string, string] => [a.id, a.name]));
     $('tensionAltSeg').innerHTML = ALT_COLOURS.map((a) => `<button type="button" data-v="${a.id}" data-tip="${a.tip}">${a.name}</button>`).join('');
+    fill('domSub', DOM_SUBS.map((a): [string, string] => [a.id, a.name]));
+    $('domSubSeg').innerHTML = DOM_SUBS.map((a) => `<button type="button" data-v="${a.id}" data-tip="${a.tip}">${a.name}</button>`).join('');
     $('tensionAtSeg').innerHTML = SPLIT_ATS.map((a) => `<button type="button" data-v="${a.id}" data-tip="${a.tip}">${a.name}</button>`).join('');
     const helpOf = { fundamentals: 'lvFundHelp', beyond: 'lvBeyondHelp', mine: 'lvMineHelp' } as const;
     for (const l of LEVELS) $(helpOf[l.id]).textContent = l.blurb.replace(/^[^:]*:\s*/, '');
@@ -2086,7 +2188,7 @@ export class App {
     const numeric = new Set(['tempo', 'cal', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'runSplit', 'runTop']);
     const pct = (v: number | string) => Math.round(+v * 100) + '%';
     const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', autoVelLh: pct, autoVelRh: pct };
-    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'cal', 'suggest', 'approach', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource'] as const) {
+    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'cal', 'suggest', 'approach', 'domSub', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource'] as const) {
       const el = $<HTMLInputElement>(id);
       el.value = String(s[id]);
       const label = document.getElementById(id + 'Val');
@@ -2150,6 +2252,7 @@ export class App {
       marks: () => this.pieceMarks(),
     });
     this.real.init();
+    this.real.onLoad = () => { this.showWjdTake(); if (this.songSrc === 'solos') this.showSongList(); };
     if (!s.soloGen) { s.soloGen = soloGenOf(s); saveSettings(s); }
     $('soloNew').addEventListener('click', () => {
       if (this.session) return;
@@ -2181,7 +2284,7 @@ export class App {
     // Auto-play: one box for each tab's own switch
     const autoBox = $<HTMLInputElement>('autoPlay');
     autoBox.addEventListener('change', () => { setAutoOn(s, autoBox.checked); saveSettings(s); this.onSettingChanged('autoPlay'); });
-    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'midiOutMine', 'midiOutAuto', 'autoOctave', 'autoNormRh'] as const) {
+    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'secondary', 'minorIv', 'sus', 'midiOutMine', 'midiOutAuto', 'autoOctave', 'autoNormRh'] as const) {
       const el = $<HTMLInputElement>(id);
       el.checked = s[id];
       el.addEventListener('change', () => { s[id] = el.checked; saveSettings(s); this.onSettingChanged(id); });
@@ -3938,12 +4041,12 @@ export class App {
     if (!s.chartStitches) { this.chartView.setStitches(null); return; }
     const hear = this.session ? '' : '\nClick: hear it as it was played.';
     const sc = this.scaleChoices(chart), scaleName = (i: number) => sc[i].scale.name;
-    const cm = this.cellMarks();
+    const cm = this.cellMarks(), own = !!this.ownSolo(); // the chart's own solo: nothing to lock or reroll
     this.chartView.setStitches((bar) => (byBar.get(c * n + bar) ?? []).map((t) => {
       const k = pieceAt[t], p = st.pieces[k], j = st.joins[t];
       return {
         // every cell its own lock and dice (while a new solo stitches: only the locks of the cells locked)
-        cell: t, locked: cm.locked.has(t), picked: !keep && cm.picked.has(t), buttons: !keep || cm.locked.has(t),
+        cell: t, locked: cm.locked.has(t), picked: !own && !keep && cm.picked.has(t), buttons: !own && (!keep || cm.locked.has(t)),
         scramble: !!keep && !keep.has(t),
         colour: p.colour, kind: j.kind, rest: p.rest, piece: k, beats: cells[t].beats, label: t === p.first ? pieceLabel(p) : '',
         head: pieceHead(p), body: [pieceWords(p), ...joinWords(j, t, cells, chart, p), fitWords(st.fitted.filter((m) => m.cell === t), chart, scaleName)].filter(Boolean).join('\n')
@@ -4432,11 +4535,12 @@ export class App {
       i !== null && formAvailable(chart.segments[j].chord, drill.strict ?? drill, range, chart.segments[j + 1]?.chord))).size : 0;
     const matters = comping && tensionMatters(getVoicingDrill(id));
     const split = comping && this.written && s.tension && matters
-      ? tensionReport(this.written, { alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }).filter((n) => n.why === 'split').length : 0;
+      ? tensionReport(this.written, { ...this.subOpts(), alt: s.tensionAlt, override: s.tensionOver, at: s.tensionAt, which: s.tensionWhich, loop: chorusCount(s) > 1 }).filter((n) => n.why === 'split').length : 0;
     return {
       drill, rules: drillRules(drill.strict ?? drill, range), mine: specIdOf(id) !== null, bendable: bendableRules(id), modes: ruleModesFor(s, id), forms,
       tension: comping ? { on: s.tension, matters, split } : null,
       approach: comping ? { id: s.approach, added: chart?.segments.filter((g) => g.added === 'approach').length ?? 0 } : null,
+      subs: comping ? { on: hasSubs(this.subOpts()), swapped: chart?.segments.filter((g) => g.added === 'sub').length ?? 0 } : null,
       exceptions: chartExceptions(chords, drill.strict ?? drill, range).length,
       locked: !!this.session,
       strictness: strictnessFor(s, id),
@@ -4853,13 +4957,15 @@ export class App {
     this.showRules(); // the range or hand span may have changed
     const s = this.settings;
     const flags = sectionFlags(s);
-    for (const [id, on] of [['flagAuto', flags.auto], ['flagApproach', flags.approach], ['flagTension', flags.tension]] as const) {
+    for (const [id, on] of [['flagAuto', flags.auto], ['flagSub', flags.sub], ['flagApproach', flags.approach], ['flagTension', flags.tension]] as const) {
       $(id).classList.toggle('on', on);
       $(id).setAttribute('aria-label', `${$(id).dataset.tip}: ${on ? 'on' : 'off'}`);
     }
     // the header: what's being played, its key and the tempo, always in view
     const song = songInfo(s, this.saved);
     $('hdrSongName').textContent = song.song;
+    $('hdrWjd').hidden = !this.savedSelected()?.wjd;
+    this.showWjdTake();
     $('songLineName').textContent = song.song;
     $('songLineKey').textContent = song.key;
     $('songLineKey').hidden = !song.key;
@@ -4907,6 +5013,7 @@ export class App {
     if (!real) this.real.closePanels();
     if (on && real) this.real.load().catch(() => {}); // fetch the bars now: Start is quicker (a failure shows at Start)
     this.real.show();
+    this.showWjdTake();
     for (const b of document.querySelectorAll<HTMLButtonElement>('#soloDevices button')) {
       const v = s.soloMix[b.dataset.dev as Device] ?? 0;
       b.setAttribute('aria-pressed', String(v > 0));
@@ -4945,7 +5052,7 @@ export class App {
       this.showBeatDots(4, -1);
       this.renderStats();
     }
-    if (['tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'choruses'].includes(id)) this.refreshChart();
+    if (['tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'secondary', 'domSub', 'minorIv', 'sus', 'choruses'].includes(id)) this.refreshChart();
     if (id === 'togetherLh') { this.fillDrills(); this.showDrill(); }
     if (id === 'soloStyle') this.settings.soloMix = { ...getSoloStyle(this.settings.soloStyle).mix }; // the player's vocabulary
     if (id === 'soloStyle') saveSettings(this.settings);

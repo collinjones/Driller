@@ -160,6 +160,16 @@ describe('the solo is made from the dice\'s copy of its settings', () => {
     expect(soloGenDue(r)).toBe(true);
     expect(soloGenView(r).soloReal.busy).toBe(DEFAULTS.soloReal.busy);
   });
+  it('Breaths switch without the dice, on the same seed, and are stored', () => {
+    const s = base(); s.soloSource = 'real'; s.soloGen = soloGenOf(s);
+    s.soloReal = { ...s.soloReal, breath: 'natural' };
+    expect(soloGenDue(s)).toBe(false);
+    expect(soloGenView(s).soloReal.breath).toBe('natural');
+    expect(soloGenView(s).soloSeed).toBe(s.soloSeed);
+    expect(parseStitchStyle({ breath: 'natural' }).breath).toBe('natural');
+    expect(parseStitchStyle({ breath: 'loud' }).breath).toBe('classic');
+    expect(parseStitchStyle({}).breath).toBe('classic');
+  });
   it('Regular and Fit switch without the dice (the same bars); old modes read as the new', () => {
     const s = base(); s.soloSource = 'real';
     expect(s.soloReal.fit).toBe('regular');

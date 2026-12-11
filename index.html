@@ -65,11 +65,11 @@
   <div class="now-song" id="nowSong">
     <!-- the Monitor's key and scale, in the song's place (the Monitor has no song): always in view; a click opens Key Signature -->
     <button type="button" id="hdrMonKey" class="hs-mon" data-tip="The key and scale the Monitor hears in: click to change them"><span class="hs-ico" data-icon="keysig"></span><b id="hdrMonTonic"></b><span id="hdrMonMode"></span></button>
-    <button type="button" id="hdrSong" class="hs-song" aria-haspopup="dialog" aria-expanded="false" data-tip="The changes and their key: click to pick others, change the key or edit the chords"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-key" id="hdrKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
+    <button type="button" id="hdrSong" class="hs-song" aria-haspopup="dialog" aria-expanded="false" data-tip="The changes and their key: click to pick others, change the key or edit the chords"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-wjd" id="hdrWjd" hidden data-tip="This chart comes with its solo, transcribed by the Weimar Jazz Database: Lines · Generate solo plays it">solo</span><span class="hs-key" id="hdrKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
     <div id="songPop" class="card popover song-pop" role="dialog" aria-label="Changes" hidden>
       <div class="sp-head"><span class="sp-ico" data-icon="bars"></span><h3>Changes</h3><span class="help">the chords you play over, and their key</span></div>
         <div class="row preset-row"><select id="preset" aria-label="Progression" hidden></select>
-          <div class="seg sp-src" role="group" aria-label="Which charts"><button type="button" id="spMine" aria-pressed="true" data-tip="Your saved charts, the built-in progressions and the Custom chart">My sheets</button><button type="button" id="spStd" aria-pressed="false" data-tip="The standards in the iReal Pro playlist you loaded: click one to open it">Standards</button></div>
+          <div class="seg sp-src" role="group" aria-label="Which charts"><button type="button" id="spMine" aria-pressed="true" data-tip="Your saved charts, the built-in progressions and the Custom chart">My sheets</button><button type="button" id="spStd" aria-pressed="false" data-tip="The standards in the iReal Pro playlist you loaded: click one to open it">Standards</button><button type="button" id="spSolos" aria-pressed="false" data-tip="Real solos, transcribed note for note by the Weimar Jazz Database: open one to learn it over its changes">Solos</button></div>
           <span id="progActions" class="icon-actions">
             <button id="editChords" class="icon-btn" data-icon="pencil" aria-pressed="false" aria-expanded="false" title="Edit the chords" aria-label="Edit the chords"></button>
             <button id="buildChords" class="icon-btn" data-icon="grid" title="Chart builder: chords beat by beat, bar by bar, any meter" aria-label="Chart builder"></button>
@@ -194,6 +194,11 @@
           <div id="soloStyleHelp" class="tip-src"></div>
           <div id="soloDevices" class="chips" role="group" aria-label="Vocabulary"></div>
           </div>
+          <div id="wjdTake" class="wjd-take" hidden>
+            <div class="wjd-head"><span class="row-ico" data-icon="spark"></span><span class="wjd-name"><b id="wjdWho"></b> <span id="wjdWhat"></span></span></div>
+            <div class="seg" id="soloTakeSeg" role="group" aria-label="Which solo"><button type="button" data-v="solo" id="soloTakeSolo" data-tip="The solo as it was played on the record, note for note, in the chart's key">The solo</button><button type="button" data-v="stitched" data-tip="A solo stitched from real bars of the whole database, over these changes">Stitched</button></div>
+            <div class="help credit">Solo transcription courtesy of the <a href="https://jazzomat.hfm-weimar.de/dbformat/dboverview.html" target="_blank" rel="noopener">Weimar Jazz Database</a> (ODbL).</div>
+          </div>
           <div id="soloReal">
             <div id="realWords" class="chips" role="group" aria-label="Words: click to favour, again to avoid"></div>
             <div class="row"><span class="row-ico" data-icon="user" data-tip="Whose bars: only these eras' and players' bars, wherever they have enough over a chord (elsewhere, anyone's)"></span>
@@ -205,13 +210,15 @@
                   <div class="help credit" id="realCredit"></div></div></div></div>
             <div class="row"><span class="row-ico" data-icon="keysig" data-tip="Scales: how the lines meet each chord's scale (the chart's scale picks: click a chord's scale on the chart to change it)"></span>
               <div class="seg grow" id="realFit" role="group" aria-label="Fit the chord scales"><button type="button" data-v="regular" data-tip="Regular: bars whose notes fit each chord's scale, played as the player played them">Regular</button><button type="button" data-v="fit" data-tip="Fit: the same bars, the player's chord tones moved into each chord's scale (passing, chromatic and altered notes stay). A scale picked on the chart moves them again; it never picks other bars.">Fit</button></div></div>
+            <div class="row"><span class="row-ico" data-icon="ear" data-tip="Breaths: how the solo breathes between phrases"></span>
+              <div class="seg grow" id="realBreath" role="group" aria-label="Breaths"><button type="button" data-v="classic" data-tip="Classic: as the generator was first tuned: longer, even rests between longer phrases">Classic</button><button type="button" data-v="natural" data-tip="Natural: breaths and phrase lengths as often as real players play them: quicker breaths, more varied phrases">Natural</button></div></div>
             <label class="row real-slide" data-tip="Language: rarer, more personal bars, or the jazz language many players share (licks heard across the database)"><span class="row-ico" data-icon="gem"></span><span class="end">Personal</span><input type="range" id="realLanguage" min="0" max="100" step="5" aria-label="Language"><span class="end">Shared</span></label>
             <label class="row real-slide" data-tip="Busy: space and rests, or notes everywhere"><span class="row-ico" data-icon="metronome"></span><span class="end">Space</span><input type="range" id="realBusy" min="0" max="100" step="5" aria-label="Busy"><span class="end">Busy</span></label>
             <label class="row real-slide" data-tip="Phrases: how long a line runs before it breathes"><span class="row-ico" data-icon="width"></span><span class="end">Short</span><input type="range" id="realPhrase" min="6" max="32" step="2" aria-label="Phrase length"><span class="end">Long</span></label>
             <label class="row real-slide" data-tip="In a row: how many bars may come straight from one solo before it moves to another"><span class="row-ico" data-icon="repeat"></span><span class="end">1 bar</span><input type="range" id="realRun" min="1" max="8" step="1" aria-label="Bars in a row from one solo"><span class="end" id="realRunVal">4</span></label>
           </div>
           <select id="soloEach" hidden aria-label="Each chorus"><option value="same">Same solo</option><option value="new">New solo</option></select>
-          <div class="row">
+          <div class="row" id="soloEachRow">
             <div class="seg grow" id="soloEachSeg" data-for="soloEach" role="group" aria-label="Each chorus"><button type="button" data-v="same" data-tip="Every chorus plays the same solo: learn it">Same each chorus</button><button type="button" data-v="new" data-tip="A new solo every chorus">New each chorus</button></div>
             <button type="button" id="soloNew" class="icon-btn solo-new" data-icon="dice" data-tip="Make another solo" aria-label="New solo"></button>
           </div>
@@ -266,22 +273,36 @@
 
 
     <details class="sec" id="secTension" data-sec="tension">
-      <summary><span class="sec-ico" data-icon="spark" data-tip="Reharm: chords added to the changes for practice: approach chords, and each dominant split natural then altered (13 → alt)"></span><span class="sec-name">Reharm</span><span class="sec-flags"><span class="flag" id="flagApproach" data-icon="approach" data-tip="Approach chords"></span><span class="flag" id="flagTension" data-icon="spark" data-tip="13 → alt"></span></span></summary>
+      <summary><span class="sec-ico" data-icon="spark" data-tip="Reharm: the changes rewritten for practice. Substitute swaps a chord for another, Embellish adds one before each change, Color recolours the dominants"></span><span class="sec-name">Reharm</span><span class="sec-flags"><span class="flag" id="flagSub" data-icon="fork" data-tip="Substitutions"></span><span class="flag" id="flagApproach" data-icon="approach" data-tip="Approach chords"></span><span class="flag" id="flagTension" data-icon="spark" data-tip="Color: sus, 13 → alt"></span></span></summary>
       <div class="sec-body">
+        <div class="re-fam" data-tip="Substitute: another chord in a written chord's place, for as long. Shown in teal on the chart.">Substitute</div>
+        <label class="row pic"><span class="row-ico" data-icon="fork" data-tip-from="secondaryHelp"></span><span>Secondary dominants</span><input id="secondary" type="checkbox"></label>
+        <div id="secondaryHelp" class="tip-src">A chord going down a 5th turns into a dominant, the V of the chord after it: Cmaj7 Am7 Dm7 → Cmaj7 A7 Dm7. A ii right before its V stays a ii.</div>
+        <select id="domSub" hidden aria-label="The V of a V–I"></select>
+        <div class="row"><span class="row-ico" data-icon="domAlter" data-tip="The V of each V → I: as written, its tritone sub, or the backdoor dominant"></span>
+          <div class="seg grow" id="domSubSeg" data-for="domSub" role="group" aria-label="The V of a V–I"></div></div>
+        <label class="row pic"><span class="row-ico" data-icon="accidental" data-tip-from="minorIvHelp"></span><span>Minor iv</span><input id="minorIv" type="checkbox"></label>
+        <div id="minorIvHelp" class="tip-src">A major IV going home turns minor for its second half, borrowed from the parallel minor: Fmaj7 → Fmaj7 Fm6 → Cmaj7 (or down to the iii: Fm6 → Em7).</div>
+        <div class="re-fam" data-tip="Embellish: a chord added on the last beat before each change, leading into it. Shown small on the chart.">Embellish</div>
         <label class="row pic" id="approachRow"><span class="row-ico" data-icon="approach" data-tip="Approach chords" data-tip-from="approachHelp"></span><span>Approach</span><select id="approach"></select></label>
-        <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (side-slipping; Chromatic takes the side the bass is coming from), or its dominant. Added chords are shown small on the chart. A chord only one beat long has no beat to spare.</div>
-        <label class="row pic" id="tensionRow"><span class="row-ico" data-icon="spark" data-tip="13 → alt" data-tip-from="tensionHelp"></span><span>Split dominants</span><input id="tension" type="checkbox"></label>
+        <div id="approachHelp" class="tip-src">An extra chord on the last beat before each new chord, leading into it: the same chord a half step above or below (Chromatic takes the side the bass is coming from), its dominant, a diminished 7th (passing from a half step below, or on its root), or the same chord a major 3rd below. A chord only one beat long has no beat to spare.</div>
+        <div class="re-fam" data-tip="Color: the same dominant, recoloured. Shown in amber on the chart.">Color</div>
+        <label class="row pic"><span class="row-ico" data-icon="palette" data-tip-from="susHelp"></span><span>Sus before the V</span><input id="sus" type="checkbox"></label>
+        <div id="susHelp" class="tip-src">Each V that resolves is suspended first. Its ii becomes the V's sus (Dm7 G7 → G7sus4 G7: Dm7 over a G bass is G9sus4); with no ii before it, the V's first half is sus.</div>
+        <label class="row pic" id="tensionRow"><span class="row-ico" data-icon="spark" data-tip="13 → alt" data-tip-from="tensionHelp"></span><span>13 → alt</span><input id="tension" type="checkbox"></label>
         <div id="tensionHelp" class="tip-src">Each dominant is split in two: natural first (G13), then altered (G7alt), before it resolves. Keep the shape and move just one or two inner voices to the alterations. Only for drills with colours: guide tones and shells sound the same either way.</div>
-        <select id="tensionAlt" hidden aria-label="Altered half"></select>
-        <div class="row"><span class="row-ico" data-icon="accidental" data-tip="Altered half: what the 9 and 13 move to on a plain dominant. A dominant written altered (E7♯9) keeps its own colours, unless Override is on."></span>
-          <div class="seg grow" id="tensionAltSeg" data-for="tensionAlt" role="group" aria-label="Altered half"></div></div>
-        <label class="row pic"><span class="row-ico" data-icon="override" data-tip="Override written: the colour picked replaces what a dominant is written with too: E7♯9, G13, G7♭9 all become 13, then the picked colour. Off: only a plain 7 gets it."></span><span>Override written chords</span><input id="tensionOver" type="checkbox"></label>
-        <select id="tensionAt" hidden aria-label="Split at"></select>
-        <div class="row"><span class="row-ico" data-icon="metronome" data-tip="Where the altered half starts"></span>
-          <div class="seg grow" id="tensionAtSeg" data-for="tensionAt" role="group" aria-label="Split at"></div></div>
-        <select id="tensionWhich" hidden aria-label="Which dominants"><option value="resolving">Resolving</option><option value="all">Every dominant</option></select>
-        <div class="row"><span class="row-ico" data-icon="approach" data-tip="Which dominants split: those that resolve (a 5th down, or a half step down), or every one (blues, chains of dominants)"></span>
-          <div class="seg grow" id="tensionWhichSeg" data-for="tensionWhich" role="group" aria-label="Which dominants"><button type="button" data-v="resolving" data-tip="Only dominants that resolve: down a 5th (G7 → C), or a half step (D♭7 → C)">Resolving</button><button type="button" data-v="all" data-tip="Every dominant, wherever it goes">Every V</button></div></div>
+        <div id="tensionOpts" class="re-opts">
+          <select id="tensionAlt" hidden aria-label="Altered half"></select>
+          <div class="row"><span class="row-ico" data-icon="accidental" data-tip="Altered half: what the 9 and 13 move to on a plain dominant. A dominant written altered (E7♯9) keeps its own colours, unless Override is on."></span>
+            <div class="seg grow" id="tensionAltSeg" data-for="tensionAlt" role="group" aria-label="Altered half"></div></div>
+          <select id="tensionAt" hidden aria-label="Split at"></select>
+          <div class="row"><span class="row-ico" data-icon="metronome" data-tip="Where the altered half starts"></span>
+            <div class="seg grow" id="tensionAtSeg" data-for="tensionAt" role="group" aria-label="Split at"></div></div>
+          <select id="tensionWhich" hidden aria-label="Which dominants"><option value="resolving">Resolving</option><option value="all">Every dominant</option></select>
+          <div class="row"><span class="row-ico" data-icon="approach" data-tip="Which dominants split: those that resolve (a 5th down, or a half step down), or every one (blues, chains of dominants)"></span>
+            <div class="seg grow" id="tensionWhichSeg" data-for="tensionWhich" role="group" aria-label="Which dominants"><button type="button" data-v="resolving" data-tip="Only dominants that resolve: down a 5th (G7 → C), or a half step (D♭7 → C)">Resolving</button><button type="button" data-v="all" data-tip="Every dominant, wherever it goes">Every V</button></div></div>
+          <label class="row pic"><span class="row-ico" data-icon="override" data-tip="Override written: the colour picked replaces what a dominant is written with too: E7♯9, G13, G7♭9 all become 13, then the picked colour. Off: only a plain 7 gets it."></span><span>Override written chords</span><input id="tensionOver" type="checkbox"></label>
+        </div>
         <div class="tension-list" id="tensionList" aria-live="polite"></div>
       </div>
     </details>

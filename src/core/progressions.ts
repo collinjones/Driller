@@ -7,12 +7,15 @@ export interface SavedProgression {
   text: string; // chart text, as typed, in `key`
   key?: string; // the key it's written in ('Bb', 'Gm'); unset = guessed from the chords
   play?: string; // the key to Practice it in: 'default' (as written), 'all' or a key
+  /** The Weimar Jazz Database solo it's the chart of (core/wjdSolos `soloKey`): the solo comes with it. */
+  wjd?: string;
 }
 
 /** A progression's keys, as stored. */
-export type ProgressionKeys = Pick<SavedProgression, 'key' | 'play'>;
+export type ProgressionKeys = Pick<SavedProgression, 'key' | 'play' | 'wjd'>;
 
 const keysOf = (k: ProgressionKeys): ProgressionKeys => ({
+  ...(typeof k.wjd === 'string' && k.wjd && { wjd: k.wjd }),
   ...(isKey(k.key) && { key: k.key }),
   ...((k.play === 'all' || k.play === 'default' || isKey(k.play)) && { play: k.play }),
 });
@@ -60,7 +63,7 @@ export function updateProgression(
       ...p,
       ...(patch.text !== undefined && { text: patch.text }),
       ...(patch.name !== undefined && { name: uniqueName(list, patch.name, id) }),
-      ...keysOf({ key: patch.key, play: patch.play }),
+      ...keysOf({ key: patch.key, play: patch.play, wjd: p.wjd }),
     },
   );
   return patch.name !== undefined ? sortByName(out) : out;
@@ -82,9 +85,9 @@ export function parseProgressions(raw: unknown): SavedProgression[] {
   let out: SavedProgression[] = [];
   for (const r of raw as unknown[]) {
     if (!r || typeof r !== 'object') continue;
-    const { id, name, text, key, play } = r as Record<string, unknown>;
+    const { id, name, text, key, play, wjd } = r as Record<string, unknown>;
     if (typeof id !== 'string' || !id || typeof text !== 'string' || find(out, id)) continue;
-    out = addProgression(out, id, typeof name === 'string' ? name : '', text, { key: key as string, play: play as string });
+    out = addProgression(out, id, typeof name === 'string' ? name : '', text, { key: key as string, play: play as string, wjd: wjd as string });
   }
   return out;
 }

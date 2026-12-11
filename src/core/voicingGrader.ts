@@ -125,6 +125,8 @@ export interface VoicingHint {
   fromPrev: boolean;
   /** True when this is the next chord's hint: the chord sounding now is voiced already. */
   ahead?: boolean;
+  /** `upcomingFor`: the chord sounding now is the last; this is its own hint. */
+  last?: boolean;
 }
 
 export interface VoicingGraderOptions {
@@ -150,6 +152,11 @@ export interface VoicingGrader {
   done(): boolean;
   /** 'smoothest' suggests exactly the voicing moves are graded against; 'plan' looks a few changes ahead. */
   hintFor(time: number, suggest?: Suggest): VoicingHint;
+  /**
+   * The chord after the one sounding now and its voicing, led from yours on the chord now (or, not played yet, from
+   * the suggestion for it): it changes once per change, never as you play. The count-in: the first chord's hint.
+   */
+  upcomingFor(time: number, suggest?: Suggest): VoicingHint;
   summary(): VoicingSummary;
   /**
    * Stop & go: the next change after change `c` (from the first, if null) where the chord changes: where the clock
@@ -419,10 +426,31 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     const next = nextOf(c);
     const targets = targetsOf(ch.chord, next);
     const prev = refFor(c);
-    const best = (!prev ? startingVoicing(ch.chord, drill, range, nextOf(c))
+    return { chord: ch.chord, next, targets, best: bestFor(c, prev, suggest), fromPrev: !!prev, ahead };
+  }
+
+  /** The voicing suggested for change c from `prev` (none: a starting voicing). */
+  function bestFor(c: number, prev: number[] | null, suggest: Suggest): number[] {
+    const ch = change(c);
+    return (!prev ? startingVoicing(ch.chord, drill, range, nextOf(c))
       : suggest === 'plan' ? plannedVoicing(prev, [ch.chord, ...aheadOf(c)], drill, range)
       : smoothest(prev, ch.chord, drill, range, nextOf(c))?.voicings[0]) ?? [];
-    return { chord: ch.chord, next, targets, best, fromPrev: !!prev, ahead };
+  }
+
+  function upcomingFor(t: number, suggest: Suggest = 'smoothest'): VoicingHint {
+    // the count-in (a session's hint time waits at the first downbeat till then): the first chord
+    if (map.timeToBeat(t) <= change(firstC).startBeat + 1e-6) return hintFor(t, suggest);
+    const beat = map.timeToBeat(t) + ANTICIPATE;
+    const c = Math.max(firstC, changeAt(beat));
+    let k = c + 1;
+    while (inRange(k) && change(k).repeat) k++;
+    if (!inRange(k)) return { ...hintFor(t, suggest), last: true };
+    // from your voicing on the chord now, else from what it suggests there
+    const now = refFor(k) ?? bestFor(c, refFor(c), suggest);
+    const prev = now.length ? now : null;
+    const ch = change(k);
+    const next = nextOf(k);
+    return { chord: ch.chord, next, targets: targetsOf(ch.chord, next), best: bestFor(k, prev, suggest), fromPrev: !!prev, ahead: true };
   }
 
   function summary(): VoicingSummary {
@@ -446,7 +474,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     noteOn, nextStop,
     releases: (ev) => ev.kind === 'voicing' && ev.check.ok && ev.check.inRange,
     noteOff: (midi) => { held.delete(midi); },
-    tick, hintFor, summary,
+    tick, hintFor, upcomingFor, summary,
     done: () => nextToFinalize >= total,
     changeBeats: local.map((l) => l.start),
     drill, stats, endBeat,

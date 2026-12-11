@@ -125,6 +125,8 @@ export class AudioEngine {
   private master!: GainNode;
   private buses = {} as Record<Bus, GainNode>;
   private noiseBuf!: AudioBuffer;
+  /** The last stage before the speakers (what's heard, for a meter). */
+  limiter!: DynamicsCompressorNode;
   private leadVerb!: GainNode; // the melody's send into the reverb
   private leadVerbAmt: number;
   private volumes: Record<Bus, number>;
@@ -173,9 +175,15 @@ export class AudioEngine {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.ratio.value = 3;
+    // last, a limiter: the glue compressor is gentle and lets a peak through (the band, a loud note and the reverb
+    // together go over full scale), which the output would clip: crackles and pops
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
+    limiter.attack.value = 0.001; limiter.release.value = 0.1;
+    this.limiter = limiter;
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
-    this.master.connect(comp).connect(ctx.destination);
+    this.master.connect(comp).connect(limiter).connect(ctx.destination);
     for (const b of ['bass', 'comp', 'drums', 'me', 'lead'] as Bus[]) {
       const g = ctx.createGain();
       g.gain.value = this.volumes[b];
@@ -244,6 +252,7 @@ export class AudioEngine {
 
   // ---------------------------------------------------------------- voices
   private env(g: GainNode, t: number, peak: number, attack: number, decayTo: number, decayTime: number, end: number) {
+    end = Math.max(end, t + attack + 0.01); // a very short note still rises and falls in order, never letting go mid-ramp
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(peak, t + attack);
     g.gain.exponentialRampToValueAtTime(Math.max(decayTo, 0.0001), Math.min(t + attack + decayTime, Math.max(end, t + attack + 0.01)));
@@ -271,7 +280,8 @@ export class AudioEngine {
     o1.type = 'sine'; o1.frequency.value = f0;
     o2.type = 'sine'; o2.frequency.value = f0 * 4;
     this.env(g1, t, 0.16 * vel, 0.004, 0.06 * vel, 0.8, t + dur);
-    g2.gain.setValueAtTime(0.05 * vel, t);
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(0.05 * vel, t + 0.002); // the bell's strike, not a step
     g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     o1.connect(g1).connect(dest); o2.connect(g2).connect(dest);
     o1.start(t); o2.start(t); o1.stop(t + dur + 0.3); o2.stop(t + 0.2);
@@ -323,7 +333,8 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(peak * edge, t + attack);
     g.gain.setTargetAtTime(peak * h.sustain, t + attack, 0.08);
-    g.gain.setValueAtTime(peak * h.sustain, Math.max(t + attack + 0.01, end - 0.01));
+    // let go from wherever it has eased to: a target after a target carries on from the level reached (setting the
+    // held level here instead would jump on a short note, still easing down from its edge: a click)
     g.gain.setTargetAtTime(0.0001, end, h.release / 3);
     o1.connect(lp); o2.connect(m2).connect(lp);
     hp.connect(g).connect(dest);

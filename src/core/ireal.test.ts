@@ -6,6 +6,11 @@ import { hasIRealLink, irealChord, irealLinks, irealToChartText, looksLikeIReal,
 const LINK = 'irealb://9%2E20%20Special=Warren%20Earl==Medium%20Swing=C==1r34LbKcu7bB%2C7B4D9%2CXQyX%2CC%7CQyX6%2DF%7CQXy%2C9D%7CQyX%2C6%2DF%7CQy%7CsC7%2C4TA%2A%7B%20%2C7G%7CN1lD9Dl2NZL%20QyXQyX%7DG7%2C7bAs%20%2C7G%7CQyX%2C9%2CXyQ%7C7A%2C7KQyX%2C%2ABC7%2ClcKQyX%2C7DZL%20lcQKyX%2C6FZL%20lcKQyX%20LZG7%5B%5D%206C7B%2C7C%5B%2AAD9%2CC%7CQyX%2C6%2DF%7CQyX9%2CD%7CQyX%2C6%2DF%7CQyX%2CXyQ%7Cs%5D%20%20lc%2CBb7%2CA7%7ClD9%2CXyQ%7CG7%2C%20C6%20Z%20==0=0===26%2D2=Coltrane%20John==Medium%20Up%20Swing=F==1r34LbKcu7ZL7bD4F%5E7%20ZL7F%207%2DCZL7C%207A%5EZL7E%207%5EbDZL7bABb%5E7%204T%5BA%2A%207%5EAZA7LZD%5EbDZL7bA%207%5EF%5BA%5D%2A%207C%207%2DGZL7G%207%2D7%20E7L%207%5EbGC%5BB%2A%5D%2D7%20F7FZL7C%207%5EAZL7E%20%5E7bDZL7bA%207%5EbBZL%5E7XyQCZL7C7%5EbD%7CLZE%2D7A%7CQyX7%2DbE%7CQyX7b%5EBZL7F%207%5EDZL7A%20b7XyQ7F%207%2DBZL7F%2D7%20C7L7C%207%5EAZL7E%207%5EDbZL7bA%207%5EF%5BA%2A%5D%20ZC%2D7%20G%7CQyXb%5E7%20Ab7LZDb%5E7%20E7LZA%5E7%20C7LZF%5E7%20%20%20Z==0=0===Two%20Songs';
 
 describe('parseIReal', () => {
+  it('reads a link pasted on its own with raw spaces and braces', () => {
+    const pl = parseIReal('irealbook://Deacon Blues Page 1%3DWalter Becker Donald Fagen%3DFunk Rock%3DC%3Dn%3D%7B*AT44G13 %7CF13 %7D ');
+    expect(pl?.songs.map((x) => [x.title, x.composer, x.key, x.music.trim()])).toEqual([['Deacon Blues Page 1', 'Walter Becker Donald Fagen', 'C', '{*AT44G13 |F13 }']]);
+    expect(parseIReal('<a href="irealbook://A%3DB%3DSwing%3DC%3Dn%3D%7CC%5E7 %7C">x</a> irealbook://more')?.songs[0].title).toBe('A'); // in a page: up to the quote
+  });
   it('reads a playlist link: name, titles, composers, keys, music unscrambled', () => {
     const pl = parseIReal(LINK)!;
     expect(pl.name).toBe('Two Songs');

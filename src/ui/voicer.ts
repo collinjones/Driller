@@ -7,7 +7,7 @@ import { describe, type Chord } from '../core/chords';
 import { plainDominant } from '../core/voicingShapes';
 import {
   apartKey, apartOf, apartRoles, kindOf, stacksOf, withStacks, DROP_MIN, DROP_NAMES, DROPS, type Drop,
-  chordTable, cleanSpec, endList, intervalShort, kindNeed, KINDS, stackCheck, STACK_STEP_MAX, WRITTEN_OK, type ChordKind, type StackCheck, leftCount, otherForm, defaultSpec, diagnose, fromTemplate, INTERVAL_NAMES, INTERVAL_SHORT, ROLE_NAMES, ROLES, settle, SPAN_LIMIT, specDrill, specProblems,
+  chordTable, cleanSpec, endList, HAND_REACH, rhStacked, stackLen, intervalShort, kindNeed, KINDS, stackCheck, STACK_STEP_MAX, WRITTEN_OK, type ChordKind, type StackCheck, leftCount, otherForm, defaultSpec, diagnose, fromTemplate, INTERVAL_NAMES, INTERVAL_SHORT, ROLE_NAMES, ROLES, settle, SPAN_LIMIT, specDrill, specProblems,
   STEP_KINDS, TEMPLATES, TONES, VOCAB, type Fix, type Forms, type Need, type Role, type RootPlace, type Settled, type Tone, type VoicingSpec,
 } from '../core/customVoicings';
 import { checkVoicing, movement, plannedVoicing, type Range } from '../core/voicings';
@@ -173,6 +173,8 @@ export function applyControl(s: VoicingSpec, k: string, v: string): VoicingSpec 
     case 'minSpan': return cleanSpec({ ...s, minSpan: n, maxSpan: Math.max(s.maxSpan, n) });
     case 'maxSpan': return cleanSpec({ ...s, maxSpan: n, minSpan: Math.min(s.minSpan, n) });
     case 'lhNotes': case 'handGap': case 'leeway': return cleanSpec({ ...s, [k]: n });
+    case 'stackHand': return cleanSpec({ ...s, stackHand: v === 'rh' ? 'rh' : 'all' });
+    case 'preferBottom': return cleanSpec({ ...s, preferBottom: v === 'none' ? null : (v as Role) });
     case 'dominants': return cleanSpec({ ...s, dominants: v as VoicingSpec['dominants'] });
     case 'noTopHalf': case 'noMinor9': case 'oneEach': case 'sus': return cleanSpec({ ...s, [k]: v === 'true' });
     case 'guides': return cleanSpec({ ...s, guides: n });
@@ -404,6 +406,17 @@ export function voicerForm(s: VoicingSpec, kind: ChordKind | 'all' = 'all', pick
     return scope + chipRow(key, chips) + `<span class="vb-any">${list.length ? '' : 'any'}</span>`;
   };
 
+  // two or more bottom notes: which one is suggested first (the others still count, where they move less)
+  const preferBottom = kind === 'all' && s.root !== 'bottom' && s.bottom.length > 1
+    ? `<div class="vb-prefer"><span class="vb-stack-l"${tip('Prefer', 'The bottom note suggested first. The others still count, and are suggested where they move clearly less.')}>Prefer</span>${seg('preferBottom',
+      o('preferBottom', 'none', 'Either', '', 'No preference', 'Any of the bottom notes picked, whichever moves least.')
+      + s.bottom.map((r) => o('preferBottom', r, r, '', `The ${r === 'R' ? 'root' : ROLE_NAMES[r]} first`, `Suggest the ${r === 'R' ? 'root' : ROLE_NAMES[r]} on the bottom first; the others where they move clearly less.`)).join(''))}</div>`
+    : '';
+  // stacks on two hands with a set split: the whole voicing's, or the right hand's alone
+  const stackHand = kind === 'all' && s.hands === 2 && s.lhNotes > 0
+    ? seg('stackHand', o('stackHand', 'all', 'Whole voicing', '', 'Stacks: the whole voicing', 'Each stack runs from the bottom note to the top, the gap between the hands included.')
+      + o('stackHand', 'rh', 'Right hand', '', 'Stacks: the right hand', `Each stack is the right hand's ${s.notes - s.lhNotes} notes alone. The left hand and the gap up to the right hand are free (Neighbours and Left hand decide them), so one stack fits every chord: Mu's 4ths over the 3rd, E | D G C, F | E A D.`))
+    : '';
   const width = widthPicker(s) + `<div class="vb-quick vb-sizes">${WIDTH_SIZES[s.hands].map(([lo, hi, l, body]) => {
     const t = tryControl(s, 'width', `${lo}-${hi}`);
     const on = s.minSpan === lo && s.maxSpan === hi;
@@ -431,16 +444,16 @@ export function voicerForm(s: VoicingSpec, kind: ChordKind | 'all' = 'all', pick
     row(GLYPH.root('bottom'), 'Root', root, 'Whether the root is played, and where. In a band the bass usually has it.'),
     row(GLYPH.tones(), 'Tones', tones, 'For each tone: Must (every voicing holds it), May (your choice each time), If written (only when the chord symbol has it) or Never (left out). A colour the chord symbol writes is played unless it\'s Never. The tabs set a kind of chord apart: minor 11ths, the half-diminished 11; on a tab, the Bottom note and Top note rows below are that kind\'s too (no ♭13 on top of a half-diminished chord).'),
     s.root === 'bottom' ? row(GLYPH.end('bottom'), 'Bottom note', '<span class="help">the root (see Root)</span>', 'The lowest note: the root, as Root says.')
-      : row(GLYPH.end('bottom'), 'Bottom note', ends('bottom'), 'Which tones the lowest note may be. Nothing picked: any. Rootless A voicings start on the 3rd, B on the 7th.'),
+      : row(GLYPH.end('bottom'), 'Bottom note', ends('bottom') + preferBottom, 'Which tones the lowest note may be. Nothing picked: any. Rootless A voicings start on the 3rd, B on the 7th. With two or more picked, Prefer says which is suggested first.'),
     s.root === 'top' ? row(GLYPH.end('top'), 'Top note', '<span class="help">the root (see Root)</span>', 'The highest note: the root, as Root says.')
       : row(GLYPH.end('top'), 'Top note', ends('top'), 'Which tones the highest note may be: it\'s heard as the melody of your comping. Nothing picked: any.'),
     row(GLYPH.apart(), 'Keep apart', apartControl(s, kind),
       'Two tones never in one voicing: a 9th tucked against the root (R + 9), a 13th against the 5th (5 + 13). Either may be played, never both. On a kind\'s tab, that kind\'s own pairs.'),
     row(GLYPH.width(), 'Width', width, 'Semitones from the bottom note to the top. 12 is an octave, 14 a 9th, 16 a 10th.'),
-    stacksOf(s, kind === 'all' ? undefined : kind).length ? row(GLYPH.steps(), 'Neighbours', '<span class="help">set by your stacks (below)</span>', 'With stacks on, a voicing\'s intervals are one of your stacks, note for note.')
+    stacksOf(s, kind === 'all' ? undefined : kind).length && !rhStacked(s) ? row(GLYPH.steps(), 'Neighbours', '<span class="help">set by your stacks (below)</span>', 'With stacks on, a voicing\'s intervals are one of your stacks, note for note.')
       : row(GLYPH.steps(), 'Neighbours', steps, 'The intervals allowed between each note and the next one up. The quick picks set common sounds.'),
-    row(GLYPH.stacks(), 'Stacks', stacksControl(s, pick, kind),
-      'Exact interval patterns, bottom to top: So What is P4 P4 P4 M3. With any set, every voicing is one of them, note for note, and Neighbours steps aside. Off: Neighbours decides. On a kind\'s tab, that kind\'s own stacks: Kenny Barron stacks 5ths a half step apart on minor chords, a whole step on major, and none on dominants.'),
+    row(GLYPH.stacks(), 'Stacks', stackHand + stacksControl(s, pick, kind),
+      'Exact interval patterns, bottom to top: So What is P4 P4 P4 M3. With any set, every voicing is one of them, note for note, and Neighbours steps aside (two hands, Right hand: the right hand\'s notes alone are stacked; Neighbours still spaces the left hand and the gap). Off: Neighbours decides. On a kind\'s tab, that kind\'s own stacks: Kenny Barron stacks 5ths a half step apart on minor chords, a whole step on major, and none on dominants.'),
     row(GLYPH.spacing(), 'Spacing', dropsControl(s),
       'How the notes are spread: close (inside an octave), or a close voicing with a note dropped an octave, counted from the top: drop 2 (the second note), drop 3 (the third), drop 2 & 4. Big-band sections and guitar voice this way. Nothing picked: any spacing.'),
   ];
@@ -565,14 +578,15 @@ function stackPicks(g: number): [string, number[], string][] {
 }
 
 /** The picker's intervals for a spec: the last picked, fitted to its note count (4ths where there's nothing yet). */
-export const fitPick = (s: VoicingSpec, pick: number[]): number[] => Array.from({ length: s.notes - 1 }, (_, i) => pick[i] ?? 5);
+export const fitPick = (s: VoicingSpec, pick: number[]): number[] => Array.from({ length: stackLen(s) }, (_, i) => pick[i] ?? 5);
 
 /**
  * Stacks: the set ones as chips (× takes one away), quick picks (each tried first: greyed out with the reason when it
  * can't be added), and a stack of your own, its intervals picked bottom up, checked live under them (`stackStatusHtml`).
  */
 function stacksControl(s: VoicingSpec, pick: number[], tab: ChordKind | 'all' = 'all'): string {
-  const g = s.notes - 1;
+  const g = stackLen(s);
+  const from = rhStacked(s) ? 'the right hand\'s bottom note' : 'the bottom';
   const kind = tab === 'all' ? undefined : tab;
   const sfx = kind ? ':' + kind : '';
   const list = stacksOf(s, kind);
@@ -589,7 +603,7 @@ function stacksControl(s: VoicingSpec, pick: number[], tab: ChordKind | 'all' = 
   const max = s.hands === 2 ? STACK_STEP_MAX : 11;
   const at = fitPick(s, pick);
   const sel = (i: number) => `<select data-stack-at="${i}" aria-label="Interval ${i + 1} from the bottom">${Array.from({ length: max }, (_, j) => j + 1).map((x) => `<option value="${x}"${x === at[i] ? ' selected' : ''}>${intervalShort(x)}</option>`).join('')}</select>`;
-  const own = `<div class="vb-stack-own"><span class="vb-stack-l"${tip('Your own stack', `Pick the ${g} intervals from the bottom up: the line under them says whether it fits before you add it.`)}>Your own</span>${Array.from({ length: g }, (_, i) => sel(i)).join('')}<button type="button" data-stack-add${tip('Add this stack', 'Every voicing may then be stacked this way, note for note, bottom to top.')}>+ Add</button></div>`
+  const own = `<div class="vb-stack-own"><span class="vb-stack-l"${tip('Your own stack', `Pick the ${g} intervals from ${from} up: the line under them says whether it fits before you add it.`)}>Your own</span>${Array.from({ length: g }, (_, i) => sel(i)).join('')}<button type="button" data-stack-add${tip('Add this stack', 'Every voicing may then be stacked this way, note for note, bottom to top.')}>+ Add</button></div>`
     + '<div class="vb-stack-status" id="vbStackStatus" aria-live="polite"></div>';
   const off = (list.length ? `<button type="button" data-k="stacksOff${sfx}" data-v=""${tip('Stacks off', `Take every stack away${kind ? ` on ${kindName} chords` : ''}: Neighbours decides ${kind ? 'there' : 'again'}.`)}>Off</button>` : '')
     + (set ? `<button type="button" data-k="stacksAll${sfx}" data-v=""${tip('As All', `${kindName[0].toUpperCase() + kindName.slice(1)} chords take All's stacks again.`)}>As All</button>` : '');
@@ -602,14 +616,17 @@ function stacksControl(s: VoicingSpec, pick: number[], tab: ChordKind | 'all' = 
  * voice on its own (`noFit`).
  */
 export function stackStatusHtml(s: VoicingSpec, p: number[], c: StackCheck, noFit: string[], reach?: number): string {
-  const limit = SPAN_LIMIT[s.hands];
+  // the right hand's stacks are held to the hand's reach, not the voicing's width
+  const rh = rhStacked(s);
+  const limit = SPAN_LIMIT[s.hands], [lo, hi] = rh ? [0, HAND_REACH] : [s.minSpan, s.maxSpan];
   const W = 220, x = (n: number) => 4 + (Math.min(n, limit) / limit) * (W - 8);
   const state = c.blocked ? 'bad' : c.note || c.warn.length || noFit.length ? 'warn' : 'good';
   const marks = [12, 24, 36].filter((n) => n < limit).map((n) => `<path class="tick" d="M${x(n)} 9v6"/><text x="${x(n)}" y="24" text-anchor="middle">${n === 12 ? '8ve' : n === 24 ? '2 8ve' : '3 8ve'}</text>`).join('');
   const bar = `<svg class="vb-stack-bar" width="${W}" height="26" viewBox="0 0 ${W} 26" aria-hidden="true">`
-    + `<rect class="track" x="4" y="10" width="${W - 8}" height="4" rx="2"/><rect class="allowed" x="${x(s.minSpan)}" y="9" width="${Math.max(2, x(s.maxSpan) - x(s.minSpan))}" height="6" rx="3"/>${marks}`
+    + `<rect class="track" x="4" y="10" width="${W - 8}" height="4" rx="2"/><rect class="allowed" x="${x(lo)}" y="9" width="${Math.max(2, x(hi) - x(lo))}" height="6" rx="3"/>${marks}`
     + `<path class="at ${state}" d="M${x(c.span)} 3v18"/><circle class="at ${state}" cx="${x(c.span)}" cy="3" r="2.5"/></svg>`;
-  const head = `<b>${p.map(intervalShort).join(' ')}</b> spans <b>${c.span}</b> · your width: ${s.minSpan ? `${s.minSpan}–` : 'up to '}${s.maxSpan}${s.hands === 1 ? (reach ? `, your hand span ${reach}` : '') : ', each hand a 10th'}`;
+  const head = rh ? `<b>${p.map(intervalShort).join(' ')}</b> spans <b>${c.span}</b> · the right hand reaches a 10th (16)`
+    : `<b>${p.map(intervalShort).join(' ')}</b> spans <b>${c.span}</b> · your width: ${s.minSpan ? `${s.minSpan}–` : 'up to '}${s.maxSpan}${s.hands === 1 ? (reach ? `, your hand span ${reach}` : '') : ', each hand a 10th'}`;
   const lines: string[] = [];
   if (c.blocked) lines.push(`<span class="bad">Can't add: ${esc(c.blocked)}.</span>`);
   else {
@@ -661,6 +678,7 @@ function current(s: VoicingSpec, k: string): string {
   if (k.startsWith('tone:')) return s.tones[k.slice(5) as Tone];
   if (k.startsWith('kt:')) { const [, kind, r] = k.split(':'); return kindNeed(s, r as Role, kind as ChordKind); }
   if (k.startsWith('kg:')) return String(s.kinds[k.slice(3) as ChordKind]?.guides ?? s.guides);
+  if (k === 'preferBottom') return s.preferBottom ?? 'none';
   return String(s[k as keyof VoicingSpec]);
 }
 
@@ -775,11 +793,11 @@ export function glanceHtml(s: VoicingSpec): string {
     line('Root', GLYPH.root(s.root), 'Root', ROOT_INFO[s.root][0]),
     line('Tones', GLYPH.tones(), 'Tones', tones),
     kinds,
-    line('Bottom note', GLYPH.end('bottom'), 'Bottom', s.root === 'bottom' ? 'R' : roleList(s.bottom), s.root !== 'bottom' && !s.bottom.length),
+    line('Bottom note', GLYPH.end('bottom'), 'Bottom', s.root === 'bottom' ? 'R' : roleList(s.bottom) + (s.preferBottom ? ` · ${s.preferBottom} first` : ''), s.root !== 'bottom' && !s.bottom.length),
     line('Top note', GLYPH.end('top'), 'Top', s.root === 'top' ? 'R' : roleList(s.top), s.root !== 'top' && !s.top.length),
     line('Keep apart', GLYPH.apart(), 'Apart', s.apart.length ? s.apart.map((x) => apartRoles(x).join('+')).join(' ') : 'none', !s.apart.length),
     line('Width', GLYPH.width(), 'Width', width),
-    s.stacks.length ? line('Stacks', GLYPH.stacks(), 'Stacks', s.stacks.map((p) => p.map(intervalShort).join(' ')).join(', '))
+    s.stacks.length ? line('Stacks', GLYPH.stacks(), 'Stacks', (rhStacked(s) ? 'right hand ' : '') + s.stacks.map((p) => p.map(intervalShort).join(' ')).join(', '))
       : line('Neighbours', GLYPH.steps(), 'Neighbours', STEP_KINDS.filter((k) => s.hands === 2 || k < 12).every((k) => s.steps.includes(k)) ? 'all' + (s.hands === 1 && s.steps.includes(12) ? ' · >8ve' : '') : s.steps.map((x) => INTERVAL_SHORT[x]).join(' ')),
     line('Spacing', GLYPH.spacing(), 'Spacing', s.drops.length ? s.drops.map((d) => DROP_NAMES[d]).join(', ') : 'any', !s.drops.length),
     s.hands === 2 ? line('Left hand', GLYPH.hands(1), 'Left hand', s.lhNotes ? `${s.lhNotes} note${s.lhNotes === 1 ? '' : 's'} · hands ≤ ${s.handGap} apart` : 'any split') : '',

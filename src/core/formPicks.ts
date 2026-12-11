@@ -37,10 +37,10 @@ export function parseFormPicks(raw: unknown): Record<string, FormPicks> {
 /**
  * The whole-chart index of each of a chart's segments: the written chord (in `written`, the same bars before any
  * practice chords, starting at whole-chart segment `offset`) sounding where it starts. 13 → alt's halves both map to
- * the dominant they split; an approach chord (added before a change) maps to none.
+ * the dominant they split; an approach chord (added before a change) or a substitute (another chord) maps to none.
  */
 export function writtenIndexes(chart: Chart, written: Chart, offset = 0): (number | null)[] {
-  return chart.segments.map((s) => (s.added === 'approach' ? null : written.segAt(s.startBeat).index + offset));
+  return chart.segments.map((s) => (s.added === 'approach' || s.added === 'sub' ? null : written.segAt(s.startBeat).index + offset));
 }
 
 /**

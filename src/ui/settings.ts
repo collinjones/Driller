@@ -9,7 +9,7 @@ import { parseSpecs, type VoicingSpec } from '../core/customVoicings';
 import { parseFormPicks, type FormPicks } from '../core/formPicks';
 import { ALL_DEVICES, evenMix, mixOf, type Mix } from '../core/licks';
 import { getSoloStyle, isStyle, type StyleId } from '../core/soloStyles';
-import { isAltColour, isApproach, isSplitAt, isTensionWhich, type AltColour, type Approach, type SplitAt, type TensionWhich } from '../core/reharm';
+import { isAltColour, isApproach, isDomSub, isSplitAt, isTensionWhich, type AltColour, type Approach, type DomSub, type SplitAt, type TensionWhich } from '../core/reharm';
 import { parseProgress, type LessonProgress } from '../core/lessons';
 import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
@@ -17,7 +17,7 @@ import { isInstrument, toolFor, TOOLS, type InstrumentId, type Tool } from '../c
 import { isWalkDrill, SKIP_AT, WALK_MOVES, type SkipAt } from '../core/walking';
 import { isRunDrill, type Turn } from '../core/runs';
 import { isSoloDrill, SOLO_DRILLS } from '../core/solo';
-import { DEFAULT_STITCH_STYLE, fitModeOf, WORDS, type StitchStyle } from '../core/stitch';
+import { BREATHS, DEFAULT_STITCH_STYLE, fitModeOf, WORDS, type Breath, type StitchStyle } from '../core/stitch';
 import { parsePicks, type ScalePicks } from '../core/scales';
 import { BENDS, bendableRules, drillBaseId, getVoicingDrill, isRuleMode, isStrictness, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Bend, type Reach, type RuleMode, type RuleModes, type Strictness } from '../core/voicings';
 
@@ -57,6 +57,8 @@ export interface Settings {
   soloStyle: StyleId; // whose manner it's in: picking one sets soloMix to its mix
   soloEach: 'same' | 'new'; // every chorus the same solo (to learn it), or a new one
   soloSource: SoloSource; // Lines · Invented solo: made up by rule, or from real bars of jazz solos
+  /** A chart that comes with its WJD solo (`SavedProgression.wjd`): play that solo ('solo') or a stitched one. */
+  soloTake: 'solo' | 'stitched';
   soloReal: StitchStyle; // ...from real bars: the words favoured or avoided, whose bars, language, busy, phrase, run
   /** The settings the solo was made with (the dice made it): it's made from these, not the live ones, till the dice again. */
   soloGen: SoloGen | null;
@@ -106,6 +108,10 @@ export interface Settings {
   tensionAt: SplitAt; // 13 → alt: where the altered half starts
   tensionWhich: TensionWhich; // 13 → alt: resolving dominants only, or every one
   approach: Approach; // Comping: an approach chord on the last beat before each new chord
+  secondary: boolean; // Reharm › Substitute: a chord going down a 5th turns dominant
+  domSub: DomSub; // Reharm › Substitute: a resolving V as written, its tritone sub, or the backdoor ♭VII7
+  minorIv: boolean; // Reharm › Substitute: IV then iv, going home
+  sus: boolean; // Reharm › Color: a resolving V's sus first (its ii becomes the sus)
   autoPlay: boolean; // Comping: the app plays the suggested voicings and the player listens
   autoLines: boolean; // Lines: the app plays the line
   autoWalk: boolean; // Walking: the app walks the line on the band's bass
@@ -157,8 +163,8 @@ export interface Settings {
 export const TIMING_MS = 100;
 
 export const DEFAULTS: Settings = {
-  instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', autoPlay: false, autoLines: false, autoWalk: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0, vLead: 0.55, leadVoice: 'piano', vLeadVerb: 0.25,
+  instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
+  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: false, autoLines: false, autoWalk: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0, vLead: 0.55, leadVoice: 'piano', vLeadVerb: 0.25,
 };
 
 const KEY = 'driller-settings';
@@ -245,6 +251,7 @@ export function loadSettings(): Settings {
     if (s.soloEach !== 'new') s.soloEach = 'same';
     if (!isStyle(s.soloStyle)) s.soloStyle = 'mix';
     s.soloSource = 'real'; // the solo is always built from real bars (the made-up one has no switch any more)
+    if (s.soloTake !== 'stitched') s.soloTake = 'solo';
     s.soloReal = parseStitchStyle(s.soloReal);
     if (!FEELS.some((f) => f.id === s.feel)) s.feel = DEFAULTS.feel;
     if (typeof s.autoRhythm !== 'string' || (!isRhythm(s.autoRhythm) && customId(s.autoRhythm) === null)) s.autoRhythm = DEFAULT_RHYTHM;
@@ -263,6 +270,8 @@ export function loadSettings(): Settings {
     if (s.autoRhLo > s.autoRhHi) [s.autoRhLo, s.autoRhHi] = [s.autoRhHi, s.autoRhLo];
     for (const k of ['autoVelLh', 'autoVelRh'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(0.2, Math.min(1.5, +s[k])) : 1;
     if (!isApproach(s.approach)) s.approach = 'off';
+    for (const k of ['secondary', 'minorIv', 'sus'] as const) s[k] = s[k] === true;
+    if (!isDomSub(s.domSub)) s.domSub = 'off';
     if (typeof s.midiOut !== 'string') s.midiOut = '';
     s.midiOutVel = Math.max(1, Math.min(127, Math.round(+s.midiOutVel) || DEFAULTS.midiOutVel));
     const lp = s.loop as Partial<NonNullable<Settings['loop']>> | null;
@@ -470,6 +479,7 @@ export function parseStitchStyle(raw: unknown): StitchStyle {
     language: num(r.language, 0, 1, D.language), run: Math.round(num(r.run, 1, 8, D.run)),
     busy: num(r.busy, 0, 1, D.busy), phrase: Math.round(num(r.phrase, 6, 32, D.phrase)),
     fit: r.fit === undefined ? D.fit : fitModeOf(r.fit),
+    breath: BREATHS.includes(r.breath as Breath) ? r.breath as Breath : D.breath,
   };
 }
 
@@ -499,10 +509,11 @@ export function soloGenOf(s: Settings): SoloGen {
 
 /**
  * The stitch style the solo is made with: the dice's copy, but Regular and Fit follow the switch as it is now: they
- * pick the same bars, Fit only moves notes into the scale, so that needs no roll. Pure.
+ * pick the same bars, Fit only moves notes into the scale, so that needs no roll. Breaths too, with the same seed, so
+ * Classic and Natural can be heard one against the other on the same solo. Pure.
  */
 function genStitch(live: StitchStyle, g: StitchStyle): StitchStyle {
-  return { ...g, fit: live.fit };
+  return { ...g, fit: live.fit, breath: live.breath };
 }
 
 /** Fit: the solo's notes follow the chart's scale picks as they are now (its bars stay as rolled). */

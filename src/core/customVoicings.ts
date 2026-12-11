@@ -133,6 +133,11 @@ export interface VoicingSpec {
   /** Roles the bottom / top note may be (empty: any). The root's own place (bottom / top) overrides these. */
   bottom: Role[];
   top: Role[];
+  /**
+   * Of the bottom note's roles, the one suggested first (null: none above the others). The others still count, and
+   * are suggested where they move less: a shape with another bottom costs a little more (`preferredShape`).
+   */
+  preferBottom: Role | null;
   /** Width, bottom note to top, in semitones. */
   minSpan: number;
   maxSpan: number;
@@ -143,6 +148,12 @@ export interface VoicingSpec {
    * one of them, note for note, and they stand in for `steps`; each has `notes - 1` intervals. Empty: off.
    */
   stacks: number[][];
+  /**
+   * What a stack spans: the whole voicing, bottom to top ('all'), or the right hand's notes alone ('rh': two hands,
+   * a set split). On the right hand, the left hand's notes and the gap up to the right hand stay free (Neighbours and
+   * Left hand decide them), so one stack fits a chord whatever its left hand is: Mu, E | D G C, F | E A D.
+   */
+  stackHand: 'all' | 'rh';
   /**
    * Tones never played together, as pairs ("R-9": the root or the 9, not both; "5-13": the 13 takes the 5th's place).
    * Slot voicings (sax sections, rootless) are a must or two plus one tone from each pair's group.
@@ -189,14 +200,17 @@ export function defaultSpec(id: string, hands: 1 | 2 = 1): VoicingSpec {
     notes: hands === 2 ? 5 : 4,
     root: hands === 2 ? 'bottom' : 'any',
     tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'may', 11: 'may', 13: 'may' }, kinds: {}, guides: 0,
-    bottom: [], top: [],
+    bottom: [], top: [], preferBottom: null,
     minSpan: 0, maxSpan: hands === 2 ? 28 : 12,
-    steps: ALL_STEPS.filter((s) => hands === 2 || s < 12), stacks: [], drops: [], apart: [],
+    steps: ALL_STEPS.filter((s) => hands === 2 || s < 12), stacks: [], stackHand: 'all', drops: [], apart: [],
     lhNotes: hands === 2 ? 2 : 0, handGap: 7, lh: [], rh: [], forms: 'A',
     noTopHalf: true, noMinor9: true, oneEach: false,
     dominants: 'natural', sus: false, leeway: 2,
   };
 }
+
+/** Mu's chords that aren't major or minor: no root, the 7th, a guide tone on the bottom, no stacks. */
+const NO_MU: KindNeeds = { R: 'never', 7: 'must', bottom: ['3', '7'], stacks: [] };
 
 /** Ready starting points for the builder. */
 export const TEMPLATES: { id: string; name: string; spec: Partial<VoicingSpec> }[] = [
@@ -207,6 +221,17 @@ export const TEMPLATES: { id: string; name: string; spec: Partial<VoicingSpec> }
   { id: 'cluster', name: 'Clusters (2nds)', spec: { hands: 1, notes: 4, root: 'none', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'may', 11: 'may', 13: 'may' }, steps: [1, 2, 3, 4], maxSpan: 9, noTopHalf: false } },
   { id: 'spread', name: 'Two-hand spread, 5', spec: { hands: 2, notes: 5, root: 'bottom', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'must', 11: 'may', 13: 'may' }, lhNotes: 2, handGap: 7, minSpan: 14, maxSpan: 28 } },
   { id: 'guide-lh', name: 'Guide tones left, colours right', spec: { hands: 2, notes: 5, root: 'none', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'must', 11: 'may', 13: 'may' }, lhNotes: 2, lh: ['3', '7'], handGap: 9, maxSpan: 26 } },
+  // Mu: 1 2 3 5, one note in the left hand. The 3rd there (the default), the right hand 9 5 R in 4ths (E | D G C);
+  // or the root there, the right hand 9 3 5 close (C | D E G). Major and minor only: a dominant takes its 7th.
+  { id: 'mu', name: 'Mu (3rd or root left, 4ths right)', spec: {
+    hands: 2, notes: 4, root: 'in', tones: { 3: 'must', 5: 'must', 7: 'never', 9: 'must', 11: 'never', 13: 'never' },
+    bottom: ['R', '3'], preferBottom: '3', lhNotes: 1, handGap: 14, maxSpan: 28, stackHand: 'rh', stacks: [[5, 5], [2, 3]], forms: 'built',
+    kinds: {
+      minor: { stacks: [[5, 5], [1, 4]] }, tonicMinor: { stacks: [[5, 5], [1, 4]] },
+      // no Mu on the others: a guide tone in the left hand, the rest above it as Neighbours allows (B | D F A on G7)
+      dominant: NO_MU, sus: NO_MU, half: { ...NO_MU, 11: 'may' }, dim: { ...NO_MU, 9: 'may', 5: 'may' },
+    },
+  } },
   { id: 'big', name: 'Two hands, 6, rootless', spec: { hands: 2, notes: 6, root: 'none', tones: { 3: 'must', 5: 'may', 7: 'must', 9: 'must', 11: 'may', 13: 'must' }, lhNotes: 3, handGap: 7, maxSpan: 26, steps: [2, 3, 4, 5, 6, 7] } },
 ];
 
@@ -273,9 +298,12 @@ export function cleanSpec(raw: Partial<VoicingSpec> & { id: string }): VoicingSp
     root,
     tones, kinds, guides,
     bottom: roles(raw.bottom), top: roles(raw.top),
+    preferBottom: ROLES.includes(raw.preferBottom as Role) && roles(raw.bottom).includes(raw.preferBottom as Role) && roles(raw.bottom).length > 1 && root !== 'bottom' ? raw.preferBottom as Role : null,
     minSpan: clampInt(raw.minSpan, 0, maxSpan, 0), maxSpan,
     steps: steps.length ? steps : d.steps,
     stacks: cleanStacks(raw.stacks),
+    // the right hand's stacks need a set split; with any split they're the whole voicing's
+    stackHand: hands === 2 && clampInt(raw.lhNotes, 0, notes - 1, 0) > 0 && raw.stackHand === 'rh' ? 'rh' : 'all',
     apart: cleanApart(raw.apart),
     drops: Array.isArray(raw.drops) ? DROPS.filter((d) => (raw.drops as unknown[]).includes(d)) : [],
     lhNotes: hands === 2 ? clampInt(raw.lhNotes, 0, notes - 1, Math.min(d.lhNotes, notes - 1)) : 0,
@@ -327,6 +355,13 @@ function cleanStacks(x: unknown): number[][] {
   return out;
 }
 
+/** Whether stacks are the right hand's alone (two hands, a set split), not the whole voicing's. */
+export const rhStacked = (s: VoicingSpec): boolean => s.hands === 2 && s.stackHand === 'rh' && s.lhNotes > 0;
+/** The note a stack starts on, from the bottom: the bottom note, or the right hand's lowest. */
+export const stackFrom = (s: VoicingSpec, n = s.notes): number => (rhStacked(s) ? Math.min(s.lhNotes, n - 1) : 0);
+/** Intervals in each stack: the voicing's, or the right hand's. */
+export const stackLen = (s: VoicingSpec): number => s.notes - 1 - stackFrom(s);
+
 /** A stack's width, bottom note to top. */
 export const stackSpan = (p: number[]): number => p.reduce((a, b) => a + b, 0);
 /** The stacks on a kind of chord: its own (empty: none there), else the spec's. */
@@ -366,7 +401,10 @@ export function stackCheck(spec: VoicingSpec, p: number[], reach?: number, kind?
   if (others) return out(`your other stacks have ${others.length + 1} notes; this one has ${n}`);
   const limit = SPAN_LIMIT[spec.hands];
   if (span > limit) return out(`it spans ${span} semitones; ${spec.hands === 1 ? 'one hand' : 'two hands'} reach at most ${limit}`);
-  if (spec.hands === 2) {
+  if (rhStacked(spec)) {
+    // the right hand's own: it alone must be in reach; the left hand and the gap are free
+    if (span > HAND_REACH) return out(`the right hand would span ${span}; a hand reaches a 10th (16)`);
+  } else if (spec.hands === 2) {
     if (spec.lhNotes > 0) {
       const l = Math.min(spec.lhNotes, n - 1);
       if (sum(0, l - 1) > HAND_REACH) return out(`the left hand (its ${l} notes) would span ${sum(0, l - 1)}; a hand reaches a 10th (16)`);
@@ -565,8 +603,14 @@ export function spacingFault(spec: VoicingSpec, c: Chord, v: number[]): string |
   if (span > spec.maxSpan) return `it spans ${span} semitones; at most ${spec.maxSpan}`;
   if (span < spec.minSpan) return `it spans ${span} semitones; at least ${spec.minSpan}`;
   if (stacksOf(spec, kindOf(c)).length) {
-    const gaps = v.slice(1).map((m, i) => m - v[i]);
-    if (!stackFits(spec, gaps, true, kindOf(c))) return `its intervals (${gaps.map(intervalShort).join(' ')}) aren't one of your stacks`;
+    // the stack's intervals (the right hand's alone, when stacks are its); below it, Neighbours decides
+    const from = stackFrom(spec, n);
+    const gaps = v.slice(from + 1).map((m, i) => m - v[from + i]);
+    if (!stackFits(spec, gaps, true, kindOf(c))) return `${from ? 'the right hand\'s' : 'its'} intervals (${gaps.map(intervalShort).join(' ')}) aren't one of your stacks`;
+    for (let i = 1; i <= from; i++) {
+      const s = v[i] - v[i - 1];
+      if (!spec.steps.includes(stepKind(s))) return `${INTERVAL_NAMES[stepKind(s)]} between neighbouring notes isn't allowed`;
+    }
   } else {
     for (let i = 1; i < n; i++) {
       const s = v[i] - v[i - 1];
@@ -740,7 +784,7 @@ function stackings(spec: VoicingSpec, c: Chord, set: NoteSet, primary: boolean, 
   const walk = (pos: number[], rels: number[], gaps: number[]) => {
     if (++nodes > budget) return;
     if (pos.length === k) {
-      if (!spacingFault(spec, c, pos.map((p) => p + c.root.pc))) out.push({ name: shapeName(rels, c), rels, primary, gaps, ...(primary ? {} : { odd: 1 + set.odd }) });
+      if (!spacingFault(spec, c, pos.map((p) => p + c.root.pc))) out.push(preferredShape(spec, c, { name: shapeName(rels, c), rels, primary, gaps, ...(primary ? {} : { odd: 1 + set.odd }) }));
       return;
     }
     const last = pos[pos.length - 1];
@@ -751,7 +795,9 @@ function stackings(spec: VoicingSpec, c: Chord, set: NoteSet, primary: boolean, 
         const step = base + 12 * oct;
         const at = last + step;
         if (at - pos[0] > spec.maxSpan || at - pos[0] >= dropReach(spec)) break;
-        if (stacked ? !stackFits(spec, [...pos.slice(1).map((p, i) => p - pos[i]), step], false, kind) : !spec.steps.includes(stepKind(step))) continue;
+        // this interval is the stack's from note `from` up (the right hand's, or every one); below it, Neighbours
+        const from = stackFrom(spec, k);
+        if (stacked && pos.length - 1 >= from ? !stackFits(spec, [...pos.slice(1).map((p, i) => p - pos[i]), step].slice(from), false, kind) : !spec.steps.includes(stepKind(step))) continue;
         if (spec.noMinor9 && pos.some((p) => at - p === 13)) continue;
         if (!handOrderOk(spec, c, rels, r)) continue;
         walk([...pos, at], [...rels, r], [...gaps, oct]);
@@ -760,6 +806,18 @@ function stackings(spec: VoicingSpec, c: Chord, set: NoteSet, primary: boolean, 
   };
   for (const r of set.rels) if ((!bottom || endOk(bottom, roleOf(r, c), c)) && handOrderOk(spec, c, [], r)) walk([r], [r], []);
   return out;
+}
+
+/**
+ * A shape with another bottom note than the preferred one (where the preferred one may be the bottom on this chord)
+ * is no first choice: it costs `PREFER_COST` semitones more, so it's suggested only where it moves clearly less.
+ */
+const PREFER_COST = 2;
+function preferredShape(spec: VoicingSpec, c: Chord, sh: Shape): Shape {
+  const want = spec.preferBottom;
+  const { bottom } = ends(spec, kindOf(c));
+  if (!want || !bottom?.includes(want) || roleOf(sh.rels[0], c) === want) return sh;
+  return { ...sh, primary: false, odd: (sh.primary ? 0 : sh.odd ?? 1) + PREFER_COST };
 }
 
 /** Whether tone `r` may go above `rels` (low to high) by the hands' tones: a left-hand tone never over a right-hand one. */
@@ -898,16 +956,25 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
     return t;
   };
   /**
-   * How a chord's voicings are read. A slash chord where the root is played is read from its bass (`SlashRead`); where
-   * the root is optional, a voicing without its bass is read as the chord itself, so long as it leaves the root out
-   * too (rootless Emaj7/D#: G# B D# F#, the D# its 7th). Rootless specs ignore the slash.
+   * How a chord's voicings are read. A slash chord whose bass is one of its own tones (G/B, Gadd9/B, C/E, Am7/G) is an
+   * inversion: read from its own root, the bass the bottom note (`bottom`), wherever the rules let that tone be the
+   * bottom (Mu: Gadd9/B is B | A D G, the 3rd under 9 5 R). It's the one suggested; the readings below still count
+   * when played (`later`: matched, never suggested), so a voicing the rules took before is still right. Otherwise a slash chord where the root is played is read
+   * from its bass (`SlashRead`); where the root is optional, a voicing without its bass is read as the chord itself, so
+   * long as it leaves the root out too (rootless Emaj7/D#: G# B D# F#, the D# its 7th). Rootless specs ignore the slash.
    */
-  const reads = (c: Chord): { chord: Chord; keep: (rels: number[]) => boolean }[] => {
+  type Read = { chord: Chord; keep: (rels: number[]) => boolean; bottom?: number; later?: boolean };
+  const reads = (c: Chord): Read[] => {
     const need = needOf(spec, 'R', c);
     if (!c.bass || need === 'never') return [{ chord: c, keep: () => true }];
     const b = bassRel(c), view = slashRead(c);
-    if (need === 'must') return [{ chord: view, keep: (rels) => rels.includes(b) }];
-    return [{ chord: view, keep: (rels) => rels.includes(b) }, { chord: c, keep: (rels) => !rels.includes(0) }];
+    const rest: Read[] = need === 'must' ? [{ chord: view, keep: (rels) => rels.includes(b) }]
+      : [{ chord: view, keep: (rels) => rels.includes(b) }, { chord: c, keep: (rels) => !rels.includes(0) }];
+    if (['3', '5', '7'].includes(plainRole(b, c))) {
+      const t = table(c);
+      if (!t.fallback && t.shapes.some((sh) => sh.rels[0] === b)) return [{ chord: c, keep: (rels) => rels.includes(b), bottom: b }, ...rest.map((r) => ({ ...r, later: true }))];
+    }
+    return rest;
   };
   /** The note sets and shapes every reading of a chord allows (close position when none has any). */
   const kept = (c: Chord, next?: Chord): { sets: NoteSet[]; shapes: Shape[]; fallback: ChordTable | null } => {
@@ -916,8 +983,9 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
     for (const r of rs) {
       const t = table(r.chord, next);
       if (t.fallback) continue;
+      if (r.later) continue; // matched, never suggested
       sets.push(...[...t.sets.values()].filter((x) => r.keep(x.rels)));
-      shapes.push(...t.shapes.filter((sh) => r.keep(sh.rels)));
+      shapes.push(...t.shapes.filter((sh) => r.keep(sh.rels) && (r.bottom === undefined || sh.rels[0] === r.bottom)));
     }
     return shapes.length ? { sets, shapes, fallback: null } : { sets: [], shapes: [], fallback: table(rs[0].chord, next) };
   };
@@ -932,7 +1000,7 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
   /** The readings a voicing may be heard in (those whose notes it has); none: a slash chord's root without its bass. */
   const readsOf = (sorted: number[], c: Chord): Chord[] => {
     const rels = sorted.map((m) => mod(m - c.root.pc, 12));
-    return reads(c).filter((r) => r.keep(rels)).map((r) => r.chord);
+    return reads(c).filter((r) => r.keep(rels) && (r.bottom === undefined || rels[0] === r.bottom)).map((r) => r.chord);
   };
   const noBass = (c: Chord) => `on ${c.sym} the root is the bass, ${c.bass?.name}: play it in the root's place`;
   const reach = spec.hands === 2 ? 'wide' : 'left';
@@ -972,7 +1040,7 @@ export function specDrill(spec: VoicingSpec, id = specDrillId(spec.id)): Voicing
     if (!set) return null;
     if (fault(sorted, c)) return null;
     const b = spacingFault(spec, c, sorted) ? ` (${formOf(c, sorted)})` : '';
-    return { name: shapeName(rels, c) + b, rels, gaps, primary: !!set.primary, ...(set.primary ? {} : { odd: 1 + set.odd }) };
+    return preferredShape(spec, c, { name: shapeName(rels, c) + b, rels, gaps, primary: !!set.primary, ...(set.primary ? {} : { odd: 1 + set.odd }) });
   };
   return {
     id,
@@ -1038,7 +1106,7 @@ export function describeSpec(spec: VoicingSpec): string {
     parts.push(`on ${k.name} chords: ${said.join(', ')}`);
   }
   const { bottom, top } = ends(spec);
-  if (bottom && spec.root !== 'bottom') parts.push(`bottom note: ${bottom.map((r) => ROLE_NAMES[r]).join(' or ')}`);
+  if (bottom && spec.root !== 'bottom') parts.push(`bottom note: ${bottom.map((r) => ROLE_NAMES[r]).join(' or ')}${spec.preferBottom ? `, the ${ROLE_NAMES[spec.preferBottom]} first` : ''}`);
   if (top && spec.root !== 'top') parts.push(`top note: ${top.map((r) => ROLE_NAMES[r]).join(' or ')}`);
   parts.push(spec.minSpan ? `${spec.minSpan}–${spec.maxSpan} semitones wide` : `at most ${spec.maxSpan} semitones wide`);
   if (!spec.stacks.length && spec.steps.length < STEP_KINDS.length) parts.push(`neighbours ${spec.steps.map((s) => INTERVAL_SHORT[s]).join(' ')}`);
@@ -1047,7 +1115,7 @@ export function describeSpec(spec: VoicingSpec): string {
   if (spec.hands === 2 && spec.rh.length) parts.push(`right hand: the ${and(spec.rh.map(roleWord))}`);
   if (spec.apart.length) parts.push(`never ${spec.apart.map((k) => apartRoles(k).map((r) => (r === 'R' ? 'root' : ROLE_NAMES[r])).join(' with ')).join(', ')}`);
   if (spec.drops.length) parts.push(`spaced ${spec.drops.map((d) => DROP_NAMES[d]).join(' or ')}`);
-  if (spec.stacks.length) parts.push(`stacked ${spec.stacks.slice(0, 4).map((p) => p.map(intervalShort).join(' ')).join(', ')}${spec.stacks.length > 4 ? ` and ${spec.stacks.length - 4} more` : ''}`);
+  if (spec.stacks.length) parts.push(`${rhStacked(spec) ? 'the right hand ' : ''}stacked ${spec.stacks.slice(0, 4).map((p) => p.map(intervalShort).join(' ')).join(', ')}${spec.stacks.length > 4 ? ` and ${spec.stacks.length - 4} more` : ''}`);
   parts.push({ A: 'A forms only (the 3rd under the 7th)', B: 'B forms only (the 7th under the 3rd)', AB: 'A and B forms', built: 'each voicing as built' }[spec.forms]);
   const dom = { natural: 'plain dominants unaltered', free: 'dominants coloured freely', alter: 'resolving dominants altered' }[spec.dominants] + (spec.sus ? ', or sus' : '');
   return parts.join('; ') + `; ${dom}.`;
@@ -1068,7 +1136,9 @@ const mostMusts = (s: VoicingSpec): number => Math.max(mustCount(s), ...KINDS.fi
 /** How narrow and how wide any stacking of the spec's notes can be, from the neighbour intervals it allows. */
 export function widthBounds(s: VoicingSpec, kind?: ChordKind): { lo: number; hi: number } {
   const gaps = s.notes - 1;
-  const sums = stacksOf(s, kind).filter((p) => p.length === gaps).map((p) => p.reduce((a, b) => a + b, 0));
+  const sums = stacksOf(s, kind).filter((p) => p.length === stackLen(s)).map((p) => p.reduce((a, b) => a + b, 0));
+  // the right hand's stacks: the left hand and the gap under them as Neighbours allows
+  if (sums.length && rhStacked(s)) return { lo: Math.min(...sums) + Math.min(...s.steps) * s.lhNotes, hi: SPAN_LIMIT[s.hands] };
   if (sums.length) return { lo: Math.min(...sums), hi: Math.min(SPAN_LIMIT[s.hands], Math.max(...sums)) };
   const limit = SPAN_LIMIT[s.hands];
   const widest = s.steps.includes(12) ? limit : Math.max(...s.steps) * gaps;
@@ -1086,8 +1156,8 @@ export function specConflict(s: VoicingSpec): string | null {
   if (m > MAX_NOTES) return `${m} tones would be Must, but a voicing has at most ${MAX_NOTES} notes`;
   if (m > s.notes) return `${m} tones are Must, but there are only ${s.notes} notes: add a note first, or make a tone May`;
   if (s.notes > a) return `only ${a} tones are allowed (the rest are Never), so at most ${a} notes`;
-  const odd = allStacks(s).find((p) => p.length !== s.notes - 1);
-  if (odd) return `a stack (${odd.map(intervalShort).join(' ')}) has ${odd.length + 1} notes, but the voicing has ${s.notes}`;
+  const odd = allStacks(s).find((p) => p.length !== stackLen(s));
+  if (odd) return `a stack (${odd.map(intervalShort).join(' ')}) has ${odd.length + 1} notes, but ${rhStacked(s) ? `the right hand has ${stackLen(s) + 1}` : `the voicing has ${s.notes}`}`;
   // each kind with stacks of its own, or none where All has some, fits the width as well
   for (const k of stackKinds(s)) {
     const kw = widthBounds(s, k), name = KINDS.find((x) => x.id === k)!.name;
@@ -1167,13 +1237,15 @@ export function settle(raw: VoicingSpec, changed: string): Settled {
     }
   }
   // stacks fix the note count: a new one sets it; a new count drops the stacks that no longer fit
-  const stackChange = changed === 'stacks';
+  // (the right hand's stacks fix its count: the left hand's notes come on top, and a new left hand moves the total)
+  const stackChange = changed === 'stacks' || changed === 'stackHand' || (changed === 'lhNotes' && rhStacked(x));
   const every = allStacks(x);
-  if (stackChange && every.length && every.every((p) => p.length === every[0].length) && every[0].length + 1 !== x.notes) {
-    x = cleanSpec({ ...x, notes: every[0].length + 1 });
-    notes.push(`Notes: ${x.notes}, as the stacks have`);
-  } else if (!stackChange && every.some((p) => p.length !== x.notes - 1)) {
-    const fit = (l: number[][]) => l.filter((p) => p.length === x.notes - 1);
+  if (stackChange && every.length && every.every((p) => p.length === every[0].length) && every[0].length !== stackLen(x)
+    && every[0].length + 1 + stackFrom(x, MAX_NOTES) <= MAX_NOTES) {
+    x = cleanSpec({ ...x, notes: every[0].length + 1 + stackFrom(x, MAX_NOTES) });
+    notes.push(`Notes: ${x.notes}, as the stacks have${rhStacked(x) ? ' (right hand) and the left hand' : ''}`);
+  } else if (every.some((p) => p.length !== stackLen(x))) {
+    const fit = (l: number[][]) => l.filter((p) => p.length === stackLen(x));
     const kept = fit(x.stacks);
     notes.push(fit(every).length ? `Stacks: only the ${x.notes}-note ones kept` : 'Stacks: off (they had another number of notes)');
     x = { ...x, stacks: kept };

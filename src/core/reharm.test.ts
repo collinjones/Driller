@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseChartText, type Chart } from './chart';
 import { ConstantTempoMap } from './tempoMap';
 import { chartChanges, createVoicingGrader } from './voicingGrader';
-import { approachChord, autoAltColour, reharm, splitPoint, tensionCue, tensionMatters, tensionReport, tensionSplit, type ReharmOptions } from './reharm';
+import { approachChord, autoAltColour, reharm, splitPoint, substitute, tensionCue, tensionMatters, tensionReport, tensionSplit, type ReharmOptions } from './reharm';
 import { parseChord } from './chords';
 import { getVoicingDrill, LH_RANGE, startingVoicing, VOICING_DRILLS, drillRange } from './voicings';
 import { mod } from './notes';
@@ -208,5 +208,65 @@ describe('approach chords', () => {
   it('with tension on, leaves the split dominant whole', () => {
     const c = reharm(parseChartText('| Dm7 | G7 | Cmaj7 |'), { tension: true, approach: 'above', loop: false });
     expect(layout(c)).toEqual(['Dm7:3 Ab13:1*', 'G13:2* G7alt:2*', 'Cmaj7:4']);
+  });
+});
+
+describe('approach chords: diminished, common tone, mediant', () => {
+  it('names the chord', () => {
+    expect(approachChord('Dm7', 'Cmaj7', 'diminished')).toBe('C#dim7'); // passing: C C# D
+    expect(approachChord('Cmaj7', 'G7', 'diminished')).toBe('Bdim7');
+    expect(approachChord('Cmaj7', 'Dm7', 'commonTone')).toBe('Cdim7');
+    expect(approachChord('Bbmaj7', 'F7', 'commonTone')).toBe('Bbdim7');
+    expect(approachChord('Dm7', 'Cmaj7', 'commonTone')).toBeNull(); // a minor target: no
+    expect(approachChord('Cmaj7', 'G7', 'mediant')).toBe('Abmaj7');
+    expect(approachChord('Dm7', 'Cmaj7', 'mediant')).toBe('Bbm7');
+    expect(approachChord('Cmaj7', 'Abmaj7', 'mediant')).toBeNull(); // already there
+  });
+  it('takes the last beat, as the others do', () => {
+    expect(layout(reharm(parseChartText('| Cmaj7 | Dm7 |'), { ...OFF, approach: 'diminished' }))).toEqual(['Cmaj7:3 C#dim7:1*', 'Dm7:4']);
+  });
+});
+
+describe('substitutions', () => {
+  const sub = (chart: string, o: Partial<ReharmOptions>) => layout(reharm(parseChartText(chart), { ...OFF, ...o }));
+  it('secondary dominants: a chord going down a 5th turns dominant; a ii before its V stays', () => {
+    expect(sub('| Cmaj7 | Am7 | Dm7 | G7 | Cmaj7 |', { secondary: true })).toEqual(['Cmaj7:4', 'A7:4*', 'Dm7:4', 'G7:4', 'Cmaj7:4']);
+    expect(sub('| Em7 | Am7 | Dm7 | G7 |', { secondary: true })).toEqual(['E7:4*', 'A7:4*', 'Dm7:4', 'G7:4']);
+    expect(sub('| Bm7b5 | E7 | Am7 |', { secondary: true })).toEqual(['Bm7b5:4', 'E7:4', 'Am7:4']); // ø left alone
+  });
+  it('tritone: a V going down a 5th becomes the dominant a tritone away', () => {
+    expect(sub('| Dm7 | G7 | Cmaj7 |', { domSub: 'tritone' })).toEqual(['Dm7:4', 'Db7:4*', 'Cmaj7:4']);
+    expect(sub('| G7 | Am7 |', { domSub: 'tritone' })).toEqual(['G7:4', 'Am7:4']); // doesn't resolve
+    // after secondary dominants: A7 → E♭7 → Dm7
+    expect(sub('| Am7 | Dm7 | G7 | C |', { secondary: true, domSub: 'tritone' })).toEqual(['Eb7:4*', 'Dm7:4', 'Db7:4*', 'C:4']);
+  });
+  it('backdoor: ♭VII7 into a major chord, its ii turned iv', () => {
+    expect(sub('| Dm7 | G7 | Cmaj7 |', { domSub: 'backdoor' })).toEqual(['Fm7:4*', 'Bb7:4*', 'Cmaj7:4']);
+    expect(sub('| Cmaj7 | G7 | Cmaj7 |', { domSub: 'backdoor' })).toEqual(['Cmaj7:4', 'Bb7:4*', 'Cmaj7:4']);
+    expect(sub('| Dm7b5 | G7 | Cm7 |', { domSub: 'backdoor' })).toEqual(['Dm7b5:4', 'G7:4', 'Cm7:4']); // into minor: no
+  });
+  it('minor iv: IV then iv, going home or down to iii', () => {
+    expect(sub('| Fmaj7 | Cmaj7 |', { minorIv: true })).toEqual(['Fmaj7:2 Fm6:2*', 'Cmaj7:4']);
+    expect(sub('| Fmaj7 | Em7 A7 |', { minorIv: true })).toEqual(['Fmaj7:2 Fm6:2*', 'Em7:2 A7:2']);
+    expect(sub('| Fmaj7 | Bb7 |', { minorIv: true })).toEqual(['Fmaj7:4', 'Bb7:4']);
+  });
+  it('sus: the ii becomes the V\'s sus; with no ii, the V\'s first half', () => {
+    expect(sub('| Dm7 | G7 | Cmaj7 |', { sus: true })).toEqual(['G7sus4:4*', 'G7:4', 'Cmaj7:4']);
+    expect(sub('| Cmaj7 | G7 | Cmaj7 |', { sus: true })).toEqual(['Cmaj7:4', 'G7sus4:2* G7:2', 'Cmaj7:4']);
+    expect(sub('| Cmaj7 | G7 | % | Cmaj7 |', { sus: true })).toEqual(['Cmaj7:4', 'G7sus4:4*', 'G7:4', 'Cmaj7:4']);
+    // then 13 → alt splits what's left of the V
+    expect(sub('| Dm7 | G7 | Cmaj7 |', { sus: true, tension: true })).toEqual(['G7sus4:4*', 'G13:2* G7alt:2*', 'Cmaj7:4']);
+    expect(sub('| Dm7 | G7 | Cmaj7 |', { sus: true, domSub: 'tritone' })).toEqual(['Dm7:4', 'Db7:4*', 'Cmaj7:4']); // a subbed V has no sus
+  });
+  it('13 → alt and approach chords work on the substituted chart', () => {
+    expect(sub('| Dm7 | G7 | Cmaj7 |', { domSub: 'tritone', tension: true })).toEqual(['Dm7:4', 'Db13:2* Db7alt:2*', 'Cmaj7:4']);
+    expect(sub('| Cmaj7 | Am7 | Dm7 |', { secondary: true, approach: 'above' })).toEqual(['Cmaj7:3 Bb7:1*', 'A7:3* Ebm7:1*', 'Dm7:4']) // the approach leads into the A7 now there;
+    const r = tensionReport(parseChartText('| Dm7 | G7 | Cmaj7 |'), { loop: false, domSub: 'tritone' });
+    expect(r.map((n) => `${n.sym}:${n.why}`)).toEqual(['Db7:split']);
+  });
+  it('keeps every bar its length', () => {
+    const c = substitute(parseChartText('| Am7 D7 | Dm7 | G7 | Fmaj7 | Cmaj7 |'), { secondary: true, domSub: 'backdoor', minorIv: true, sus: true, loop: true });
+    expect(c.bars.map((b) => b.beats)).toEqual([4, 4, 4, 4, 4]);
+    expect(c.totalBeats).toBe(20);
   });
 });

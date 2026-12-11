@@ -24,6 +24,9 @@ describe('sectionFlags', () => {
     expect(sectionFlags(with_({ mode: 'comping', tension: true, approach: 'off' }))).toMatchObject({ tension: true, approach: false });
     expect(sectionFlags(with_({ mode: 'comping', approach: 'dominant' })).approach).toBe(true);
     expect(sectionFlags(with_({ mode: 'lines', tension: true, approach: 'dominant' }))).toMatchObject({ tension: false, approach: false });
+    expect(sectionFlags(with_({ mode: 'comping', domSub: 'tritone' }))).toMatchObject({ sub: true, tension: false });
+    expect(sectionFlags(with_({ mode: 'comping', sus: true }))).toMatchObject({ sub: false, tension: true }); // sus is a colour
+    expect(sectionFlags(with_({ mode: 'lines', minorIv: true })).sub).toBe(false);
   });
 });
 

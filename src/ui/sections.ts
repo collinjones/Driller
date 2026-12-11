@@ -3,6 +3,7 @@
 import { chartKeys } from '../core/keys';
 import { keyScale } from '../core/keyScales';
 import { PRESETS } from '../core/presets';
+import { hasSubs } from '../core/reharm';
 import { find, savedId, type SavedProgression } from '../core/progressions';
 import { noteLbl } from './format';
 import { autoOn, type Settings } from './settings';
@@ -30,10 +31,13 @@ export function songInfo(s: Settings, saved: readonly SavedProgression[] = []): 
   return { song: p ? p.name : mine ? mine.name : 'Custom chords', key };
 }
 
-/** The switches the folded cards show as lit or dark: Auto-play (this tab's), approach chords and 13 → alt (Comping). */
-export function sectionFlags(s: Settings): { auto: boolean; approach: boolean; tension: boolean } {
+/**
+ * The switches the folded cards show as lit or dark: Auto-play (this tab's), and Reharm's families (Comping):
+ * Substitute, Embellish (approach chords), Color (sus, 13 → alt).
+ */
+export function sectionFlags(s: Settings): { auto: boolean; sub: boolean; approach: boolean; tension: boolean } {
   const comping = s.mode === 'comping';
-  return { auto: autoOn(s), approach: comping && s.approach !== 'off', tension: comping && s.tension };
+  return { auto: autoOn(s), sub: comping && hasSubs({ ...s, sus: false }), approach: comping && s.approach !== 'off', tension: comping && (s.tension || s.sus) };
 }
 
 /**

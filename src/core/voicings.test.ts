@@ -172,6 +172,18 @@ suite('voicing grader', () => {
     expect(g.hintFor(5)).toMatchObject({ chord: { sym: 'G7' }, ahead: false }); // G7 sounding, not yet voiced
   });
 
+  it('the upcoming hint: the chord after the one sounding, the same whether this one is voiced or not', () => {
+    const g = make();
+    expect(g.upcomingFor(-1)).toMatchObject({ chord: { sym: 'Dm7' }, ahead: false, fromPrev: false }); // the count-in: the first chord
+    const before = g.upcomingFor(1); // Dm7 sounding, not played yet: G7, led from the suggestion for Dm7
+    expect(before).toMatchObject({ chord: { sym: 'G7' }, ahead: true, fromPrev: true });
+    const sug = g.hintFor(1).best;
+    strike(g, sug, 0); // play just what it suggested
+    expect(g.upcomingFor(1).best).toEqual(before.best); // so G7's voicing stays put
+    expect(g.upcomingFor(5)).toMatchObject({ chord: { sym: 'Cmaj7' }, ahead: true }); // G7 sounding: Cmaj7 next
+    expect(g.upcomingFor(9)).toMatchObject({ last: true }); // nothing after the last chord
+  });
+
   it('grades a smooth ii-V-I with held common tones', () => {
     const g = make();
     const a = only(strike(g, [53, 57, 60, 64], 0.05));

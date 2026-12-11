@@ -12,7 +12,7 @@ export interface Segment {
   beats: number;
   bar: number;
   /** Added by a practice option (core/reharm), not written in the chart. */
-  added?: 'tension' | 'approach';
+  added?: 'tension' | 'approach' | 'sub';
 }
 
 export interface Bar {
@@ -73,7 +73,7 @@ export interface BarSpec {
   chords: string[];
   durations?: number[]; // beats per chord; defaults to an even split
   repeat?: boolean; // a repeat of the previous bar ("%")
-  added?: ('tension' | 'approach' | undefined)[]; // per chord: added by a practice option
+  added?: ('tension' | 'approach' | 'sub' | undefined)[]; // per chord: added by a practice option
 }
 
 /** Split `beats` over `n` chords: even when possible, otherwise extra beats go to the earlier chords. */

@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'breaths', 'wjdsolo', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -130,6 +130,8 @@ try {
     if ($('tensionOver').checked) { $('tensionOver').checked = false; $('tensionOver').dispatchEvent(new Event('change')); }
     if ($('tension').checked) { $('tension').checked = false; $('tension').dispatchEvent(new Event('change')); }
     set('approach', 'off'); set('tensionAlt', 'alt'); set('tensionAt', 'half'); set('tensionWhich', 'resolving');
+    for (const id of ['secondary', 'minorIv', 'sus']) if ($(id).checked) { $(id).checked = false; $(id).dispatchEvent(new Event('change')); }
+    set('domSub', 'off');
     window.__driller.app.midiOut.port = null;
     window.__driller.app.settings.formPicks = {}; // no A/B picks on any progression
     window.__driller.app.settings.strictness = {}; // every drill Strict
@@ -144,6 +146,7 @@ try {
     set('exercise', 'lh-guide-pairs'); set('handSpan', '14');
     window.__driller.app.settings.soloReal = { ...window.__driller.stitchDefaults }; // the solo's real-bar style, as new
     window.__driller.app.settings.soloLocks = null; // no piece locked
+    window.__driller.app.settings.soloTake = 'solo'; // a chart with its own WJD solo plays it
     $('tabLines').click(); $('lineTargets').click(); // Lines opens on Targets
     set('preset', '251-long'); set('key', 'C'); set('tempo', 120); set('choruses', '1'); set('feel', 'swing'); set('spaceKey', 'pause');
     window.__driller.freezeSolo(); // the solo made from these, as if the dice had just been rolled
@@ -2334,6 +2337,64 @@ try {
     check(r.together, 'root: Together\'s left hand has the switch too');
   });
 
+  // Mu, from its template: stacks on the right hand alone (4ths over the 3rd, close over the root), the 3rd preferred
+  // on the bottom; the builder shows both, Prefer flips, and the saved drill suggests and grades E | D G C on Cmaj7
+  await section('mu', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__driller, before = localStorage.getItem('driller-voicings');
+      window.__muBefore = before;
+      const pressedIn = (k) => $('vbForm').querySelector('.seg[data-k=' + k + '] [aria-pressed=true]')?.dataset.v;
+      $('tabComping').click(); $('handWide').click();
+      $('vbNew').click();
+      const tpl = $('vbTemplate'); tpl.value = 'mu'; tpl.dispatchEvent(new Event('change'));
+      const out = { spec: (({ notes, lhNotes, stackHand, stacks, preferBottom, bottom }) => JSON.stringify({ notes, lhNotes, stackHand, stacks, preferBottom, bottom }))(T.app.voicer.current()) };
+      out.stackHand = pressedIn('stackHand'); out.prefer = pressedIn('preferBottom');
+      out.glance = [...document.querySelectorAll('.vg-lines > *')].map((e) => e.textContent).filter((t) => /Stacks|Bottom/.test(t)).join(' | ');
+      $('vbForm').querySelector('[data-k=preferBottom][data-v=none]').click();
+      out.either = String(T.app.voicer.current().preferBottom) + ' ' + pressedIn('preferBottom');
+      $('vbForm').querySelector('[data-k=preferBottom][data-v="3"]').click();
+      out.back = T.app.voicer.current().preferBottom;
+      T.app.voicer.showPreview();
+      out.status = $('vbStatus').className;
+      window.__muOut = out;
+      $('vbForm').querySelector('[data-k=stackHand]').scrollIntoView({ block: 'center' });
+      return out;
+    })()`);
+    await shot('mu-builder');
+    const r2 = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const T = window.__driller, before = window.__muBefore, out = window.__muOut;
+      $('vbName').value = 'Smoke Mu'; $('vbName').dispatchEvent(new Event('input'));
+      $('vbSave').click();
+      out.drill = $('exercise').value;
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('preset', 'custom'); set('chartText', '| Cmaj7 | Dm7 |'); set('key', 'default');
+      $('startBtn').click();
+      const S = T.session;
+      const at = async (beat) => { const t = S.tempoMap.beatToTime(beat); while (T.heardNow() < t) await sleep(2); };
+      const down = (ns) => ns.forEach((n, i) => T.app.noteOn(n, 90, performance.now() + i * 8));
+      const up = (ns) => ns.forEach((n) => T.app.noteOff(n));
+      await at(0.1); down([52, 62, 67, 72]); // Cmaj7: E | D G C
+      await at(3.8); up([52, 62, 67, 72]); down([50, 64, 65, 69]); // Dm7: D | E F A, the root under 2 b3 5
+      await at(4.6); up([50, 64, 65, 69]);
+      T.app.stop(false);
+      out.log = [...document.querySelectorAll('#log div')].reverse().map((d) => d.className.split(' ')[0]).join();
+      const conf = window.confirm; window.confirm = () => true;
+      $('vbEdit').click(); $('vbDelete').click(); window.confirm = conf;
+      if (before === null) localStorage.removeItem('driller-voicings'); else localStorage.setItem('driller-voicings', before);
+      return out;
+    })()`);
+    Object.assign(r, r2);
+    if (VERBOSE) console.log(r);
+    check(r.spec === '{"notes":4,"lhNotes":1,"stackHand":"rh","stacks":[[5,5],[2,3]],"preferBottom":"3","bottom":["R","3"]}', 'mu: the template\'s rules: ' + r.spec);
+    check(r.stackHand === 'rh' && r.prefer === '3', 'mu: Stacks on the right hand, the 3rd preferred: ' + r.stackHand + ' ' + r.prefer);
+    check(/right hand P4 P4/.test(r.glance) && /3 first/.test(r.glance), 'mu: Your rules says so: ' + r.glance);
+    check(r.either === 'null none' && r.back === '3', 'mu: Prefer flips: ' + r.either + ' / ' + r.back);
+    check(r.status.includes('good') && r.drill.startsWith('my:'), 'mu: the preview finds voicings; saved under Mine: ' + r.status + ' ' + r.drill);
+    check(r.log.startsWith('good,good'), 'mu: both forms graded right (E | D G C, D | E F A): ' + r.log);
+  });
+
   // The player's own voicings: built from a template, saved under Mine, graded by its rules (and why not), edited to
   // two hands, kept across a reload's storage, deleted; Mine with nothing built opens the builder
   await section('voicings', async () => {
@@ -3381,6 +3442,62 @@ try {
   });
 
   // 13 → alt card: its options reshape the split, and the list says what happened to every dominant (and why)
+  // Reharm's families: Substitute (secondary dominants, tritone/backdoor, minor iv), Embellish (new approach kinds),
+  // Color (sus); the chart shows the swapped chords, the session grades them, 13 → alt splits a tritone sub
+  await section('reharm', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const labels = () => [...document.querySelectorAll('#chart .chords span')].map((s) => s.firstChild.textContent + (s.classList.contains('sub') ? '~' : s.classList.contains('approach') ? '*' : ''));
+      const out = {};
+      $('tabComping').click(); set('exercise', 'lh-rootless-4');
+      set('preset', 'custom'); set('chartText', '| Cmaj7 | Am7 | Dm7 | G7 | Cmaj7 | Fmaj7 | Cmaj7 |'); set('key', 'default');
+      out.fams = [...document.querySelectorAll('#secTension .re-fam')].map((e) => e.textContent).join();
+      out.optsHidden = $('tensionOpts').hidden;
+      out.plain = labels();
+      $('secondary').click();
+      out.secondary = labels();
+      out.flag = $('flagSub').classList.contains('on');
+      document.querySelector('#domSubSeg button[data-v="tritone"]').click();
+      out.tritone = labels();
+      $('tension').click();
+      out.optsShown = !$('tensionOpts').hidden;
+      out.split = labels();
+      out.list = $('tensionList').textContent;
+      $('tension').click();
+      document.querySelector('#domSubSeg button[data-v="backdoor"]').click(); $('secondary').click();
+      out.backdoor = labels();
+      document.querySelector('#domSubSeg button[data-v="off"]').click();
+      $('minorIv').click(); $('sus').click();
+      out.ivSus = labels();
+      out.color = $('flagTension').classList.contains('on');
+      $('minorIv').click(); $('sus').click();
+      set('approach', 'diminished');
+      out.dim = labels();
+      set('approach', 'off'); $('secondary').click(); // secondary dominants on: the session grades them
+      $('startBtn').click();
+      await sleep(100);
+      out.locked = $('secondary').disabled && $('sus').disabled && document.querySelector('#domSubSeg button').disabled;
+      out.graded = window.__driller.session.cfg.chart.segments.map((x) => x.sym).join(' ');
+      $('startBtn').click();
+      await sleep(100);
+      out.unlocked = !$('secondary').disabled;
+      $('secTension').open = true;
+      return out;
+    })()`);
+    check(r.fams === 'Substitute,Embellish,Color' && r.optsHidden, 'reharm: three families; 13 → alt\'s options hidden while it\'s off: ' + r.fams + ' ' + r.optsHidden);
+    check(r.plain.join() === 'Cmaj7,Am7,Dm7,G7,Cmaj7,Fmaj7,Cmaj7', 'reharm: as written: ' + r.plain);
+    check(r.secondary.join() === 'Cmaj7,A7~,Dm7,G7,C7~,Fmaj7,Cmaj7' && r.flag, 'secondary dominants, teal, the card lit: ' + r.secondary + ' ' + r.flag);
+    check(r.tritone.join() === 'Cmaj7,E♭7~,Dm7,D♭7~,G♭7~,Fmaj7,Cmaj7', 'tritone subs after secondary dominants: ' + r.tritone);
+    check(r.optsShown && r.split.includes('D♭13') && r.split.includes('D♭7alt') && /D♭7/.test(r.list), '13 → alt splits the tritone sub, listed: ' + r.split + ' / ' + r.list);
+    check(r.backdoor.join() === 'Cmaj7,Am7,Fm7~,B♭7~,Cmaj7,Fmaj7,Cmaj7', 'backdoor: Dm7 G7 → Fm7 B♭7: ' + r.backdoor);
+    check(r.ivSus.join() === 'Cmaj7,Am7,G7sus4~,G7,Cmaj7,Fmaj7,Fm6~,Cmaj7' && r.color, 'minor iv and sus: ' + r.ivSus + ' ' + r.color);
+    check(r.dim.join() === 'Cmaj7,G♯dim7*,Am7,C♯dim7*,Dm7,F♯dim7*,G7,Bdim7*,Cmaj7,Edim7*,Fmaj7,Bdim7*,Cmaj7', 'diminished passing chords: ' + r.dim);
+    check(r.locked && r.unlocked, 'reharm: locked while playing, free after Stop');
+    check(r.graded === 'Cmaj7 A7 Dm7 G7 C7 Fmaj7 Cmaj7', 'the session grades the swapped chords: ' + r.graded);
+    await shot('reharm-card');
+  });
+
   await section('tension', async () => {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id);
@@ -4060,6 +4177,110 @@ try {
     })()`);
     check(fit.narrow.fits && fit.narrow.svg <= fit.narrow.w + 2 && fit.narrow.staves < fit.wide.staves && fit.back.staves === fit.wide.staves && fit.back.fits,
       `score: fits its card at any width, fewer bars to a line when narrow: ${JSON.stringify(fit)}`);
+  });
+
+  // Lines · Invented solo from real bars: Breaths, Classic or Natural, heard one against the other on the same solo: the
+  // switch applies at once, with the same seed (no dice), and back again gives the same solo
+  await section('breaths', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const A = window.__driller.app, S = A.settings, out = {};
+      $('tabLines').click(); $('lineSolo').click();
+      set('soloSource', 'real');
+      const picks = () => JSON.stringify(A.soloShown()?.st.picks ?? null);
+      // the solo for this section's settings: shown, and settled (a solo left from before may be rebuilt first)
+      for (let i = 0, last = '', same = 0; i < 300 && same < 10; i++) { await sleep(50); const p = picks(); same = p !== 'null' && p === last ? same + 1 : 0; last = p; }
+      const on = () => [...document.querySelectorAll('#realBreath button[aria-pressed=true]')].map((b) => b.dataset.v).join();
+      out.modes = [...document.querySelectorAll('#realBreath button')].map((b) => b.textContent).join();
+      out.classic = on() === 'classic' && S.soloReal.breath === 'classic';
+      const seed = S.soloSeed, before = picks();
+      document.querySelector('#realBreath button[data-v=natural]').click();
+      for (let i = 0; i < 300 && picks() === before; i++) await sleep(50);
+      out.natural = on() === 'natural' && S.soloReal.breath === 'natural' && picks() !== before;
+      out.sameSeed = S.soloSeed === seed && !$('soloNew').classList.contains('due');
+      document.querySelector('#realBreath button[data-v=classic]').click();
+      for (let i = 0; i < 300 && picks() !== before; i++) await sleep(50);
+      out.back = picks() === before;
+      return out;
+    })()`);
+    check(r.modes === 'Classic,Natural' && r.classic && r.natural && r.sameSeed && r.back,
+      `breaths: Classic by default; Natural applies at once on the same seed, no dice; Classic again is the same solo: ${JSON.stringify(r)}`);
+  });
+
+  // A real WJD solo, whole: Changes › Solos opens Milt Jackson's Bag's Groove as a chart that comes with its solo
+  // (the header's badge, the solo card with the WJD credit), at the record's tempo on Lines · Generate solo; the solo
+  // is the record's bars note for note, one piece; Stitched makes a stitched one over the same chart and back
+  await section('wjdsolo', async () => {
+    if (SHOTS) {
+      await evaluate(`(async () => {
+        const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        $('hdrSong').click(); $('spSolos').click();
+        for (let i = 0; i < 300 && $('spList').querySelectorAll('li[data-w]').length < 250; i++) await sleep(50);
+      })()`);
+      await shot('wjdsolo-list');
+    }
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const A = window.__driller.app, S = A.settings, out = {};
+      const until = async (f, n = 300) => { for (let i = 0; i < n && !f(); i++) await sleep(50); return !!f(); };
+      A.storeProgressions(A.saved.filter((p) => !p.wjd)); // none left from a run before
+      $('hdrSong').click();
+      $('spSolos').click();
+      out.list = await until(() => $('spList').querySelectorAll('li[data-w]').length > 250);
+      out.badgeBefore = $('hdrWjd').hidden;
+      const box = $('spSearch'); box.value = 'bags groove milt'; box.dispatchEvent(new Event('input'));
+      box.value = "milt bag's"; box.dispatchEvent(new Event('input'));
+      const rows = [...$('spList').querySelectorAll('li[data-w]')];
+      out.found = rows.length === 1 && rows[0].textContent.includes('Milt Jackson') && rows[0].textContent.includes('vibes');
+      rows[0]?.click();
+      const p = A.savedSelected();
+      out.saved = !!p && p.wjd === "Milt Jackson|Bag's Groove|175.1" && p.text.startsWith('| F7 | Bb7 | F7 | % |');
+      out.where = [S.mode, S.lineKind, S.tempo].join();
+      out.badge = !$('hdrWjd').hidden && $('hdrKey').textContent === 'in F';
+      out.card = !$('wjdTake').hidden && $('soloBox').classList.contains('own') && $('wjdWho').textContent === 'Milt Jackson'
+        && /Weimar Jazz Database/.test($('wjdTake').textContent) && getComputedStyle($('soloReal')).display === 'none';
+      const st = () => A.soloShown()?.st;
+      out.built = await until(() => st()?.picks.length === 24 && st().pieces.length === 1);
+      const first = st()?.picks[0][0];
+      out.ownBars = !!st() && st().picks.every(([u, tr], t) => u === first + t && tr === 0) && st().pieces[0].performer === 'Milt Jackson';
+      if (!S.chartStitches) $('stitchBtn').click(); // the ribbon shown
+      await until(() => document.querySelector('.stitches'), 40);
+      out.noLocks = !document.querySelector('.stitches button.lk[data-lock]') && !!document.querySelector('.stitches');
+      document.querySelector('#soloTakeSeg button[data-v=stitched]').click();
+      out.stitched = await until(() => st() && st().pieces.length > 1) && S.soloTake === 'stitched' && getComputedStyle($('soloReal')).display !== 'none';
+      document.querySelector('#soloTakeSeg button[data-v=solo]').click();
+      out.back = await until(() => st()?.pieces.length === 1 && st().picks[0][0] === first);
+      // played: the session's solo is the record's
+      $('startBtn').click();
+      await until(() => window.__driller.session, 100);
+      const g = window.__driller.session?.grading;
+      out.session = g?.mode === 'solo' ? g.solo.chorus(0).length : String(g?.mode);
+      A.stop(false);
+      // another chart: no badge, no card
+      $('hdrSong').click(); $('spMine').click();
+      $('preset').value = '251-long'; $('preset').dispatchEvent(new Event('input'));
+      out.after = $('hdrWjd').hidden && $('wjdTake').hidden && !$('soloBox').classList.contains('own');
+      A.storeProgressions(A.saved.filter((p) => !p.wjd));
+      A.showSongPop?.(false);
+      return out;
+    })()`);
+    const ok = r.list && r.badgeBefore && r.found && r.saved && r.where === 'lines,solo,175' && r.badge && r.card && r.built && r.ownBars
+      && r.noLocks && r.stitched && r.back && r.session > 150 && r.after;
+    if (SHOTS) {
+      await evaluate(`(async () => {
+        const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), A = window.__driller.app;
+        $('hdrSong').click(); $('spSolos').click();
+        const box = $('spSearch'); box.value = "milt bag's"; box.dispatchEvent(new Event('input'));
+        $('spList').querySelector('li[data-w]').click();
+        A.showSongPop?.(false);
+        for (let i = 0; i < 300 && A.soloShown()?.st.pieces.length !== 1; i++) await sleep(50);
+        await sleep(400);
+      })()`);
+      await shot('wjdsolo-card');
+      await evaluate(`(() => { const A = window.__driller.app; A.storeProgressions(A.saved.filter((p) => !p.wjd)); })()`);
+    }
+    check(ok, `wjdsolo: Solos lists the WJD; Bag's Groove opens with its solo (badge, card, 175 bpm, Lines · solo), note for note; Stitched and back: ${JSON.stringify(r)}`);
   });
 
   // Lines · Invented solo from real bars: the stitches under the bars (a colour per source, notches and gaps at the

@@ -79,8 +79,18 @@ interface Unit {
   takes: (Take | undefined)[];
 }
 
-/** A unit's first beats as they fill a cell: its notes there, their range, whether its phrase ends there. */
-interface Take { nc: number; pmin: number; pmax: number; pmean: number; ends: boolean; cut: boolean }
+/**
+ * A unit's first beats as they fill a cell: its notes there, their range, whether its phrase ends there; and the
+ * phrases inside it, by the solo's phrase rule (`phraseBreak`): the notes before its first break (`head`: all of them
+ * if it has none), after its last (`tail`), the whole phrases between (`inner`) and the rests at its breaks (`rests`).
+ */
+interface Take {
+  nc: number; pmin: number; pmax: number; pmean: number; ends: boolean; cut: boolean;
+  head: number; tail: number; inner: number[]; rests: number[];
+}
+
+/** The solo's phrase rule (as `stitchSolo` marks phrases): a new one after a 3/4-beat rest, or a 1/4-beat one where its player started one. */
+const phraseBreak = (gap: number, ps: boolean) => gap >= 0.75 || (ps && gap >= 0.25);
 
 function takeOf(bank: StitchBank, i: number, k: number): Take {
   const u = bank.units[i];
@@ -93,7 +103,15 @@ function takeOf(bank: StitchBank, i: number, k: number): Take {
   if (nc) { pmin = Infinity; pmax = -Infinity; for (let j = u.n0; j < u.n0 + nc; j++) { const p = N.pitch[j]; pmin = Math.min(pmin, p); pmax = Math.max(pmax, p); sum += p; } }
   // cut: its phrase ends there if the note after the cut starts one (or there's none left in the bar and it ended)
   const ends = !cut ? u.ends : nc < u.nc ? !!N.ps[u.n0 + nc] : u.ends;
-  t = { nc, pmin, pmax, pmean: nc ? sum / nc : 0, ends, cut };
+  // its phrases: breaks between its notes (each held at most to the next)
+  const brks: number[] = [], rests: number[] = [];
+  for (let j = u.n0 + 1; j < u.n0 + nc; j++) {
+    const prev = N.p12[j - 1] / 12, gap = N.p12[j] / 12 - (prev + Math.min(N.dur[j - 1] / 96, N.p12[j] / 12 - prev));
+    if (phraseBreak(gap, !!N.ps[j])) { brks.push(j - u.n0); rests.push(gap); }
+  }
+  const head = brks.length ? brks[0] : nc, tail = brks.length ? nc - brks[brks.length - 1] : nc;
+  const inner = brks.slice(1).map((b, x) => b - brks[x]);
+  t = { nc, pmin, pmax, pmean: nc ? sum / nc : 0, ends, cut, head, tail, inner, rests };
   u.takes[k] = t;
   return t;
 }
@@ -114,6 +132,12 @@ export interface StitchBank {
   pu: Uint8Array;
   nb: Uint8Array;
   strong: Uint8Array;
+  /**
+   * How rare each breath and phrase length is in real 4/4 solos (by the solo's phrase rule), as a cost: -ln(p / p of
+   * the commonest). `rest[b]`: a rest of b quarter beats (the last bin: 8 beats or more); `notes[n]`: a phrase of n
+   * notes (the last: 48 or more). For `StitchStyle.breath` 'natural'.
+   */
+  breath: { rest: number[]; notes: number[] };
 }
 
 // ------------------------------------------------------------------ the jazz words
@@ -305,9 +329,30 @@ export function prepareStitch(data: StitchData): StitchBank {
       strong[k] = N.p12[k] % 12 === 0 || N.dur[k] >= 72 ? 1 : 0;
     }
   }
+  // real players' breaths and phrase lengths (4/4 solos, their bars in a row)
+  const restN = new Array<number>(33).fill(0), notesN = new Array<number>(49).fill(0);
+  {
+    let solo = -1, off = 0, prevOn = 0, prevDur = 0, len = 0, fourFour = false;
+    const close = () => { if (len && fourFour) notesN[Math.min(48, len)]++; len = 0; };
+    for (const u of units) {
+      if (u.solo !== solo) { close(); solo = u.solo; off = 0; fourFour = true; prevOn = -1; }
+      if (u.beats !== 4) fourFour = false;
+      for (let k = u.n0; k < u.n0 + u.nc; k++) {
+        const on = off + N.p12[k] / 12;
+        if (prevOn >= 0) {
+          const gap = on - (prevOn + Math.min(prevDur, on - prevOn));
+          if (phraseBreak(gap, !!N.ps[k])) { close(); if (fourFour) restN[Math.min(32, Math.round(gap * 4))]++; }
+        }
+        len++; prevOn = on; prevDur = N.dur[k] / 96;
+      }
+      off += u.beats;
+    }
+    close();
+  }
+  const costs = (n: number[]) => { const top = Math.max(...n) + 1; return n.map((x) => Math.max(0, -Math.log((x + 1) / top))); };
   const mainStyle = (p: string) => [...(styleOf.get(p) ?? new Map<string, number>())].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   return {
-    data, units, index, langMid, pu, nb, strong,
+    data, units, index, langMid, pu, nb, strong, breath: { rest: costs(restN), notes: costs(notesN) },
     players: [...byPlayer].map(([name, bars]) => ({ name, bars, style: mainStyle(name) })).sort((a, b) => a.name.localeCompare(b.name)),
     eras: [...byEra].map(([name, bars]) => ({ name, bars })).sort((a, b) => b.bars - a.bars),
   };
@@ -389,13 +434,24 @@ export interface StitchStyle {
    * fall outside the scale into it (`Stitched.fitted`), leaving passing, chromatic and altered notes as they were.
    */
   fit: FitMode;
+  /**
+   * How the solo breathes. 'classic': as the generator was tuned (a phrase ends after a beat's rest, a breath under a
+   * beat and a half costs). 'natural': phrases end as the solo marks them (a 3/4-beat rest, or a 1/4 where the player
+   * started one) and each breath and each phrase's length costs as rare as it is in real solos (`StitchBank.breath`),
+   * so quick breaths and short phrases come in as often as players play them.
+   */
+  breath?: Breath;
 }
+export type Breath = 'classic' | 'natural';
+export const BREATHS: readonly Breath[] = ['classic', 'natural'];
+/** How much the real players' breath and phrase-length costs count, with breath 'natural'. */
+export const BREATH_WEIGHT = { rest: 0.6, length: 1 } as const;
 export type FitMode = 'regular' | 'fit';
 export const FIT_MODES: readonly FitMode[] = ['regular', 'fit'];
 /** A stored fit mode, including the three of before: As played and Fit are Regular now, Adjust is Fit. */
 export const fitModeOf = (v: unknown): FitMode => (v === 'fit' || v === 'adapt' ? 'fit' : 'regular');
 
-export const DEFAULT_STITCH_STYLE: StitchStyle = { favour: [], avoid: [], eras: [], players: [], language: 0.5, run: 4, busy: 0.5, phrase: 14, fit: 'regular' };
+export const DEFAULT_STITCH_STYLE: StitchStyle = { favour: [], avoid: [], eras: [], players: [], language: 0.5, run: 4, busy: 0.5, phrase: 14, fit: 'regular', breath: 'classic' };
 
 export interface StitchOptions {
   target: TargetBar[];
@@ -478,6 +534,8 @@ interface State {
   phraseBeats: number;
   /** Its unit filled the cell whole (a run from its source may go on into the next bar). */
   full: boolean;
+  /** The notes of the phrase still open (breath 'natural'). */
+  phraseNotes: number;
 }
 /** pitch, abs12, quality, root */
 type TailNote = [number, number, string, number];
@@ -539,6 +597,11 @@ export function stitch(bank: StitchBank, o: StitchOptions): [number, number][] {
   const density = 0.06 + (st.busy - 0.5) * 0.5;
   const restShift = (0.5 - st.busy) * 0.8; // a bar's rest is cheaper the more space is wanted
   const maxRun = st.run, maxPhrase = st.phrase;
+  const natural = st.breath === 'natural';
+  const B = bank.breath;
+  /** A breath of this many beats, a phrase of this many notes: as rare as in real solos. */
+  const restCost = (gap: number) => BREATH_WEIGHT.rest * B.rest[Math.max(1, Math.min(32, Math.round(gap * 4)))];
+  const lenCost = (n: number) => (n > 0 ? BREATH_WEIGHT.length * B.notes[Math.min(48, n)] : 0);
   const random = rng(o.seed * 7919 + 17);
   const gumbel = () => -Math.log(-Math.log(Math.max(1e-12, random())));
   const mid = (o.lo + o.hi) / 2;
@@ -625,7 +688,7 @@ export function stitch(bank: StitchBank, o: StitchOptions): [number, number][] {
 
   let beams: State[] = [{
     cost: 0, parent: null, unit: -1, tr: 0, lastPitch: null, lastEnd: -99, lastOn: -99, prevPitch: null, prevOn: -99,
-    openEnd: false, tail: [], pending: null, run: 0, phraseBeats: 0, full: true,
+    openEnd: false, tail: [], pending: null, run: 0, phraseBeats: 0, full: true, phraseNotes: 0,
   }];
   for (let t = 0; t < o.target.length; t++) {
     const { root: r0, fam, rel, start, beats: K } = o.target[t];
@@ -686,7 +749,22 @@ export function stitch(bank: StitchBank, o: StitchOptions): [number, number][] {
           if (!empty) {
             const on = start + g0;
             const gap = on - s.lastEnd;
-            if (gap < 1 && s.lastPitch !== null) { // same phrase: the join must be smooth
+            const samePhrase = s.lastPitch !== null && (natural ? !phraseBreak(gap, !!N.ps[u.n0]) : gap < 1);
+            if (natural) {
+              // the breaths inside this bar, and the phrases it closes or holds whole, as rare as players have them. The
+              // open phrase is charged as it grows (its cost so far, `lenCost(phraseNotes)`, is in the state's cost), so
+              // the beam feels a phrase running long while it runs, not only when it ends
+              for (const r of tk.rests) c += restCost(r);
+              let closed = 0;
+              if (tk.rests.length) {
+                closed += lenCost(samePhrase ? s.phraseNotes + tk.head : tk.head);
+                if (!samePhrase) closed += lenCost(s.phraseNotes);
+                for (const n of tk.inner) closed += lenCost(n);
+              } else if (!samePhrase) closed += lenCost(s.phraseNotes);
+              const open = tk.rests.length ? tk.tail : samePhrase ? s.phraseNotes + tk.nc : tk.nc;
+              c += closed + lenCost(open) - lenCost(s.phraseNotes);
+            }
+            if (samePhrase && s.lastPitch !== null) { // same phrase: the join must be smooth
               if (!cont) {
                 const pu = units[prevI!];
                 const p0 = N.pitch[u.n0] + tr;
@@ -703,7 +781,8 @@ export function stitch(bank: StitchBank, o: StitchOptions): [number, number][] {
               phraseBeats += K;
             } else { // a new phrase: it should start like one, and the last one should have ended
               c += N.ps[u.n0] ? 0 : 0.9;
-              c += gap < 1.5 && s.lastPitch !== null ? 1 : 0; // a breath, at least
+              if (natural) { if (s.lastPitch !== null) c += restCost(gap); } // the breath (the phrase it ended: above)
+              else c += gap < 1.5 && s.lastPitch !== null ? 1 : 0; // a breath, at least
               c += s.openEnd ? 1.2 : 0;
               phraseBeats = K - g0;
             }
@@ -714,7 +793,8 @@ export function stitch(bank: StitchBank, o: StitchOptions): [number, number][] {
             lp = N.pitch[kl] + tr;
             lon = start + N.p12[kl] / 12;
           } else {
-            c += (phraseBeats < 6 ? 0.3 : -0.2) - restShift; // a bar's rest: good after a phrase
+            // a bar's rest: good after a phrase ('natural': the phrase it ends is charged already, the breath is where the next starts)
+            c += natural ? -restShift : (phraseBeats < 6 ? 0.3 : -0.2) - restShift;
             c += s.openEnd && s.lastEnd > start - 1 ? 1.2 : 0;
             end = s.lastEnd; lp = s.lastPitch; lon = s.lastOn;
             phraseBeats = 0;
@@ -731,15 +811,18 @@ export function stitch(bank: StitchBank, o: StitchOptions): [number, number][] {
               }
               notesOf.set(k, mine);
             }
-            const joined = s.tail.length > 0 && start + g0 - s.lastEnd < 1;
+            const joined = s.tail.length > 0 && (natural ? s.lastPitch !== null && !phraseBreak(start + g0 - s.lastEnd, !!N.ps[u.n0]) : start + g0 - s.lastEnd < 1);
             if (joined && !cont) pending = [[...s.tail, ...mine.slice(0, 6)], s.tail.length];
             tail = [...(joined ? s.tail : []), ...mine].slice(-6);
           }
+          // the phrase still open after this bar: its tail, or (no break in it) what came before and all of it
+          const phraseNotes = empty ? 0 : tk.rests.length ? tk.tail
+            : s.lastPitch !== null && !phraseBreak(start + g0 - s.lastEnd, !!N.ps[u.n0]) ? s.phraseNotes + tk.nc : tk.nc;
           let pp: number | null, pon: number, openEnd: boolean;
           if (empty) { pp = s.prevPitch; pon = s.prevOn; openEnd = false; }
           else if (tk.nc > 1) { const k2 = u.n0 + tk.nc - 2; pp = N.pitch[k2] + tr; pon = start + N.p12[k2] / 12; openEnd = !tk.ends; }
           else { pp = s.lastPitch; pon = s.lastOn; openEnd = !tk.ends; }
-          next.push({ cost: s.cost + c, parent: s, unit: i, tr, lastPitch: lp, lastEnd: end, lastOn: lon, prevPitch: pp, prevOn: pon, openEnd, tail, pending, run, phraseBeats, full: !tk.cut });
+          next.push({ cost: s.cost + c, parent: s, unit: i, tr, lastPitch: lp, lastEnd: end, lastOn: lon, prevPitch: pp, prevOn: pon, openEnd, tail, pending, run, phraseBeats, full: !tk.cut, phraseNotes });
         }
       }
     }
