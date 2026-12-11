@@ -8,7 +8,8 @@ export interface NoteInputHandlers {
 
 export interface MidiDevice { id: string; name: string }
 /** `devices` are the inputs; `outputs` what notes can be sent to. */
-export interface MidiStatus { state: 'ok' | 'none' | 'unsupported' | 'blocked'; devices: MidiDevice[]; outputs: MidiDevice[] }
+/** `insecure`: the page isn't on https or this computer (127.0.0.1, localhost), where browsers hide Web MIDI. */
+export interface MidiStatus { state: 'ok' | 'none' | 'unsupported' | 'insecure' | 'blocked'; devices: MidiDevice[]; outputs: MidiDevice[] }
 
 export class MidiInput {
   private access: MIDIAccess | null = null;
@@ -22,7 +23,7 @@ export class MidiInput {
   constructor(private handlers: NoteInputHandlers, private onStatus: (s: MidiStatus) => void) {}
 
   async init(): Promise<void> {
-    if (!navigator.requestMIDIAccess) { this.onStatus({ state: 'unsupported', devices: [], outputs: [] }); return; }
+    if (!navigator.requestMIDIAccess) { this.onStatus({ state: window.isSecureContext === false ? 'insecure' : 'unsupported', devices: [], outputs: [] }); return; }
     try {
       this.access = await navigator.requestMIDIAccess();
     } catch {

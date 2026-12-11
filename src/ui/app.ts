@@ -746,13 +746,15 @@ export class App {
     const text = {
       ok: 'MIDI inputs: ' + s.devices.map((d) => d.name).join(', '),
       none: 'MIDI: no device found (computer keys work)',
-      unsupported: 'Web MIDI not supported here, use Chrome or Edge',
+      unsupported: 'Web MIDI not supported here (Safari and Firefox): use Chrome, Edge or Brave',
+      insecure: `MIDI needs a secure address: open http://127.0.0.1:${location.port || '8765'} on this computer (or the https address), not ${location.host}`,
       blocked: 'MIDI blocked: allow it in site settings',
     }[s.state];
     const short = {
       ok: midiInputLabel(s.devices, this.midi.selected, this.midi.active),
       none: 'No MIDI',
       unsupported: 'No Web MIDI',
+      insecure: 'MIDI: use 127.0.0.1',
       blocked: 'MIDI blocked',
     }[s.state];
     pill.innerHTML = '<span class="dot"></span><span class="midi-name"></span>';
