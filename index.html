@@ -68,6 +68,8 @@
     <button type="button" id="hdrSong" class="hs-song" aria-haspopup="dialog" aria-expanded="false" data-tip="The changes and their key: click to pick others, change the key or edit the chords"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-wjd" id="hdrWjd" hidden data-tip="This chart comes with its solo, transcribed by the Weimar Jazz Database: Lines · Generate solo plays it">solo</span><span class="hs-key" id="hdrKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
     <div id="songPop" class="card popover song-pop" role="dialog" aria-label="Changes" hidden>
       <div class="sp-head"><span class="sp-ico" data-icon="bars"></span><h3>Changes</h3><span class="help">the chords you play over, and their key</span></div>
+        <label class="row sp-keyrow" id="writtenRow" hidden title="The key the chords are written in"><span>Written in</span><select id="writtenKey"></select></label>
+        <label class="row sp-keyrow" title="The key to play in"><span>Key</span><select id="key"></select></label>
         <div class="row preset-row"><select id="preset" aria-label="Progression" hidden></select>
           <div class="seg sp-src" role="group" aria-label="Which charts"><button type="button" id="spMine" aria-pressed="true" data-tip="Your saved charts, the built-in progressions and the Custom chart">My sheets</button><button type="button" id="spStd" aria-pressed="false" data-tip="The standards in the iReal Pro playlist you loaded: click one to open it">Standards</button><button type="button" id="spSolos" aria-pressed="false" data-tip="Real solos, transcribed note for note by the Weimar Jazz Database: open one to learn it over its changes">Solos</button></div>
           <span id="progActions" class="icon-actions">
@@ -80,10 +82,24 @@
             <button id="progDelete" class="icon-btn danger" data-icon="trash" title="Delete" aria-label="Delete"></button>
           </span></div>
         <input type="search" id="spSearch" class="sp-search" placeholder="Search" autocomplete="off" aria-label="Search charts">
+        <div id="spSoloOpts" class="sp-opts" hidden>
+          <label title="Order the solos by"><span>Sort</span><select id="spSort" aria-label="Sort solos"></select></label>
+          <label title="Only this instrument"><span>Instrument</span><select id="spInst" aria-label="Filter by instrument"></select></label>
+          <label title="Only this player"><span>Player</span><select id="spPlayer" aria-label="Filter by player"></select></label>
+          <label title="Only this era (WJD's style for the solo)"><span>Era</span><select id="spEra" aria-label="Filter by era"></select></label>
+          <label title="Only this tempo range"><span>Tempo</span><select id="spTempo" aria-label="Filter by tempo"></select></label>
+          <button type="button" id="spOptsClear" class="sp-clear" title="Clear: every solo, in player order" aria-label="Clear the sort and filters" hidden>×</button>
+        </div>
+        <div id="spStdOpts" class="sp-opts" hidden>
+          <label title="Order the songs by"><span>Sort</span><select id="stdSort" aria-label="Sort songs"></select></label>
+          <label title="Only this style"><span>Style</span><select id="stdStyle" aria-label="Filter by style"></select></label>
+          <label title="Only this composer"><span>Composer</span><select id="stdComposer" aria-label="Filter by composer"></select></label>
+          <label title="Only this key, or any major or minor key"><span>Key</span><select id="stdKey" aria-label="Filter by key"></select></label>
+          <label title="Only this form length (bars, repeats played out)"><span>Length</span><select id="stdBars" aria-label="Filter by length"></select></label>
+          <button type="button" id="stdOptsClear" class="sp-clear" title="Clear: every song, by title" aria-label="Clear the sort and filters" hidden>×</button>
+        </div>
         <ul id="spList" class="irl-list sp-list" role="listbox" aria-label="Charts"></ul>
-        <div id="spStdEmpty" class="help sp-empty" hidden><p>No iReal Pro playlist loaded yet.</p><button type="button" id="spGet" class="primary">Open iReal Pro's playlists</button></div>
-        <label class="row" id="writtenRow" hidden title="The key the chords are written in"><span>Written in</span><select id="writtenKey"></select></label>
-        <label class="row" title="The key to play in"><span>Key</span><select id="key"></select></label>
+        <div id="spStdEmpty" class="help sp-empty" hidden><p id="spStdMsg" aria-live="polite">Getting Jazz 1460 from irealpro.com…</p><button type="button" id="spGet" class="primary" hidden>Try again</button></div>
         <form id="progNameRow" class="prog-name" hidden>
           <input id="progName" type="text" maxlength="60" placeholder="Name" aria-label="Progression name" autocomplete="off">
           <button id="progNameOk" type="submit">Save</button>

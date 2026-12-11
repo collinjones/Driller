@@ -1727,6 +1727,15 @@ header .hdr-transport { margin-left: auto; } /* wrapped to a row of its own, Sta
 .song-pop .sp-ico svg { width: 15px; height: 15px; }
 .song-pop .preset-row .sp-src { flex: 1; margin: 0; }
 .song-pop .sp-search { width: 100%; box-sizing: border-box; margin: 2px 0 6px; padding: 6px 10px; border-radius: 8px; }
+.song-pop .sp-opts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 6px; margin: 0 0 6px; }
+.song-pop .sp-opts[hidden] { display: none; }
+.song-pop .sp-opts label { display: flex; flex-direction: column; gap: 1px; flex: 1 1 60px; min-width: 0; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+.song-pop .sp-opts select { width: 100%; max-width: none; min-width: 0; font-size: 12px; padding: 2px 4px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.song-pop .sp-opts select.set { border-color: var(--accent); }
+.song-pop .sp-opts .sp-clear { flex: none; width: 24px; height: 23px; padding: 0; font-size: 15px; line-height: 1; }
+.sp-list li.sp-plrow { padding-top: 3px; padding-bottom: 3px; }
+.sp-list li.sp-plrow .sp-pl { max-width: 60%; font-size: 12px; font-weight: 700; padding: 1px 4px; text-transform: none; letter-spacing: 0; }
+.song-pop .sp-opts select:disabled { opacity: .6; }
 .song-pop .sp-list { flex: none; height: min(340px, 45vh); margin-bottom: 8px; }
 .sp-list li.sp-group { cursor: default; flex-direction: row; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 10px 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); background: var(--panel2); position: sticky; top: 0; z-index: 1; }
 .sp-list li.sp-group:hover { background: var(--panel2); }

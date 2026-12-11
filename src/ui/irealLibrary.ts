@@ -1,12 +1,15 @@
 // iReal Pro songs: a playlist (one of iReal Pro's main playlists, or an irealb:// link pasted or dropped) browsed and searched, each song
 // shown as a lead sheet as the app reads it, and opened as one of the player's progressions.
 // The reading is core/ireal; this is the dialog and the sheet. The last playlist loaded is kept for next time.
+import { parseChartText } from '../core/chart';
 import { irealLinks, irealToChartText, parseIReal, type IRealLinkInfo, type IRealPlaylist, type IRealSong } from '../core/ireal';
 import { noteLbl, pretty } from './format';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const STORE = 'driller-ireal';
+/** The main playlists' names and sizes, kept so the Standards list can offer them before the page is fetched again. */
+const MAIN_STORE = 'driller-ireal-main';
 /** A mouse, not a finger: focusing the search is welcome (on a phone it would bring up the keyboard). */
 const FINE = () => matchMedia('(pointer: fine)').matches;
 /** iReal Pro's page of its main playlists (Jazz 1460, Brazilian 220, Latin 50, Blues 50, Pop 400, Country 50), each a link. */
@@ -84,7 +87,7 @@ export function sheetHtml(text: string): string {
 }
 
 /** "C", "Am" as the sidebar writes keys: "C", "A minor". */
-const keyName = (k: string): string => (k.endsWith('m') ? `${noteLbl(k.slice(0, -1))} minor` : noteLbl(k));
+export const keyName = (k: string): string => (k.endsWith('m') ? `${noteLbl(k.slice(0, -1))} minor` : noteLbl(k));
 
 /** A song's line under its title: composer, key, style. */
 export const songSub = (s: IRealSong): string => [s.composer, s.key && keyName(s.key), s.style].filter(Boolean).join(' · ');
@@ -175,7 +178,103 @@ export class IRealLibrary {
 
   /** iReal Pro's main playlists, once fetched; and whether their row is up. */
   private main: IRealLinkInfo[] | null = null;
+  private mainP: Promise<IRealLinkInfo[]> | null = null;
+  /** Bumped by resetMain: a fetch from before it lands nowhere. */
+  private mainGen = 0;
+
+  /** Forget the main playlists (and any fetch of them under way), as on a page that hasn't asked yet. */
+  resetMain(): void { this.mainGen++; this.main = null; this.mainP = null; this.mainState = 'idle'; }
   private mainWanted = false;
+  /** Fetching the main playlists for the Standards list ('loading'), or that failed ('error'). */
+  mainState: 'idle' | 'loading' | 'error' = 'idle';
+
+  /** The main playlists' names and sizes: as fetched, else as kept from the last time. */
+  get mainNames(): { name: string; count: number }[] {
+    if (this.main) return this.main.map(({ name, count }) => ({ name, count }));
+    try { return JSON.parse(localStorage.getItem(MAIN_STORE) ?? '[]') as { name: string; count: number }[]; } catch { return []; }
+  }
+
+  /** iReal Pro's main playlists, fetched once (one fetch at a time; a failure lets the next call try again). */
+  fetchMain(): Promise<IRealLinkInfo[]> {
+    if (this.main) return Promise.resolve(this.main);
+    const gen = this.mainGen;
+    this.mainP ??= mainPage().then((page) => {
+      const found = irealLinks(page);
+      if (!found.length) throw new Error('no playlists');
+      if (gen === this.mainGen) {
+        this.main = found;
+        try { localStorage.setItem(MAIN_STORE, JSON.stringify(this.mainNames)); } catch { /* not kept */ }
+      }
+      return found;
+    }).finally(() => { if (gen === this.mainGen) this.mainP = null; });
+    return this.mainP;
+  }
+
+  /** One of the main playlists by name, fetched if need be, loaded. For the Standards list. */
+  async loadMain(name: string): Promise<boolean> {
+    this.mainState = 'loading';
+    this.onChange();
+    try {
+      const pl = (await this.fetchMain()).find((p) => p.name === name);
+      this.mainState = 'idle';
+      return pl ? this.load(pl.link, pl.name) : (this.onChange(), false);
+    } catch {
+      this.mainState = 'error';
+      this.onChange();
+      return false;
+    }
+  }
+
+  /** Jazz 1460 (the first main playlist if there's no Jazz), when no playlist is loaded yet. */
+  async loadDefault(): Promise<void> {
+    if (this.list || this.mainState === 'loading') return;
+    const gen = this.mainGen;
+    this.mainState = 'loading';
+    this.onChange();
+    try {
+      const all = await this.fetchMain();
+      if (gen !== this.mainGen) return; // reset meanwhile
+      this.mainState = 'idle';
+      const pl = all.find((p) => /^jazz/i.test(p.name)) ?? all[0];
+      if (!this.list) this.load(pl.link, pl.name); // a playlist loaded meanwhile (pasted, picked) stays
+      else this.onChange();
+    } catch {
+      if (gen !== this.mainGen) return;
+      this.mainState = 'error';
+      this.onChange();
+    }
+  }
+
+  /** Each song's length in bars (repeats played out; 0: unreadable), for the playlist loaded; null while being counted. */
+  bars(): Int16Array | null {
+    const list = this.list;
+    if (!list) return null;
+    const done = this.counted.get(list);
+    if (done) return done;
+    if (this.counting !== list) this.countBars(list);
+    return null;
+  }
+  private counted = new WeakMap<IRealPlaylist, Int16Array>();
+  private counting: IRealPlaylist | null = null;
+  /** The lengths counted a few songs at a time while the page is idle (a quarter second for Jazz 1460, all at once). */
+  private countBars(list: IRealPlaylist): void {
+    this.counting = list;
+    const out = new Int16Array(list.songs.length);
+    let i = 0;
+    const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 200 }) : setTimeout(f, 0));
+    const step = () => {
+      if (this.counting !== list) return; // another playlist since
+      const until = performance.now() + 8;
+      for (; i < out.length && performance.now() < until; i++) {
+        try { out[i] = parseChartText(irealToChartText(list.songs[i].music)).bars.length; } catch { out[i] = 0; }
+      }
+      if (i < out.length) { idle(step); return; }
+      this.counted.set(list, out);
+      this.counting = null;
+      if (this.list === list) this.onChange();
+    };
+    idle(step);
+  }
 
   private async showMain(): Promise<void> {
     this.mainWanted = true;
@@ -185,10 +284,7 @@ export class IRealLibrary {
     if (!this.main) {
       msg.textContent = 'Getting the playlists from irealpro.com…';
       list.innerHTML = '';
-      try {
-        const found = irealLinks(await mainPage());
-        if (found.length) this.main = found;
-      } catch { /* offline, or a browser refusing the page: said below */ }
+      try { await this.fetchMain(); } catch { /* offline, or a browser refusing the page: said below */ }
       if (!this.main) {
         msg.textContent = '';
         row.hidden = true;

@@ -25,10 +25,22 @@ export interface WjdSolo {
 
 const INSTRUMENTS: Record<string, string> = {
   ts: 'tenor sax', as: 'alto sax', ss: 'soprano sax', bs: 'baritone sax', tp: 'trumpet', cor: 'cornet', tb: 'trombone',
-  cl: 'clarinet', bcl: 'bass clarinet', vib: 'vibes', p: 'piano', g: 'guitar',
+  cl: 'clarinet', bcl: 'bass clarinet', vib: 'vibes', p: 'piano', g: 'guitar', 'ts-c': 'C-melody sax',
 };
 /** The instrument's name in words ('ts' → 'tenor sax'). */
 export const instrumentName = (code: string): string => INSTRUMENTS[code] ?? code;
+
+/**
+ * The mixer's melody sound nearest the instrument (engine/audio LEAD_VOICES): the saxes (and the low reed, the bass
+ * clarinet) a tenor; the brass a trumpet; the clarinet, a high reed without a sax's buzz, the flute; vibes, guitar and
+ * piano the electric piano.
+ */
+export function soloVoice(code: string): 'piano' | 'tenor' | 'trumpet' | 'flute' {
+  if (/^(ts|as|ss|bs|bcl)/.test(code)) return 'tenor';
+  if (code === 'tp' || code === 'cor' || code === 'tb') return 'trumpet';
+  if (code === 'cl') return 'flute';
+  return 'piano';
+}
 
 /** How a chart names a WJD solo: "performer|title|tempo". */
 export const soloKey = (performer: string, title: string, tempo: number): string => `${performer}|${title}|${Math.round(tempo * 10) / 10}`;
@@ -49,6 +61,50 @@ export function wjdSolos(bank: StitchBank): WjdSolo[] {
   });
   for (const s of out) if (s.first < 0) s.playable = false;
   return out;
+}
+
+/** WJD's styles, oldest first: the eras the solos come from. */
+export const ERAS = ['SWING', 'BEBOP', 'COOL', 'HARDBOP', 'POSTBOP'] as const;
+const ERA_NAMES: Record<string, string> = { SWING: 'Swing', BEBOP: 'Bebop', COOL: 'Cool', HARDBOP: 'Hard bop', POSTBOP: 'Post-bop' };
+/** A WJD style in words ('HARDBOP' → 'Hard bop'). */
+export const eraName = (style: string): string => ERA_NAMES[style] ?? style;
+const eraRank = (style: string) => { const i = (ERAS as readonly string[]).indexOf(style); return i < 0 ? ERAS.length : i; };
+
+/** Tempo bands, as a player picks a tune by feel: [label, lowest bpm, below this bpm]. */
+export const TEMPO_BANDS: readonly (readonly [string, number, number])[] = [
+  ['Ballad (under 100)', 0, 100], ['Medium (100–159)', 100, 160], ['Up (160–239)', 160, 240], ['Burning (240+)', 240, Infinity],
+];
+
+/** Whether the solo's tempo, as the list shows it (whole bpm), is in the band. */
+export const inBand = (s: WjdSolo, band: readonly [string, number, number]): boolean => { const t = Math.round(s.tempo); return t >= band[1] && t < band[2]; };
+
+/** How the Solos list can be ordered. */
+export type SoloSort = 'performer' | 'title' | 'tempo' | 'tempo-desc' | 'instrument' | 'era' | 'bars';
+export const SOLO_SORTS: readonly (readonly [SoloSort, string])[] = [
+  ['performer', 'Player'], ['title', 'Title'], ['tempo', 'Tempo: slow first'], ['tempo-desc', 'Tempo: fast first'],
+  ['instrument', 'Instrument'], ['era', 'Era: oldest first'], ['bars', 'Length: shortest first'],
+];
+
+/** What the Solos list keeps: each field empty for any. `tempo` is an index into TEMPO_BANDS. */
+export interface SoloFilter { instrument?: string; performer?: string; era?: string; tempo?: number }
+
+/** The solos the filter keeps, in the order asked; ties fall back to player, title, then tempo. */
+export function filterSortSolos(solos: readonly WjdSolo[], f: SoloFilter, sort: SoloSort): WjdSolo[] {
+  const band = f.tempo !== undefined ? TEMPO_BANDS[f.tempo] : undefined;
+  const kept = solos.filter((s) => (!f.instrument || s.instrument === f.instrument) && (!f.performer || s.performer === f.performer)
+    && (!f.era || s.style === f.era) && (!band || inBand(s, band)));
+  const base = (a: WjdSolo, b: WjdSolo) => a.performer.localeCompare(b.performer) || a.title.localeCompare(b.title) || a.tempo - b.tempo;
+  const by: Record<SoloSort, (a: WjdSolo, b: WjdSolo) => number> = {
+    performer: () => 0,
+    title: (a, b) => a.title.localeCompare(b.title),
+    tempo: (a, b) => a.tempo - b.tempo,
+    'tempo-desc': (a, b) => b.tempo - a.tempo,
+    instrument: (a, b) => instrumentName(a.instrument).localeCompare(instrumentName(b.instrument)),
+    era: (a, b) => eraRank(a.style) - eraRank(b.style),
+    bars: (a, b) => a.bars - b.bars,
+  };
+  const cmp = by[sort] ?? by.performer;
+  return kept.sort((a, b) => cmp(a, b) || base(a, b));
 }
 
 /** The solo a chart names (its `soloKey`), if the bank has it. */

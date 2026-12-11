@@ -13,7 +13,7 @@ import { createSolo, getSoloDrill, isSoloDrill, SOLO_DRILLS, soloFromChoruses, t
 import { notateSolo, scorePerLine, wordSpans, type NotationBar } from '../core/notation';
 import { drawScore, loadVexFlow, scoreWidth, type ScoreLayout } from './notation';
 import { RealBars, REAL_MAX_CHORUSES, soloSig, type PieceMarks, type RealOpts } from './soloReal';
-import { findSolo, instrumentName, soloChartText, soloKeyGuess, type WjdSolo } from '../core/wjdSolos';
+import { ERAS, eraName, filterSortSolos, findSolo, inBand, instrumentName, SOLO_SORTS, soloVoice, soloChartText, soloKeyGuess, TEMPO_BANDS, type SoloFilter, type SoloSort, type WjdSolo } from '../core/wjdSolos';
 import { swingSolo } from '../core/soloSwing';
 import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } from './stitchMessages';
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
@@ -48,7 +48,9 @@ import { ChartBuilder } from './chartBuilder';
 import { ChartView } from './chartView';
 import { changeDetail, changeTip, triadGroup, chartLegend, defaultSelection, keyboardSpan, liveVoicingFigure, miniKeyboard, movementChart, tooltipText } from './report';
 import { abBadge, noteLbl, pretty } from './format';
-import { IRealLibrary, songSub } from './irealLibrary';
+import { IRealLibrary, keyName as songKeyName, songSub } from './irealLibrary';
+import { counted, fillSelect, optionsHtml } from './listOpts';
+import { filterSortSongs, formLengths, keyRank, SONG_SORTS, type SongFilter, type SongSort } from '../core/songList';
 import { hasIRealLink, irealToChartText, looksLikeIReal, type IRealSong } from '../core/ireal';
 import { ruleChips, rulesBody, type RuleSection } from './rules';
 import { gradedBody, gradedRules, gradedStripHtml, type GradedInput } from './graded';
@@ -1693,6 +1695,8 @@ export class App {
     const bpm = Math.min(+slider.max, Math.max(+slider.min, Math.round(solo.tempo)));
     if (bpm !== s.tempo) { slider.value = String(bpm); slider.dispatchEvent(new Event('input')); }
     if (s.instrument === 'piano' && !(s.mode === 'lines' && s.lineKind === 'solo')) { s.lineKind = 'solo'; this.setMode('lines'); }
+    s.leadVoice = soloVoice(solo.instrument); // the solo heard in the nearest sound the mixer has
+    this.showLeadVoice();
     saveSettings(s);
     this.showSolo();
     this.showSummaries();
@@ -1734,6 +1738,61 @@ export class App {
   /** Which list the Changes card shows: the player's sheets, or the standards of the iReal Pro playlist loaded. */
   private songSrc: 'mine' | 'std' | 'solos' = (() => { try { const v = localStorage.getItem('driller-changes-src'); return v === 'std' || v === 'solos' ? v : 'mine'; } catch { return 'mine'; } })();
 
+  /** The Solos list's sort and filters, kept between visits. */
+  private soloOpts: { sort: SoloSort } & SoloFilter = (() => {
+    try { return { sort: 'performer' as SoloSort, ...JSON.parse(localStorage.getItem('driller-solo-list') ?? '{}') }; } catch { return { sort: 'performer' as SoloSort }; }
+  })();
+
+  /** The Solos list's sort and filter menus, filled from the solos (each choice with its count) and set to soloOpts. */
+  private showSoloOpts(ok: readonly WjdSolo[]): void {
+    const o = this.soloOpts, sel = (id: string) => $<HTMLSelectElement>(id);
+    fillSelect(sel('spSort'), optionsHtml(SOLO_SORTS), o.sort, o.sort !== 'performer');
+    fillSelect(sel('spInst'), optionsHtml(counted(ok.map((x) => x.instrument), instrumentName), 'Any'), o.instrument ?? '');
+    fillSelect(sel('spPlayer'), optionsHtml(counted(ok.map((x) => x.performer)), 'Any'), o.performer ?? '');
+    const eras = ERAS as readonly string[];
+    fillSelect(sel('spEra'), optionsHtml(counted(ok.map((x) => x.style), eraName, (a, b) => eras.indexOf(a) - eras.indexOf(b)), 'Any'), o.era ?? '');
+    const bands = TEMPO_BANDS.map((b, i): [string, string] => [String(i), `${b[0]} (${ok.filter((x) => inBand(x, b)).length})`]);
+    fillSelect(sel('spTempo'), optionsHtml(bands, 'Any'), o.tempo === undefined ? '' : String(o.tempo));
+    $('spOptsClear').hidden = o.sort === 'performer' && !o.instrument && !o.performer && !o.era && o.tempo === undefined;
+  }
+
+  /** The Standards list's sort and filters, kept between visits. */
+  private stdOpts: { sort: SongSort } & SongFilter = (() => {
+    try { return { sort: 'title' as SongSort, ...JSON.parse(localStorage.getItem('driller-std-list') ?? '{}') }; } catch { return { sort: 'title' as SongSort }; }
+  })();
+
+  /** The form lengths the Standards list's Length menu offers for this playlist (ones at least 1% of its songs share, two at the least). */
+  private stdLengths(bars: ArrayLike<number> | null, n: number): number[] {
+    return bars ? formLengths(bars, Math.max(2, Math.round(n / 100))).sort((a, b) => a - b) : [];
+  }
+
+  /** The Standards list's sort and filter menus, filled from the playlist (each choice with its count), set to stdOpts. */
+  private showStdOpts(songs: readonly IRealSong[], bars: Int16Array | null): void {
+    const o = this.stdOpts, sel = (id: string) => $<HTMLSelectElement>(id);
+    fillSelect(sel('stdSort'), optionsHtml(SONG_SORTS), o.sort, o.sort !== 'title');
+    fillSelect(sel('stdStyle'), optionsHtml(counted(songs.map((x) => x.style)), 'Any'), o.style ?? '');
+    fillSelect(sel('stdComposer'), optionsHtml(counted(songs.map((x) => x.composer)), 'Any'), o.composer ?? '');
+    const minor = songs.filter((x) => x.key.endsWith('m')).length, major = songs.filter((x) => x.key && !x.key.endsWith('m')).length;
+    const keys: [string, string][] = [['major', `Any major (${major})`], ['minor', `Any minor (${minor})`],
+      ...counted(songs.map((x) => x.key), songKeyName, (a, b) => keyRank(a) - keyRank(b))];
+    fillSelect(sel('stdKey'), optionsHtml(keys, 'Any'), o.key ?? '');
+    const len = sel('stdBars');
+    if (!bars) fillSelect(len, optionsHtml([], 'Counting…'), '', false);
+    else {
+      const lengths = this.stdLengths(bars, songs.length), n = new Map<number, number>();
+      for (const b of bars) n.set(b, (n.get(b) ?? 0) + 1);
+      const other = songs.length - lengths.reduce((a, l) => a + (n.get(l) ?? 0), 0);
+      const items: [string, string][] = lengths.map((l) => [String(l), `${l} bars (${n.get(l)})`]);
+      if (other) items.push(['other', `Other lengths (${other})`]);
+      fillSelect(len, optionsHtml(items, 'Any'), o.bars ?? '');
+    }
+    len.disabled = !bars;
+    $('stdOptsClear').hidden = o.sort === 'title' && !o.style && !o.composer && !o.key && !o.bars;
+  }
+
+  /** Whether the Standards list has asked irealpro.com for the main playlists' names (once a page visit). */
+  private stdNamesAsked = false;
+
   /**
    * The Changes card's list, searched: My sheets (my progressions, the built-ins, the Custom chart; a click picks one, through the
    * hidden #preset select, so everything that drives it still does), or Standards (the iReal playlist's songs; a click opens one,
@@ -1755,8 +1814,23 @@ export class App {
     const empty = std && !list;
     $('spList').hidden = empty;
     $('spStdEmpty').hidden = !empty;
+    $('spStdOpts').hidden = !std || !list;
+    if (empty) {
+      // no playlist yet: Jazz 1460, fetched from irealpro.com; a failure says so, with Try again
+      const st = this.ireal.mainState;
+      if (st === 'idle') void this.ireal.loadDefault();
+      $('spStdMsg').textContent = st === 'error'
+        ? (navigator.onLine === false ? 'No connection: the playlists come from irealpro.com.' : 'Couldn\'t get the playlists from irealpro.com just now.')
+        : 'Getting Jazz 1460 from irealpro.com…';
+      $('spGet').hidden = st !== 'error';
+    } else if (std && !this.ireal.mainNames.length && !this.stdNamesAsked) {
+      // a playlist kept from before the names were: ask for them once, so the menu can offer the others
+      this.stdNamesAsked = true;
+      this.ireal.fetchMain().then(() => this.showSongList(), () => { /* the menu offers the one loaded */ });
+    }
     $<HTMLInputElement>('spSearch').placeholder = std ? 'Search title, composer, style' : solos ? 'Search player, title, instrument' : 'Search my sheets';
     let html = '';
+    $('spSoloOpts').hidden = !solos || !this.real.wjd().length;
     if (solos) {
       const all = this.real.wjd();
       if (!all.length) {
@@ -1764,10 +1838,13 @@ export class App {
         this.real.load().then(() => this.showSongList()).catch((e: Error) => { $('spList').innerHTML = none(e.message); });
       } else {
         const cur = this.savedSelected()?.wjd;
-        const ok = all.filter((x) => x.playable).sort((a, b) => a.performer.localeCompare(b.performer) || a.title.localeCompare(b.title) || a.tempo - b.tempo);
-        const rows = ok.filter((x) => hit(x.performer, x.title, instrumentName(x.instrument), x.style))
-          .map((x) => row(`data-w="${x.id}"`, x.title, `${x.performer} · ${instrumentName(x.instrument)} · ${Math.round(x.tempo)} bpm · ${x.bars} bars`, x.key === cur));
-        const count = words.length ? `${rows.length} of ${ok.length}` : `${ok.length} solos`;
+        const ok = all.filter((x) => x.playable);
+        this.showSoloOpts(ok);
+        const o = this.soloOpts;
+        const filtered = !!(o.instrument || o.performer || o.era || o.tempo !== undefined);
+        const rows = filterSortSolos(ok, o, o.sort).filter((x) => hit(x.performer, x.title, instrumentName(x.instrument), x.style, eraName(x.style)))
+          .map((x) => row(`data-w="${x.id}"`, x.title, `${x.performer} · ${instrumentName(x.instrument)} · ${Math.round(x.tempo)} bpm · ${eraName(x.style)} · ${x.bars} bars`, x.key === cur));
+        const count = words.length || filtered ? `${rows.length} of ${ok.length}` : `${ok.length} solos`;
         html = head(`Weimar Jazz Database · ${count}`) + (rows.length ? rows.join('') : none('No match'));
       }
     } else if (!std) {
@@ -1780,10 +1857,27 @@ export class App {
       if (custom) html += head('Scratch') + custom;
     } else if (list) {
       const cur = this.savedSelected();
-      const rows = list.songs.flatMap((song, i) => (hit(song.title, song.composer, song.style)
-        ? [row(`data-s="${i}"`, song.title, songSub(song), !!cur && (cur.name === song.title || cur.name.startsWith(`${song.title} (`)))] : []));
-      const count = words.length ? `${rows.length} of ${list.songs.length}` : `${list.songs.length} songs`;
-      html = head(`${list.name} · ${count}`, '<button type="button" data-get>Change playlist</button>') + (rows.length ? rows.join('') : none('No match'));
+      const o = this.stdOpts;
+      const bars = this.ireal.bars();
+      this.showStdOpts(list.songs, bars);
+      const filtered = !!(o.style || o.composer || o.key || (o.bars && bars));
+      const order = filterSortSongs(list.songs, o, o.sort, bars, this.stdLengths(bars, list.songs.length));
+      const rows = order.flatMap((i) => {
+        const song = list.songs[i];
+        if (!hit(song.title, song.composer, song.style)) return [];
+        const sub = songSub(song) + (bars?.[i] ? ` · ${bars[i]} bars` : '');
+        return [row(`data-s="${i}"`, song.title, sub, !!cur && (cur.name === song.title || cur.name.startsWith(`${song.title} (`)))];
+      });
+      const count = this.ireal.mainState === 'loading' ? 'Loading…' : words.length || filtered ? `${rows.length} of ${list.songs.length}` : `${list.songs.length} songs`;
+      // the playlist menu: iReal Pro's main playlists (the one loaded picked), and a way to another by its link
+      const names = this.ireal.mainNames;
+      const pls: [string, string][] = names.map((p) => [`m:${p.name}`, p.name]);
+      const isMain = names.some((p) => p.name === list.name);
+      if (!isMain) pls.unshift(['cur', list.name]);
+      pls.push(['dlg', 'Paste or drop a link…']);
+      const menu = `<select data-pl class="sp-pl" aria-label="Playlist" title="Which iReal Pro playlist">`
+        + pls.map(([v, t]) => `<option value="${esc(v)}"${v === (isMain ? `m:${list.name}` : 'cur') ? ' selected' : ''}>${esc(t)}</option>`).join('') + '</select>';
+      html = `<li class="sp-group sp-plrow" role="presentation">${menu}<span>${esc(count)}</span></li>` + (rows.length ? rows.join('') : none('No match'));
     }
     const ul = $('spList');
     if (ul.innerHTML !== html) ul.innerHTML = html;
@@ -1837,6 +1931,19 @@ export class App {
       });
     }
     $('spSearch').addEventListener('input', () => { this.showSongList(); $('spList').scrollTop = 0; });
+    const setSoloOpts = (next: { sort: SoloSort } & SoloFilter) => {
+      this.soloOpts = next;
+      try { localStorage.setItem('driller-solo-list', JSON.stringify(next)); } catch { /* not kept */ }
+      this.showSongList();
+      $('spList').scrollTop = 0;
+    };
+    const readSoloOpts = (): { sort: SoloSort } & SoloFilter => {
+      const v = (id: string) => $<HTMLSelectElement>(id).value || undefined;
+      const tempo = v('spTempo');
+      return { sort: (v('spSort') ?? 'performer') as SoloSort, instrument: v('spInst'), performer: v('spPlayer'), era: v('spEra'), tempo: tempo === undefined ? undefined : +tempo };
+    };
+    for (const id of ['spSort', 'spInst', 'spPlayer', 'spEra', 'spTempo']) $(id).addEventListener('change', () => setSoloOpts(readSoloOpts()));
+    $('spOptsClear').addEventListener('click', () => setSoloOpts({ sort: 'performer' }));
     $('spSearch').addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
@@ -1845,11 +1952,30 @@ export class App {
     });
     $('spList').addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
-      if (t.closest('[data-get]')) { $('irealBtn').click(); return; }
       const li = t.closest<HTMLElement>('li[data-v], li[data-s], li[data-w]');
       if (li) this.pickSongRow(li);
     });
-    $('spGet').addEventListener('click', () => $('irealBtn').click());
+    $('spGet').addEventListener('click', () => { this.ireal.mainState = 'idle'; this.showSongList(); });
+    // the Standards list's playlist menu: a main playlist loads (fetched if need be); "Paste or drop a link…", the dialog
+    $('spList').addEventListener('change', (e) => {
+      const t = e.target as HTMLSelectElement;
+      if (!t.matches('select[data-pl]')) return;
+      const v = t.value;
+      if (v === 'dlg') { this.showSongList(); $('irealBtn').click(); return; }
+      if (v.startsWith('m:')) void this.ireal.loadMain(v.slice(2)).then(() => { $('spList').scrollTop = 0; });
+    });
+    const setStdOpts = (next: { sort: SongSort } & SongFilter) => {
+      this.stdOpts = next;
+      try { localStorage.setItem('driller-std-list', JSON.stringify(next)); } catch { /* not kept */ }
+      this.showSongList();
+      $('spList').scrollTop = 0;
+    };
+    const readStdOpts = (): { sort: SongSort } & SongFilter => {
+      const v = (id: string) => $<HTMLSelectElement>(id).value || undefined;
+      return { sort: (v('stdSort') ?? 'title') as SongSort, style: v('stdStyle'), composer: v('stdComposer'), key: v('stdKey'), bars: v('stdBars') };
+    };
+    for (const id of ['stdSort', 'stdStyle', 'stdComposer', 'stdKey', 'stdBars']) $(id).addEventListener('change', () => setStdOpts(readStdOpts()));
+    $('stdOptsClear').addEventListener('click', () => setStdOpts({ sort: 'title' }));
     this.ireal.onChange = () => this.showSongList();
     this.showSongList();
   }
@@ -4633,11 +4759,14 @@ export class App {
     if (el.style.getPropertyValue('--chart-fill') !== room + 'px') el.style.setProperty('--chart-fill', room + 'px');
   }
 
+  /** The mixer's Melody buttons lit for the sound picked (set by initLeadVoice). */
+  private showLeadVoice = (): void => {};
+
   /** The mixer's Melody sound: the piano or a horn, for Auto-play's line and the solos; a pick plays a short lick in it. */
   private initLeadVoice(): void {
     const box = $('leadVoice');
     box.innerHTML = LEAD_VOICES.map((v) => `<button type="button" data-voice="${v.id}" data-tip="${v.tip}">${v.name}</button>`).join('');
-    const show = () => { for (const b of box.querySelectorAll<HTMLElement>('[data-voice]')) b.setAttribute('aria-pressed', String(b.dataset.voice === this.settings.leadVoice)); };
+    const show = this.showLeadVoice = () => { for (const b of box.querySelectorAll<HTMLElement>('[data-voice]')) b.setAttribute('aria-pressed', String(b.dataset.voice === this.settings.leadVoice)); };
     box.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-voice]');
       if (!b) return;

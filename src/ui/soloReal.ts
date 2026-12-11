@@ -6,11 +6,12 @@
 import type { Chart } from '../core/chart';
 import { DEVICES } from '../core/licks';
 import type { SoloNote } from '../core/solo';
-import { pieceAsPlayed, prepareStitch, stitchSolo, WORDS, type BarSource, type Breath, type FitMode, type PlayedNote, type StitchBank, type StitchData, type StitchStyle, type Stitched, type Word } from '../core/stitch';
-import { retimeBank, tempoCurve, type WjdBeatsData } from '../core/wjdBeats';
+import { pieceAsPlayed, stitchSolo, WORDS, type BarSource, type Breath, type FitMode, type PlayedNote, type StitchBank, type StitchStyle, type Stitched, type Word } from '../core/stitch';
+import { tempoCurve, type WjdBeatsData } from '../core/wjdBeats';
 import { findSolo, soloPicks, wjdSolos, type WjdSolo } from '../core/wjdSolos';
 import { fillIcons } from './icons';
 import type { Settings } from './settings';
+import { loadBankOffPage } from './soloLoad';
 import { eraName } from './stitchMessages';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -149,19 +150,13 @@ export class RealBars {
     return this.last && { stitched: this.last.stitched, sig: this.last.sig };
   }
 
-  /** The bars, loaded once. */
+  /** The bars, loaded once: built in a worker (soloLoad), so the page doesn't stall while they're made ready. */
   load(): Promise<StitchBank> {
     if (this.bank) return Promise.resolve(this.bank);
-    // the beat tracks are a refinement: without them the notes keep their timing as tapped
-    const beats = fetch(new URL(BEATS_DATA_URL, document.baseURI))
-      .then((r) => (r.ok ? r.json() as Promise<WjdBeatsData> : null)).catch(() => null);
-    this.loading ??= fetch(new URL(STITCH_DATA_URL, document.baseURI))
-      .then((r) => { if (!r.ok) throw new Error(`Couldn't load the real bars (${r.status})`); return r.json() as Promise<StitchData>; })
-      .then(async (d) => {
-        const bank = prepareStitch(d);
-        this.beats = await beats;
-        if (this.beats) retimeBank(bank, this.beats);
-        this.bank = bank; this.solos = wjdSolos(bank); this.onLoad?.(); this.fillWho(); $('realCredit').textContent = `Bars from the ${d.credit}.`; return bank;
+    this.loading ??= loadBankOffPage(new URL(STITCH_DATA_URL, document.baseURI).href, new URL(BEATS_DATA_URL, document.baseURI).href)
+      .then(({ bank, beats }) => {
+        this.beats = beats;
+        this.bank = bank; this.solos = wjdSolos(bank); this.onLoad?.(); this.fillWho(); $('realCredit').textContent = `Bars from the ${bank.data.credit}.`; return bank;
       })
       .catch((e: Error) => { this.loading = null; throw e; });
     return this.loading;

@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'breaths', 'wjdsolo', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'stdlist', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'autoplay', 'octave', 'autovel', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitches', 'locks', 'breaths', 'wjdsolo', 'solofilter', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'wizard', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -916,6 +916,7 @@ try {
       const page = '<a href="' + link('Jazz 1460', 3) + '">Jazz 1460</a><a href="' + link('Blues 50', 2) + '">Blues 50</a>';
       const realFetch = window.fetch;
       const out = { urls: [] };
+      window.__driller.app.ireal.resetMain(); // as on a page not yet asked (a fetch from before, under way, lands nowhere)
       // no dev proxy (GitHub Pages): the Worker next, then irealpro.com itself; none answering, a message
       window.fetch = async (url) => { out.tried = [...(out.tried || []), String(url)]; throw new TypeError('Failed to fetch'); };
       $('irealBtn').click(); await sleep(30);
@@ -945,6 +946,66 @@ try {
       `the main playlists listed from irealpro.com: ${JSON.stringify(r)}`);
     check(r.loaded === 'Jazz 1460 3 songs' && r.rowGone && r.second === 'Blues 50' && r.urls.length === 1 && r.real > 1000,
       `a playlist picked loads; the list is fetched once: ${JSON.stringify(r)}`);
+  });
+
+  // Changes › Standards with no playlist yet: Jazz 1460 fetched (stubbed here) and listed, a menu of the main playlists
+  // to switch (Blues loads), sorted and filtered by style, key, composer and form length (counted in the background)
+  await section('stdlist', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (f, n = 200) => { for (let i = 0; i < n && !f(); i++) await sleep(25); return !!f(); };
+      const A = window.__driller.app, L = A.ireal, out = {};
+      const pick = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('change')); };
+      const titles = () => [...$('spList').querySelectorAll('li[data-s] .irl-title')].map((e) => e.textContent);
+      localStorage.removeItem('driller-ireal'); localStorage.removeItem('driller-ireal-main'); localStorage.removeItem('driller-std-list');
+      L.list = null; L.resetMain(); A.stdOpts = { sort: 'title' };
+      const song = (t, c, st, k, m) => [t, c, st, k, 'n', m].join('=');
+      const blues = '[T44F7 |Bb7 |F7 |F7 |Bb7 |Bb7 |F7 |F7 |G-7 |C7 |F7 |C7 Z';
+      const eight = '[T44C^7 |A-7 |D-7 |G7 |C^7 |A-7 |D-7 |G7 Z';
+      const jazz = 'irealbook://' + encodeURIComponent([song('The Zebra', 'Ann Lee', 'Medium Swing', 'C', eight), song('Blue Thing', 'Bob Ray', 'Medium Swing', 'F', blues),
+        song('Autumn Tune', 'Ann Lee', 'Ballad', 'G-', eight), song('Waltz One', 'Cy Doe', 'Waltz', 'Bb', blues)].join('===') + '===Jazz 1460');
+      const bl = 'irealbook://' + encodeURIComponent(song('Only Blues', 'Dee Fox', 'Medium Swing', 'F', blues) + '===Blues 50');
+      const realFetch = window.fetch;
+      let calls = 0, release;
+      const gate = new Promise((r) => { release = r; });
+      window.fetch = async () => { calls++; await gate; return new Response('<a href="' + jazz + '">J</a><a href="' + bl + '">B</a>'); };
+      if ($('songPop').hidden) $('hdrSong').click();
+      $('spMine').click(); $('spStd').click();
+      await sleep(30);
+      out.loading = !$('spStdEmpty').hidden && /Jazz 1460/.test($('spStdMsg').textContent) && $('spGet').hidden;
+      release();
+      out.loaded = await until(() => titles().length === 4);
+      out.order = titles().join('|') === 'Autumn Tune|Blue Thing|Waltz One|The Zebra'; // by title, "The" left off
+      const menu = $('spList').querySelector('select[data-pl]');
+      out.menu = !!menu && [...menu.options].map((o) => o.textContent).join('|') === 'Jazz 1460|Blues 50|Paste or drop a link…' && menu.value === 'm:Jazz 1460';
+      out.opts = !$('spStdOpts').hidden && $('stdStyle').options.length === 4 && $('stdComposer').options.length === 4;
+      pick('stdStyle', 'Medium Swing');
+      out.style = titles().join('|') === 'Blue Thing|The Zebra' && $('spList').querySelector('.sp-plrow span').textContent === '2 of 4';
+      pick('stdStyle', ''); pick('stdKey', 'minor');
+      out.key = titles().join('|') === 'Autumn Tune';
+      pick('stdKey', ''); pick('stdComposer', [...$('stdComposer').options].find((o) => o.textContent.includes('Ann')).value); // iReal's 'Lee Ann' read as 'Ann Lee'
+      out.composer = titles().join('|') === 'Autumn Tune|The Zebra';
+      pick('stdComposer', '');
+      out.counted = await until(() => !$('stdBars').disabled);
+      out.lengths = [...$('stdBars').options].map((o) => o.value).join('|');
+      pick('stdBars', '12');
+      out.bars = titles().join('|') === 'Blue Thing|Waltz One' && /12 bars/.test($('spList').querySelector('li[data-s] .irl-sub').textContent);
+      pick('stdBars', ''); pick('stdSort', 'key');
+      out.sortKey = titles().join('|') === 'The Zebra|Blue Thing|Autumn Tune|Waltz One'; // C, F, Gm, Bb
+      out.clear = !$('stdOptsClear').hidden;
+      $('stdOptsClear').click();
+      out.cleared = $('stdOptsClear').hidden && titles()[0] === 'Autumn Tune';
+      // the menu switches playlists: Blues, without fetching the page again
+      const m2 = $('spList').querySelector('select[data-pl]'); m2.value = 'm:Blues 50'; m2.dispatchEvent(new Event('change', { bubbles: true }));
+      out.switched = await until(() => titles().join() === 'Only Blues') && $('spList').querySelector('select[data-pl]').value === 'm:Blues 50' && calls === 1;
+      out.kept = JSON.parse(localStorage.getItem('driller-ireal-main')).map((p) => p.name).join('|') === 'Jazz 1460|Blues 50';
+      window.fetch = realFetch;
+      $('spMine').click(); if (!$('songPop').hidden) $('hdrSong').click();
+      localStorage.removeItem('driller-ireal'); localStorage.removeItem('driller-std-list'); L.list = null; L.resetMain();
+      return out;
+    })()`);
+    check(r && Object.entries(r).every(([k, v]) => k === 'lengths' || v === true) && r.lengths === '|8|12',
+      `stdlist: Standards fetches Jazz 1460 by default, switches playlists from its menu, sorts and filters by style, key, composer, length: ${JSON.stringify(r)}`);
   });
 
   // Custom chart keys: an edited built-in stays written in the key it showed (C here), chosen with Written in, played in another key; the text stays as written
@@ -4298,6 +4359,53 @@ try {
       await evaluate(`(() => { const A = window.__driller.app; A.storeProgressions(A.saved.filter((p) => !p.wjd)); })()`);
     }
     check(ok, `wjdsolo: Solos lists the WJD; Bag's Groove opens with its solo (badge, card, 175 bpm, Lines · solo), note for note, the band on the record's tempo, Swing turned up; Stitched and back: ${JSON.stringify(r)}`);
+  });
+
+  // Changes › Solos sorted and filtered: the menus show only on Solos, a filter narrows the list (and its count), a sort
+  // reorders it, both kept across a reload of the list; Clear puts every solo back in player order
+  await section('solofilter', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const A = window.__driller.app, out = {};
+      const until = async (f, n = 300) => { for (let i = 0; i < n && !f(); i++) await sleep(50); return !!f(); };
+      const pick = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('change')); };
+      const rows = () => [...$('spList').querySelectorAll('li[data-w]')];
+      const bpm = (li) => +li.querySelector('.irl-sub').textContent.match(/(\\d+) bpm/)[1];
+      if ($('songPop').hidden) $('hdrSong').click();
+      $('spMine').click();
+      out.hiddenOnMine = $('spSoloOpts').hidden;
+      $('spSolos').click();
+      out.list = await until(() => rows().length > 250);
+      out.shownOnSolos = !$('spSoloOpts').hidden && $('spInst').options.length > 5 && $('spEra').options.length === 6;
+      const all = rows().length;
+      pick('spInst', 'tp');
+      out.inst = rows().length > 10 && rows().length < all && rows().every((li) => li.textContent.includes('trumpet'))
+        && $('spList').querySelector('.sp-group').textContent.includes(rows().length + ' of ' + all);
+      pick('spEra', 'BEBOP');
+      out.era = rows().length > 0 && rows().every((li) => li.textContent.includes('Bebop') && li.textContent.includes('trumpet'));
+      pick('spEra', ''); pick('spInst', '');
+      pick('spSort', 'tempo-desc');
+      const t = rows().map(bpm);
+      out.sort = rows().length === all && t.every((x, i) => i === 0 || t[i - 1] >= x);
+      pick('spTempo', '0');
+      out.tempo = rows().length > 0 && rows().every((li) => bpm(li) < 100);
+      out.kept = JSON.parse(localStorage.getItem('driller-solo-list')).sort === 'tempo-desc';
+      out.clearShown = !$('spOptsClear').hidden;
+      $('spOptsClear').click();
+      out.cleared = rows().length === all && $('spOptsClear').hidden && $('spSort').value === 'performer';
+      // a solo opened sets the mixer's melody sound to its instrument's nearest: a trumpet solo, Trumpet
+      const voice0 = A.settings.leadVoice;
+      pick('spInst', 'tp');
+      rows()[0].click();
+      await sleep(100);
+      out.voice = A.settings.leadVoice === 'trumpet' && $('leadVoice').querySelector('[data-voice="trumpet"]').getAttribute('aria-pressed') === 'true';
+      pick('spInst', '');
+      A.settings.leadVoice = voice0;
+      A.storeProgressions(A.saved.filter((p) => !p.wjd));
+      if (!$('songPop').hidden) $('hdrSong').click();
+      return out;
+    })()`);
+    check(r && Object.values(r).every(Boolean), `solofilter: Solos sorts by tempo and filters by instrument, era and tempo; Clear restores; a trumpet solo sets the melody sound to Trumpet: ${JSON.stringify(r)}`);
   });
 
   // Lines · Invented solo from real bars: the stitches under the bars (a colour per source, notches and gaps at the

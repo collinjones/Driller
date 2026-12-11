@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { parseChartText, sliceChart } from './chart';
 import { chartTextInKey } from './keys';
 import { prepareStitch, stitchSolo, type StitchBank, type StitchData } from './stitch';
-import { findSolo, soloChartText, soloKey, soloKeyGuess, soloPicks, wjdSolos, type WjdSolo } from './wjdSolos';
+import { eraName, filterSortSolos, findSolo, instrumentName, soloVoice, soloChartText, soloKey, soloKeyGuess, soloPicks, wjdSolos, type WjdSolo } from './wjdSolos';
 
 let bank: StitchBank, solos: WjdSolo[], bags: WjdSolo;
 beforeAll(() => {
@@ -71,5 +71,55 @@ describe('WJD solos', () => {
     expect(soloPicks(bank, bags, full, 0, 2)!.length).toBe(48);
     expect(soloPicks(bank, bags, parseChartText(text + ' | F7 |'))).toBeNull();
     expect(soloPicks(bank, bags, parseChartText('3/4 | F7 |'))).toBeNull();
+  });
+});
+
+describe('the Solos list, filtered and sorted', () => {
+  it('gives each instrument the nearest melody sound', () => {
+    expect(['ts', 'as', 'ss', 'bs', 'ts-c', 'bcl'].map(soloVoice)).toEqual(Array(6).fill('tenor'));
+    expect(['tp', 'cor', 'tb'].map(soloVoice)).toEqual(Array(3).fill('trumpet'));
+    expect(soloVoice('cl')).toBe('flute');
+    expect(['vib', 'g', 'p', '?'].map(soloVoice)).toEqual(Array(4).fill('piano'));
+  });
+
+  it('names every instrument and era in words', () => {
+    for (const s of solos) {
+      expect(instrumentName(s.instrument)).not.toBe(s.instrument);
+      expect(eraName(s.style)).not.toBe(s.style);
+    }
+  });
+
+  it('keeps only what each filter asks, and all of them together', () => {
+    const vib = filterSortSolos(solos, { instrument: 'vib' }, 'performer');
+    expect(vib.length).toBeGreaterThan(0);
+    expect(vib.every((s) => s.instrument === 'vib')).toBe(true);
+    expect(filterSortSolos(solos, { era: 'BEBOP' }, 'performer').every((s) => s.style === 'BEBOP')).toBe(true);
+    const ballads = filterSortSolos(solos, { tempo: 0 }, 'performer');
+    expect(ballads.length).toBeGreaterThan(0);
+    expect(ballads.every((s) => Math.round(s.tempo) < 100)).toBe(true); // as the list shows it: 99.5 reads 100, so Medium
+    const milt = filterSortSolos(solos, { performer: 'Milt Jackson', instrument: 'vib' }, 'performer');
+    expect(milt).toContain(bags);
+    expect(milt.every((s) => s.performer === 'Milt Jackson')).toBe(true);
+    expect(filterSortSolos(solos, {}, 'performer').length).toBe(solos.length);
+  });
+
+  it('sorts by tempo either way, by era oldest first, and by length', () => {
+    const up = filterSortSolos(solos, {}, 'tempo').map((s) => s.tempo);
+    expect(up).toEqual([...up].sort((a, b) => a - b));
+    const down = filterSortSolos(solos, {}, 'tempo-desc').map((s) => s.tempo);
+    expect(down).toEqual([...down].sort((a, b) => b - a));
+    const eras = filterSortSolos(solos, {}, 'era').map((s) => s.style);
+    expect(eras[0]).toBe('SWING');
+    expect(eras.at(-1)).toBe('POSTBOP');
+    const bars = filterSortSolos(solos, {}, 'bars').map((s) => s.bars);
+    expect(bars).toEqual([...bars].sort((a, b) => a - b));
+    const players = filterSortSolos(solos, {}, 'performer').map((s) => s.performer);
+    expect(players).toEqual([...players].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('does not reorder the bank it is given', () => {
+    const before = solos.map((s) => s.id);
+    filterSortSolos(solos, {}, 'tempo');
+    expect(solos.map((s) => s.id)).toEqual(before);
   });
 });

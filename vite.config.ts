@@ -9,6 +9,8 @@ export default defineConfig({
   base: './',
   // irealpro/… : irealpro.com through the dev server, as its pages don't let other sites read them (no CORS): the iReal
   // dialog's playlists button reads its main playlists from here
+  // the WJD bars' worker (ui/soloLoad.worker.ts) shares modules with the page: an ES module worker can
+  worker: { format: 'es' },
   server: { host: '127.0.0.1', https, proxy: { '/irealpro': { target: 'https://www.irealpro.com', changeOrigin: true, rewrite: (p) => p.replace(/^\/irealpro/, '') } } },
   test: {
     include: ['src/**/*.test.ts'],
