@@ -452,6 +452,35 @@ try {
     check(r.folded.btnShown && r.folded.titleHidden && r.folded.icons >= 3, `folded strip: section icons and the unfold button: ${JSON.stringify(r.folded)}`);
     check(r.back.w > 250 && !r.back.cls && r.back.saved === false, `the button unfolds it again: ${JSON.stringify(r.back)}`);
     check(r.key === 56 && r.keyBack > 250, `[ folds and unfolds: ${r.key} ${r.keyBack}`);
+    // compacted, the strip keeps its divider at every width down to a phone (the one-column layout took it away)
+    await evaluate(`(() => { if (!window.__driller.app.settings.sideFolded) document.getElementById('sideFold').click(); })()`);
+    const divider = [];
+    for (const w of [1440, 1000, 830, 810, 700]) {
+      await resize(w, 900); await new Promise((res) => setTimeout(res, 300));
+      divider.push(await evaluate(`(() => { const a = document.querySelector('aside'), cs = getComputedStyle(a), r = a.getBoundingClientRect();
+        const foot = Math.round(Math.max(innerHeight, document.documentElement.scrollHeight) - parseFloat(getComputedStyle(document.body).paddingBottom) - (r.bottom + scrollY)); // the strip runs to the page's foot (above the tab bar, if any)
+        const ico = Math.round(document.querySelector('#secTime .sec-ico').getBoundingClientRect().top - r.top); // the icons in the same place at every width
+        return [innerWidth, Math.round(r.width), cs.borderRightWidth, cs.borderRightStyle, foot <= 1 ? 'foot' : 'short ' + foot, 'time@' + ico].join(' '); })()`));
+    }
+    await resize(); await new Promise((res) => setTimeout(res, 300));
+    await evaluate(`(() => { if (window.__driller.app.settings.sideFolded) document.getElementById('sideFold').click(); })()`);
+    check(divider.every((d) => / 56 1px solid foot time@/.test(d)) && new Set(divider.map((d) => d.split('time@')[1])).size === 1, `compacted, the strip keeps its divider at every width, down to the page's foot, its icons in one place: ${JSON.stringify(divider)}`);
+    // a phone: no compacting at all: the button gone, the cards a row of tabs on top even with it saved compacted, [ does nothing
+    await evaluate(`(() => { window.__driller.app.settings.sideFolded = true; document.getElementById('sideFold').click(); document.getElementById('sideFold').click(); })()`);
+    await resize(390, 760); await new Promise((res) => setTimeout(res, 300));
+    const ph = await evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), S = window.__driller.app.settings;
+      const tabs = () => { const ss = [...document.querySelectorAll('aside > details.sec')].filter((d) => d.offsetParent).map((d) => d.querySelector('summary').getBoundingClientRect());
+        return ss.length > 1 && ss.every((x) => Math.abs(x.top - ss[0].top) < 2); };
+      const out = { saved: S.sideFolded, cls: document.body.classList.contains('side-folded'), btn: document.getElementById('sideFold').offsetParent !== null, row: tabs() };
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '[' })); await sleep(250);
+      out.key = { saved: S.sideFolded, cls: document.body.classList.contains('side-folded'), row: tabs() };
+      return out;
+    })()`);
+    await resize(); await new Promise((res) => setTimeout(res, 300));
+    const back = await evaluate(`(() => { const out = document.body.classList.contains('side-folded'); const S = window.__driller.app.settings; if (S.sideFolded) document.getElementById('sideFold').click(); return { foldedAgain: out, saved: S.sideFolded }; })()`);
+    check(ph.saved && !ph.cls && !ph.btn && ph.row && ph.key.saved && !ph.key.cls && ph.key.row && back.foldedAgain && !back.saved,
+      `a phone: no compacting (no button, the tabs on top even saved compacted, [ does nothing); a wider screen compacts again: ${JSON.stringify({ ph, back })}`);
   });
 
   // The header's tempo pill: the metronome swaps the box for a slider (the number stays as its readout) and back
@@ -1632,6 +1661,11 @@ try {
     check([1440, 800, 620].every((w) => at[w].w === 305) && at[390].w > 305, `sidecard: an open card 305px wide (a phone: the screen's width): ${JSON.stringify(at)}`);
     check(Object.values(at).every((x) => x.gap === 10), `sidecard: 10px under Setup at every width (a phone: the tabs at the top): ${JSON.stringify(at)}`);
     check(!at[1440].title && at[1440].foldAll && !at[390].title && !at[390].foldAll, `sidecard: no Setup heading anywhere; a phone has no fold-all: ${JSON.stringify(at)}`);
+    // the page's margins: the same at every width down to a phone (no narrower gutters at some widths), 10px under the header
+    const gutter = async (w) => { await resize(w, 900); await new Promise((res) => setTimeout(res, 250)); return evaluate(`(() => { const p = getComputedStyle(document.querySelector('main')); return [p.paddingTop, p.paddingLeft, p.paddingRight].join(' '); })()`); };
+    const gut = [await gutter(1440), await gutter(1050), await gutter(800)];
+    await resize(); await new Promise((res) => setTimeout(res, 250));
+    check(gut.every((g) => g === '10px 12px 12px'), `the page's margins stay put across widths: ${JSON.stringify(gut)}`);
   });
 
   // The piano's keys one fixed width at any window size: a wide window centres the piano, a narrow one scrolls it
@@ -1983,16 +2017,17 @@ try {
       $('buildChords').click();
       const cells = () => [...document.querySelectorAll('#bldGrid .bld-cell')];
       out.open = $('builder').open; out.cells = cells().length; out.first = cells()[0].value;
-      // bar 2 into 3/4; then four chords a beat each in bar 1: typed, and from the palette
+      // bar 2 into 3/4; then four chords a beat each in bar 1, typed; no root/quality palette
       const meter = document.querySelector('#bldGrid .bld-meter[data-bar="1"]');
       meter.value = '3'; meter.dispatchEvent(new Event('change', { bubbles: true }));
       out.bar2 = document.querySelectorAll('#bldGrid .bld-bar[data-bar="1"] .bld-cell').length;
       const type = (i, v) => { const c = cells()[i]; c.focus(); c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); };
       type(1, 'A7'); type(2, 'Xq'); out.bad = cells()[2].classList.contains('bad') && $('bldOk').disabled;
-      cells()[2].focus();
-      $('bldRoots').querySelector('[data-root="D"]').click(); $('bldQuals').querySelector('[data-q="m7"]').click();
-      out.palette = cells()[2].value; out.movedOn = document.activeElement === cells()[3];
-      $('bldRoots').querySelector('[data-root="G"]').click(); $('bldQuals').querySelector('[data-q="7"]').click();
+      out.noPalette = !$('bldRoots') && !$('bldQuals') && !document.querySelector('#builder .bld-palette');
+      type(2, 'Dm7');
+      cells()[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      out.movedOn = document.activeElement === cells()[3];
+      type(3, 'G7');
       out.preview = $('bldText').textContent;
       $('bldOk').click();
       out.closed = !$('builder').open; out.text = $('chartText').value; out.preset = $('preset').value;
@@ -2021,7 +2056,7 @@ try {
       return out;
     })()`);
     check(r.open && r.cells === 16 && r.first === 'Dm7' && r.bar2 === 3, `builder opens on the chart, a cell a beat, a meter per bar: ${JSON.stringify(r)}`);
-    check(r.bad && r.palette === 'Dm7' && r.movedOn && /A7 Dm7 G7/.test(r.preview), `builder: typing, mistakes flagged, the palette fills and moves on: ${r.preview}`);
+    check(r.bad && r.noPalette && r.movedOn && /A7 Dm7 G7/.test(r.preview), `builder: typing, mistakes flagged, Enter moves on, no palette: ${JSON.stringify({ noPalette: r.noPalette, movedOn: r.movedOn, preview: r.preview })}`);
     check(r.closed && r.preset === 'custom' && r.text.startsWith('| Dm7 A7 Dm7 G7 | 3/4 ') && r.dense && r.ts.join() === '3/4,4/4',
       `builder writes the chart text; the chart shows meters and dense bars: ${JSON.stringify({ text: r.text, ts: r.ts, dense: r.dense })}`);
     check(r.segs === 'Dm7:1 A7:1 Dm7:1 G7:1' && r.beats2 === 3, `the session plays a chord a beat and the 3/4 bar: ${r.segs} / ${r.beats2}`);
@@ -2064,12 +2099,9 @@ try {
       const b = cell(1, 2); b.value = 'E7'; b.dispatchEvent(new Event('input', { bubbles: true }));
       out.clash = cell(1, 2, true).classList.contains('bad') && $('bldOk').disabled && /beat 3&/.test($('bldErr').textContent);
       b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true }));
-      // the palette's split button shows the beat is split; clicking joins it again, and it says so
-      const sb = $('bldQuals').querySelector('[data-split]');
-      cell(1, 2, true).focus(); out.pressed = sb.getAttribute('aria-pressed') + '/' + sb.textContent;
-      sb.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      out.joined = !cell(1, 2, true) && $('bldText').textContent; out.unpressed = sb.getAttribute('aria-pressed') + '/' + sb.textContent;
-      // "," splits, and "," on the "and" joins again
+      // "," on the "and" joins the beat again, and "," splits it
+      cell(1, 2, true).dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }));
+      out.joined = !cell(1, 2, true) && $('bldText').textContent;
       cell(1, 2).dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }));
       cell(1, 2, true).dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true, cancelable: true }));
       out.keyJoined = !cell(1, 2, true);
@@ -2088,9 +2120,7 @@ try {
     check(r.labels === 'Cmaj7:1.5 G7:1.5 Dm7:3', `the chart draws chords on the "and" to scale: ${r.labels}`);
     check(r.note && r.and === 'G7' && r.splits === 1, `builder opens a half-beat chart with the beat split: ${JSON.stringify(r)}`);
     check(r.focused && /\| 3\/4 Cmaj7 , G7 \| Dm7 \/ , A7 \|/.test(r.preview), `"," splits a beat; its "and" writes a "," hold: ${r.preview}`);
-    check(r.pressed === 'true/½ join beat' && r.unpressed === 'false/½ split beat' && r.keyJoined,
-      `the split button shows a split beat and joins it; "," on the "and" joins too: ${JSON.stringify({ pressed: r.pressed, unpressed: r.unpressed, keyJoined: r.keyJoined })}`);
-    check(r.clash && /Dm7 \|$/.test(r.joined || ''), `two chords in a beat flagged; split button joins it again: ${JSON.stringify({ clash: r.clash, joined: r.joined })}`);
+    check(r.clash && /Dm7 \|$/.test(r.joined || '') && r.keyJoined, `two chords in a beat flagged; "," on the "and" joins it again: ${JSON.stringify({ clash: r.clash, joined: r.joined, keyJoined: r.keyJoined })}`);
     check(r.text.includes('Dm7 / , A7') && r.segs === 'Cmaj7@0 G7@1.5 Dm7@3 A7@5.5' && r.at === 'Cmaj7,G7,Dm7,A7',
       `the session plays chords on the "and": ${JSON.stringify({ text: r.text, segs: r.segs, at: r.at })}`);
     if (SHOTS) {

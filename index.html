@@ -518,13 +518,12 @@
 
 <dialog id="builder" aria-label="Chart builder">
   <div class="bld-head"><h2>Chart builder</h2><span class="help" id="bldCount"></span></div>
-  <p class="help bld-help">Click a beat and type a chord, or pick a root and a quality below. An empty beat (<code>/</code>) holds the chord before it.
+  <p class="help bld-help">Click a beat and type a chord. An empty beat (<code>/</code>) holds the chord before it.
     <kbd>Space</kbd> / <kbd>Enter</kbd> next beat · <kbd>/</kbd> hold · <kbd>,</kbd> split a beat for a chord on its &ldquo;and&rdquo; (again on the &ldquo;and&rdquo; to join it) · <kbd>|</kbd> next bar · each bar has its own meter, and repeat signs (‖: :‖ ×n) and endings.</p>
   <p class="err" id="bldNote" hidden></p>
   <div class="bld-grid" id="bldGrid"></div>
   <div class="bld-tools"><button type="button" id="bldAdd">+ Bar</button><button type="button" id="bldAdd4">+ 4 bars</button>
     <label>new bars in <select id="bldMeter" aria-label="Meter for new bars"></select></label></div>
-  <div class="bld-palette"><div class="bld-roots" id="bldRoots"></div><div class="bld-quals" id="bldQuals"></div></div>
   <details class="bld-textbox"><summary>Chart text</summary><pre class="bld-text" id="bldText"></pre></details>
   <div class="bld-foot"><span class="err" id="bldErr"></span><button type="button" id="bldCancel">Cancel</button><button type="button" id="bldOk" class="primary">Use these changes</button></div>
 </dialog>

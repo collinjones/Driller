@@ -19,7 +19,7 @@
   button.primary { background: var(--accent); color: #0b1320; border: none; font-weight: 600; min-width: 110px; }
   button.primary.stop { background: var(--bad); }
 
-  .layout { display: grid; grid-template-columns: 330px 1fr; min-height: calc(100dvh - var(--hdr-h, 57px)); } /* to the screen's foot, so the sidebar's line does too: the header's height measured (app.fitChart), one row or two */
+  .layout { display: grid; grid-template-columns: 330px 1fr; min-height: calc(100dvh - var(--hdr-h, 57px) - var(--tabs-h, 0px)); } /* to the screen's foot, so the sidebar's line does too: the header's height measured (app.fitChart), one row or two */
   /* The iPad app draws edge to edge: keep clear of the status bar (and the home indicator, the sides in landscape) */
   html.ios-app, html.ios-app body { overscroll-behavior: none; }
   html.ios-app body { padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -48,7 +48,7 @@
   .help { color: var(--dim); font-size: 12px; }
   .val { font-variant-numeric: tabular-nums; color: var(--text); min-width: 46px; text-align: right; display: inline-block; }
 
-  main { padding: 16px 12px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  main { padding: 10px 12px 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   main > .now { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .chordbox { display: flex; flex-direction: column; justify-content: center; min-height: 170px; position: relative; container-type: inline-size; }
@@ -863,10 +863,6 @@ dialog { max-width: calc(100vw - 24px); }
   header { gap: 8px 10px; padding: 10px 14px; }
   header h1 span { display: none; }
 }
-@media (max-width: 1100px) {
-  /* the sidebar keeps its full width: narrower, its segmented controls and labels are cut off (iPad landscape) */
-  main { padding: 14px 6px; }
-}
 @media (max-width: 900px) and (min-width: 821px) {
   main > .now, .bottom { grid-template-columns: 1fr; }
 }
@@ -882,8 +878,10 @@ dialog { max-width: calc(100vw - 24px); }
   aside > details.sec[open] { max-width: 305px; } /* an open card the sidebar's own width (as on the desktop), not the window's */
   .tension-list ul { max-height: none; overflow: visible; } /* WebKit draws no scrolling box inside columns: shown whole */
   /* compacted: back to the folded strip of icons */
-  body.side-folded aside { display: flex; columns: auto; border-bottom: none; }
+  body.side-folded aside { display: flex; columns: auto; border-bottom: none; border-right: 1px solid var(--line); } /* a strip down the side again: its divider too */
+  body.side-folded .layout { min-height: calc(100dvh - var(--hdr-h, 57px) - var(--tabs-h, 0px)); } /* and that divider to the screen's foot */
   body.side-folded aside > * { margin: 0; }
+  body.side-folded aside > .aside-head { margin-bottom: -2px; } /* as on a wide screen: the icons where they were */
   header .pill { max-width: 140px; }
   header h1 { font-size: 0; gap: 0; } /* the logo alone: Start keeps its place on the first row */
   .wiz-lbl { display: none; }
@@ -953,11 +951,6 @@ dialog { max-width: calc(100vw - 24px); }
 .bld-cell.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .bld-cell.bad { border-color: var(--bad); color: var(--bad); }
 .bld-tools { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 12px; color: var(--dim); }
-.bld-palette { display: grid; gap: 6px; }
-.bld-roots, .bld-quals { display: flex; flex-wrap: wrap; gap: 4px; }
-.bld-roots button { min-width: 38px; font-weight: 700; }
-.bld-palette button { padding: 4px 8px; font-size: 12px; }
-.bld-palette button[data-split][aria-pressed="true"] { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .bld-textbox { margin-top: 10px; font-size: 12px; color: var(--dim); }
 .bld-text { margin: 6px 0 0; padding: 8px; background: var(--panel2); border-radius: 6px; color: var(--text); white-space: pre-wrap; font-size: 12px; }
 .bld-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
@@ -2211,7 +2204,8 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
     border-width: 1px 0 0; background: var(--bg); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 6px; }
   header > .tabs .tab { flex: 1 1 0; min-width: 0; height: 48px; flex-direction: column; gap: 3px; padding: 0 2px; font-size: 11px; border-radius: 9px; }
   header > .tabs .tab-art.mon-art svg { width: 18px; height: 18px; }
-  body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+  :root { --tabs-h: calc(62px + env(safe-area-inset-bottom)); } /* the bar's room: the page keeps clear of it, and fills to it */
+  body { padding-bottom: var(--tabs-h); }
 }
 
 /* ---------------------------------------------------------------- the header in a narrower window: one row, then two, never more
@@ -2253,6 +2247,7 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
    MIDI live in the ⋯ sheet (ui/phoneMenu moves them there); the tabs are a bar along the bottom, under the thumb. */
 .more-btn, .more-sheet { display: none; }
 @media (max-width: 600px) {
+  main { padding-inline: 6px; } /* a phone: the page edge to edge, its cards' own padding enough */
   header { gap: 4px; padding: 8px 10px; --hh: 38px; flex-wrap: nowrap; }
   header > h1 { display: none; }
   header .inst-btn { width: auto; padding-inline: 9px; }
@@ -2357,9 +2352,7 @@ header .hdr-tools .icon-btn { min-height: 0; min-width: 0; }
   body:not(.side-folded) aside > * { margin: 0; flex: 1 0 100%; }
   body:not(.side-folded) aside > .aside-head { display: contents; }
   body:not(.side-folded) aside > .aside-head .aside-title, body:not(.side-folded) aside > .aside-head #collapseAll { display: none; }
-  body:not(.side-folded) aside > .aside-head .aside-btns { order: 1; flex: none; align-self: stretch; margin: 0; }
-  body:not(.side-folded) aside > .aside-head #sideFold { width: 44px; height: auto; border: none; border-left: 1px solid var(--line); border-radius: 0; background: none; }
-  body:not(.side-folded) aside:has(> details.sec[open]) > .aside-head #sideFold { border-bottom: 1px solid var(--line); }
+  aside > .aside-head .aside-btns { display: none; } /* no compacting on a phone: the tabs stay on top (app.ts) */
   body:not(.side-folded) aside > details.sec { flex: 1 1 0; min-width: 0; width: auto; max-width: none; border: none; border-radius: 0; background: none; }
   body:not(.side-folded) aside > details.sec[open], body.monitor:not(.side-folded) aside > details#secMonitor[open] { display: contents; }
   body:not(.side-folded) aside > details.sec > summary {

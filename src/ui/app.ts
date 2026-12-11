@@ -3611,8 +3611,9 @@ export class App {
     foldBtn.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); toggleAll(); });
     // Compact the sidebar to its icons whenever the player likes (only then: playing leaves it as it is): a button in its head, or [
     const sideBtn = $('sideFold');
+    // a phone: no compacting at all (the cards are a strip of tabs on top); the setting stays for a wider screen
     const syncSide = (): void => {
-      const folded = this.settings.sideFolded;
+      const folded = this.settings.sideFolded && !phone.matches;
       document.body.classList.toggle('side-folded', folded);
       sideBtn.setAttribute('aria-pressed', String(!folded)); // lit while the whole sidebar shows, plain when compacted
       sideBtn.dataset.tip = folded ? 'Show the whole sidebar ([)' : 'Compact the sidebar to its icons ([)';
@@ -3622,7 +3623,7 @@ export class App {
     // over it; on a touch screen a tap on the strip opens it and a tap anywhere else closes it (no hover to go by)
     // The tap that opens it does only that: the strip opens under the finger, so it would land on whatever appears there.
     const aside = document.querySelector('aside')!;
-    const folded = (): boolean => this.settings.sideFolded;
+    const folded = (): boolean => this.settings.sideFolded && !phone.matches;
     const unpeek = (): void => {
       aside.classList.remove('peek');
       const f = document.activeElement;
@@ -3642,12 +3643,14 @@ export class App {
       aside.classList.add('peek');
     }, true);
     const toggleSide = (): void => {
+      if (phone.matches) return;
       this.settings.sideFolded = !this.settings.sideFolded;
       saveSettings(this.settings);
       unpeek(); // folding shows the strip at once, though the pointer is still over it
       syncSide();
     };
     syncSide();
+    phone.addEventListener('change', syncSide);
     sideBtn.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); toggleSide(); });
     window.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;

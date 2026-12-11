@@ -1,11 +1,10 @@
 // The chart builder dialog: bars of beat cells, a chord or a hold on each beat (a beat may split for its "and"),
-// a meter per bar, a chord palette.
+// a meter per bar.
 // It edits a GridBar list (core/chartGrid) and hands back chart text; the chord text box stays the source of truth.
 import { parseChartText } from '../core/chart';
 import {
-  andOf, emptyBar, formError, GRID_METERS, gridErrors, gridFromChart, gridToText, QUALITIES, resizeBar, ROOTS, toggleSplit, withQuality, withRoot, type GridBar,
+  andOf, emptyBar, formError, GRID_METERS, gridErrors, gridFromChart, gridToText, resizeBar, toggleSplit, type GridBar,
 } from '../core/chartGrid';
-import { noteLbl, pretty } from './format';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -19,22 +18,6 @@ export class ChartBuilder {
 
   constructor() {
     $('bldMeter').innerHTML = GRID_METERS.map((m) => `<option value="${m}"${m === 4 ? ' selected' : ''}>${m}/4</option>`).join('');
-    $('bldRoots').innerHTML = ROOTS.map((r) => `<button type="button" data-root="${r}">${noteLbl(r)}</button>`).join('');
-    $('bldQuals').innerHTML = QUALITIES.map(([q, l]) => `<button type="button" data-q="${esc(q)}">${pretty(l)}</button>`).join('')
-      + '<button type="button" data-hold title="Clear the beat: the chord before carries on">/ hold</button>'
-      + '<button type="button" data-split aria-pressed="false"></button>';
-    // the palette fills the beat last selected; mousedown keeps the focus in the cell
-    for (const id of ['bldRoots', 'bldQuals']) $(id).addEventListener('mousedown', (e) => e.preventDefault());
-    $('bldRoots').addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-root]');
-      if (b) this.setCell(withRoot(this.cell(), b.dataset.root!), false);
-    });
-    $('bldQuals').addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q], [data-hold], [data-split]');
-      if (!b) return;
-      if (b.dataset.split !== undefined) { this.split(); return; }
-      this.setCell(b.dataset.q !== undefined ? withQuality(this.cell(), b.dataset.q) : '', true);
-    });
     this.grid.addEventListener('input', (e) => {
       const el = e.target as HTMLElement;
       if (el instanceof HTMLInputElement && el.classList.contains('bld-cell')) {
@@ -121,12 +104,6 @@ export class ChartBuilder {
     this.select(0, 0, true);
   }
 
-  private cell(): string {
-    const { bar, beat, half } = this.sel;
-    const b = this.bars[bar];
-    return (b && (half ? andOf(b, beat) : b.cells[beat])) ?? '';
-  }
-
   /** Put `sym` in the selected cell (a beat, or its "and"). */
   private setCell(sym: string, advance: boolean): void {
     const { bar, beat, half } = this.sel;
@@ -158,20 +135,6 @@ export class ChartBuilder {
     const el = this.cellEl(bar, beat, half);
     el?.classList.add('sel');
     if (focus && el) { el.focus(); el.select(); }
-    this.showSplit();
-  }
-
-  /** The split button follows the selected beat: "split" for a whole beat, pressed and "join" for a split one. */
-  private showSplit(): void {
-    const btn = $('bldQuals').querySelector<HTMLButtonElement>('[data-split]');
-    const bar = this.bars[this.sel.bar];
-    if (!btn || !bar) return;
-    const on = andOf(bar, this.sel.beat) !== null;
-    btn.setAttribute('aria-pressed', String(on));
-    btn.textContent = on ? '½ join beat' : '½ split beat';
-    btn.title = on
-      ? `Beat ${this.sel.beat + 1} is split. Click (or press ,) to make it one beat again; a chord on its "and" goes.`
-      : `Split beat ${this.sel.beat + 1} in two, for a chord on its "and" (key: ,). Click again to join it.`;
   }
 
   /** One cell on or back (a split beat's "and" is a cell of its own), across bar lines; past the last a new bar is added. */
