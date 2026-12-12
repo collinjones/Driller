@@ -168,7 +168,7 @@ export const TIMING_MS = 100;
 
 export const DEFAULTS: Settings = {
   instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloSwing: 0, soloTight: 0, soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: false, autoLines: false, autoWalk: false, autoTogether: false, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.8, vComp: 0.45, vDrums: 0.5, vMe: 0, vLead: 0.55, leadVoice: 'piano', vLeadVerb: 0.25,
+  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: true, autoLines: true, autoWalk: true, autoTogether: true, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.5, vComp: 0.5, vDrums: 0.5, vMe: 0.5, vLead: 0.5, leadVoice: 'piano', vLeadVerb: 0.25,
 };
 
 const KEY = 'driller-settings';
@@ -265,9 +265,11 @@ export function loadSettings(): Settings {
     if (!isAltColour(s.tensionAlt)) s.tensionAlt = 'alt';
     if (!isSplitAt(s.tensionAt)) s.tensionAt = 'half';
     if (!isTensionWhich(s.tensionWhich)) s.tensionWhich = 'resolving';
-    s.autoLines = s.autoLines === true;
-    s.autoWalk = s.autoWalk === true;
-    s.autoTogether = s.autoTogether === true;
+    // Auto-play on unless turned off, in every mode
+    s.autoPlay = s.autoPlay !== false;
+    s.autoLines = s.autoLines !== false;
+    s.autoWalk = s.autoWalk !== false;
+    s.autoTogether = s.autoTogether !== false;
     s.autoNormRh = s.autoNormRh === true;
     s.tempoSlide = s.tempoSlide === true;
     for (const k of ['autoRhLo', 'autoRhHi'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(1, Math.min(127, Math.round(+s[k]))) : DEFAULTS[k];

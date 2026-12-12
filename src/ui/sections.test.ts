@@ -16,9 +16,9 @@ describe('songInfo', () => {
 
 describe('sectionFlags', () => {
   it('lights Auto-play per tab', () => {
-    expect(sectionFlags(DEFAULTS).auto).toBe(false);
+    expect(sectionFlags(DEFAULTS).auto).toBe(true); // on by default, every tab
     expect(sectionFlags(with_({ mode: 'lines', autoLines: true })).auto).toBe(true);
-    expect(sectionFlags(with_({ mode: 'lines', autoPlay: true })).auto).toBe(false); // Comping's switch, not Lines'
+    expect(sectionFlags(with_({ mode: 'lines', autoLines: false, autoPlay: true })).auto).toBe(false); // Comping's switch, not Lines'
   });
   it('lights the reharm switches on Comping only', () => {
     expect(sectionFlags(with_({ mode: 'comping', tension: true, approach: 'off' }))).toMatchObject({ tension: true, approach: false });

@@ -121,7 +121,8 @@ try {
     window.__driller.app.setInstrument('piano'); // every section but instrument's is on the piano
     window.__driller.app.settings.instTabs = {}; // each instrument opens on its home
     window.__driller.app.settings.walkDrill = 'walk-135a'; window.__driller.app.lastWalk.clear(); window.__driller.app.walkGroup = null; // each kind of walking drill on its first
-    window.__driller.app.settings.autoWalk = false; // Walking (bass) plays itself only where a section says so
+    // Auto-play (on by default, every tab) off: a section that wants the app to play turns it on
+    Object.assign(window.__driller.app.settings, { autoWalk: false, autoLines: false, autoTogether: false });
     Object.assign(window.__driller.app.settings, { compLo: 46, compHi: 72, wideLo: 45, wideHi: 84 }); // the ranges at their defaults, whatever a last run saved
     window.__driller.app.setLoop(null);
     if ($('stopGo').checked) $('stopGo').click();
