@@ -27,6 +27,45 @@
   @keyframes sp-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { #splash .sp-box, #splash .sp-bar::after { animation: none; } #splash { transition: none; } }
 </style>
+<script>
+  // Never a stale page. GitHub Pages lets a browser keep this page (a phone, for long), and each deploy renames the
+  // app's files and drops the old ones: a page kept from before asks for files that are gone, and the app never
+  // starts (the splash stays). So: a file of the app that fails to load, an app not started 8 s after the page
+  // loaded, or a newer deploy than this page's (asked of the server on every visit, past any cache) loads the page
+  // afresh, under a new address the cache can't answer. At most once in 30 s, so a page truly broken can't loop.
+  (function () {
+    var KEY = 'driller-fresh';
+    function fresh() {
+      try {
+        if (Date.now() - (+sessionStorage.getItem(KEY) || 0) < 30000) return;
+        sessionStorage.setItem(KEY, String(Date.now()));
+      } catch (e) { /* no storage: still once, as the new address has ?v= */ if (/[?&]v=/.test(location.search)) return; }
+      var u = new URL(location.href);
+      u.searchParams.set('v', String(Date.now()));
+      location.replace(u.href);
+    }
+    window.addEventListener('error', function (e) {
+      var t = e.target;
+      if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK') && /\/assets\//.test(t.src || t.href || '')) fresh();
+    }, true);
+    window.addEventListener('vite:preloadError', function (e) { e.preventDefault(); fresh(); });
+    window.addEventListener('load', function () {
+      // the ?v= that loaded this page fresh, off the address bar again
+      if (/[?&]v=/.test(location.search)) {
+        var u = new URL(location.href); u.searchParams.delete('v'); history.replaceState(history.state, '', u.href);
+      }
+      setTimeout(function () { if (!document.documentElement.classList.contains('sp-done')) fresh(); }, 8000);
+      // this page's build against the server's newest (the built page names its script assets/index-<hash>.js)
+      var mine = document.querySelector('script[type="module"][src*="assets/index-"]');
+      if (!mine || !window.fetch) return;
+      var name = function (t) { var m = /assets\/index-[\w-]+\.js/.exec(t); return m && m[0]; };
+      fetch('./?check=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+        var now = name(t);
+        if (now && now !== name(mine.getAttribute('src'))) fresh();
+      }).catch(function () { /* offline: this page will do */ });
+    });
+  })();
+</script>
 </head>
 <body>
 <div id="splash" role="status" aria-label="Loading Driller"><div class="sp-box"><img class="sp-logo" src="logo.svg" alt=""><div class="sp-name">Driller </div><div class="sp-bar"></div></div></div>
