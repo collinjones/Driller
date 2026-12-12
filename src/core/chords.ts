@@ -14,6 +14,8 @@ export interface ChordMember {
 
 export interface Chord {
   sym: string;
+  /** N.C.: no chord (a recording's bars before the changes are given, an intro). Read as C6 by anything that needs notes; the band rests. */
+  nc?: boolean;
   root: SpelledNote;
   type: ChordType;
   third: number;
@@ -45,8 +47,12 @@ export const bassPc = (c: Chord): number => c.bass?.pc ?? c.root.pc;
 /** The slash bass as semitones above the root (0: no slash, or one naming the root). */
 export const bassRel = (c: Chord): number => mod(bassPc(c) - c.root.pc, 12);
 
+/** "N.C." (or NC): no chord. */
+export const NO_CHORD = /^N\.?C\.?$/i;
+
 export function parseChord(sym: string): Chord {
   const raw = sym.trim();
+  if (NO_CHORD.test(raw)) return { ...parseChord('C6'), sym: raw, nc: true };
   const m = /^([A-G])(b|#)?([^/]*)(?:\/([A-G](?:b|#)?))?$/.exec(raw);
   if (!m) throw new Error(`Can't read chord "${sym}"`);
   const root = parseNote(m[1] + (m[2] ?? ''));

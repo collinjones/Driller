@@ -120,13 +120,36 @@ function roomImpulse(ctx: BaseAudioContext, secs: number): AudioBuffer {
   return buf;
 }
 
+/**
+ * The soft clipper's curve: unity up to `knee` of full scale, then a smooth tanh shoulder that reaches full scale
+ * only far past it, so nothing in range is touched and a peak over it is rounded, never cut square.
+ */
+export function softClipCurve(knee = 0.8, n = 4097): Float32Array<ArrayBuffer> {
+  const c = new Float32Array(n);
+  const room = 1 - knee;
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x);
+    c[i] = Math.sign(x) * (a <= knee ? a : knee + room * Math.tanh((a - knee) / room));
+  }
+  return c;
+}
+
+/** Stop a param's automation where it stands now, holding the value it has reached (cancelAndHold where there is one). */
+function holdAt(p: AudioParam, t: number): void {
+  if (typeof p.cancelAndHoldAtTime === 'function') { p.cancelAndHoldAtTime(t); return; }
+  const v = p.value; // Chrome and Safari report the automated value
+  p.cancelScheduledValues(t);
+  p.setValueAtTime(v, t);
+}
+
 export class AudioEngine {
   private _ctx: AudioContext | null = null;
   private master!: GainNode;
   private buses = {} as Record<Bus, GainNode>;
   private noiseBuf!: AudioBuffer;
   /** The last stage before the speakers (what's heard, for a meter). */
-  limiter!: DynamicsCompressorNode;
+  /** The output's safety net (a soft clipper), last before the speakers. */
+  limiter!: WaveShaperNode;
   private leadVerb!: GainNode; // the melody's send into the reverb
   private leadVerbAmt: number;
   private volumes: Record<Bus, number>;
@@ -172,18 +195,21 @@ export class AudioEngine {
     let ctx: AudioContext;
     try { ctx = new Ctx({ latencyHint: 'interactive' }); } catch { ctx = new Ctx(); } // older WebKit takes no options
     this._ctx = ctx;
+    // Glue: a gentle compressor, a soft knee and a slow attack, so it evens the band out without grabbing each
+    // transient. (A hard limiter here, 20:1 with a 1 ms attack, clamped inside single bass cycles on busy bars and
+    // after the count-in's clicks: pops, and the bars after pumping.)
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.ratio.value = 3;
-    // last, a limiter: the glue compressor is gentle and lets a peak through (the band, a loud note and the reverb
-    // together go over full scale), which the output would clip: crackles and pops
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
-    limiter.attack.value = 0.001; limiter.release.value = 0.1;
-    this.limiter = limiter;
+    comp.threshold.value = -20; comp.knee.value = 18; comp.ratio.value = 2.5;
+    comp.attack.value = 0.01; comp.release.value = 0.25;
+    // last, a soft clipper as the safety net: straight up to most of full scale, rounding only the peaks that would
+    // clip at the output. No time constants: it can't pump or duck a bar.
+    const clip = ctx.createWaveShaper();
+    clip.curve = softClipCurve();
+    clip.oversample = '4x';
+    this.limiter = clip;
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
-    this.master.connect(comp).connect(limiter).connect(ctx.destination);
+    this.master.connect(comp).connect(clip).connect(ctx.destination);
     for (const b of ['bass', 'comp', 'drums', 'me', 'lead'] as Bus[]) {
       const g = ctx.createGain();
       g.gain.value = this.volumes[b];
@@ -364,8 +390,96 @@ export class AudioEngine {
     s.start(t, Math.random() * 0.5);
     s.stop(t + o.decay + 0.05);
   }
-  ride(t: number, vel: number, dest: AudioNode): void { this.noise(t, { hp: 5000, peak: 0.13 * vel, decay: 0.35, dest }); }
+  /**
+   * Metal: six square waves at inharmonic ratios (the classic cymbal recipe), band- then high-passed, so a cymbal
+   * pings like a bronze plate rather than hissing like plain noise.
+   */
+  private metal(t: number, o: { base: number; bp: number; hp: number; peak: number; decay: number; dest: AudioNode }) {
+    const ctx = this.ctx;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = o.bp; bp.Q.value = 0.8;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = o.hp;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(o.peak, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + o.decay);
+    bp.connect(hp).connect(g).connect(o.dest);
+    for (const r of [1, 1.342, 1.2312, 1.6532, 1.9523, 2.1523]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'square'; osc.frequency.value = o.base * r;
+      osc.connect(bp);
+      osc.start(t); osc.stop(t + o.decay + 0.05);
+    }
+  }
+
+  /** Ride: a stick's ping on the bow over a wash that rings on. */
+  ride(t: number, vel: number, dest: AudioNode): void {
+    this.metal(t, { base: 340, bp: 7200, hp: 4200, peak: 0.05 * vel, decay: 0.18, dest });
+    this.noise(t, { hp: 5000, peak: 0.07 * vel, decay: 0.32, dest });
+    this.noise(t, { hp: 6500, bp: 8500, peak: 0.025 * vel, decay: 1.1, dest });
+  }
   hat(t: number, dest: AudioNode, vel = 1): void { this.noise(t, { hp: 7000, bp: 9000, peak: 0.18 * vel, decay: 0.05, dest }); }
+
+  /** Hi-hat foot: the cymbals clapped shut and held, a dull "chick" with no ring. */
+  hatFoot(t: number, vel: number, dest: AudioNode): void {
+    this.noise(t, { hp: 900, bp: 2600, peak: 0.16 * vel, decay: 0.045, dest });
+    this.metal(t, { base: 420, bp: 8000, hp: 6000, peak: 0.03 * vel, decay: 0.035, dest });
+  }
+
+  /** Snare with a stick: a crack of wires over the drum's tone. */
+  snare(t: number, vel: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(210, t);
+    o.frequency.exponentialRampToValueAtTime(165, t + 0.06);
+    g.gain.setValueAtTime(0.22 * vel, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    o.connect(g).connect(dest);
+    o.start(t); o.stop(t + 0.1);
+    this.noise(t, { hp: 1400, bp: 4000, peak: 0.22 * vel, decay: 0.14, dest });
+  }
+
+  /** A brush tapping the snare: a soft splat of wires, a breath of the drum under it. */
+  brushTap(t: number, vel: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = 190;
+    g.gain.setValueAtTime(0.05 * vel, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    o.connect(g).connect(dest);
+    o.start(t); o.stop(t + 0.06);
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1100;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3600; bp.Q.value = 0.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(0.2 * vel, t + 0.004); // bristles land a hair apart: not a click
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    s.connect(hp).connect(bp).connect(ng).connect(dest);
+    s.start(t, Math.random() * 0.5); s.stop(t + 0.16);
+  }
+
+  /**
+   * A brush swept across the snare for `dur` seconds: a swish that swells, rides round the head (its colour drifting
+   * as the brush circles) and fades into the next sweep.
+   */
+  brushSweep(t: number, dur: number, vel: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.7;
+    bp.frequency.setValueAtTime(2400, t);
+    bp.frequency.linearRampToValueAtTime(4200, t + dur * 0.5);
+    bp.frequency.linearRampToValueAtTime(2600, t + dur);
+    const g = ctx.createGain(), peak = 0.06 * vel;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(0.08, dur * 0.15)); // the brush lands
+    g.gain.linearRampToValueAtTime(peak * 0.55, t + dur * 0.45); // and eases as it circles
+    g.gain.linearRampToValueAtTime(peak * 0.75, t + dur * 0.8); // swelling into the turn
+    g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.04);
+    s.connect(hp).connect(bp).connect(g).connect(dest);
+    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.08);
+  }
 
   /** Kick: a sine swept down from 140 Hz, soft enough to sit under a light Latin groove. */
   kick(t: number, vel: number, dest: AudioNode): void {
@@ -398,7 +512,8 @@ export class AudioEngine {
     const ctx = this.ctx;
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = accent ? 1760 : 1180;
-    g.gain.setValueAtTime(0.35, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.3, t + 0.001); // a crisp edge, not a step
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     o.connect(g).connect(dest);
     o.start(t); o.stop(t + 0.06);
@@ -440,7 +555,7 @@ export class AudioEngine {
     if (!h || !this._ctx) return;
     this.held.delete(midi);
     const t = this._ctx.currentTime;
-    h.g.gain.cancelScheduledValues(t);
+    holdAt(h.g.gain, t); // from the level it has decayed to: a cancel alone jumps back to the attack's peak, a pop
     h.g.gain.setTargetAtTime(0.0001, t, 0.05);
     h.o1.stop(t + 0.3); h.o2.stop(t + 0.3);
   }

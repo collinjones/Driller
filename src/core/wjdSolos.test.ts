@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parseChartText, sliceChart } from './chart';
 import { chartTextInKey } from './keys';
-import { prepareStitch, stitchSolo, type StitchBank, type StitchData } from './stitch';
+import { pieceAsPlayed, prepareStitch, stitchSolo, type StitchBank, type StitchData } from './stitch';
 import { eraName, filterSortSolos, findSolo, instrumentName, soloVoice, soloChartText, soloKey, soloKeyGuess, soloPicks, wjdSolos, type WjdSolo } from './wjdSolos';
 
 let bank: StitchBank, solos: WjdSolo[], bags: WjdSolo;
@@ -57,6 +57,50 @@ describe('WJD solos', () => {
     expect(heard).toEqual(played);
     expect(st.pieces.length).toBe(1);
     expect(st.pieces[0].performer).toBe('Milt Jackson');
+  });
+
+  it('splits the whole solo at its phrases, each heard alone, every note heard once', () => {
+    const chart = parseChartText(soloChartText(bank, bags));
+    const picks = soloPicks(bank, bags, chart)!;
+    const st = stitchSolo(bank, chart, { picks, choruses: 1, tempo: 175, lo: 40, hi: 100, seed: 1, phrases: true });
+    const ps = st.pieces;
+    expect(ps.length).toBeGreaterThan(3);
+    // they cover the solo cell by cell, numbered in order, one source throughout
+    expect(ps[0].first).toBe(0);
+    expect(ps[ps.length - 1].last).toBe(st.cells.length - 1);
+    ps.forEach((p, k) => {
+      expect(p.phrase).toBe(k + 1);
+      expect(p.colour).toBe(0);
+      if (k) expect(p.first).toBe(ps[k - 1].last + 1);
+      expect(p.src[0]).toBe(bank.units[picks[p.first][0]].bar);
+    });
+    // heard phrase by phrase, every note of the solo is heard exactly once, in order
+    const N = bank.data.notes, u0 = bank.units[bags.first], uN = bank.units[bags.first + 23];
+    const heard = ps.flatMap((p, k) => pieceAsPlayed(bank, picks, p, undefined, ps[k + 1]).notes.map((n) => n.pitch));
+    expect(heard).toEqual([...N.pitch.slice(u0.n0, uN.n0 + uN.nc)]);
+    // a phrase heard from a pickup starts on a beat: its first note within the beat
+    for (const [k, p] of ps.entries()) {
+      const h = pieceAsPlayed(bank, picks, p, undefined, ps[k + 1]);
+      if (h.notes.length) expect(h.notes[0].at).toBeLessThan(1.1);
+      expect(h.beats).toBeGreaterThan(0);
+    }
+    // without it, one piece as before
+    expect(stitchSolo(bank, chart, { picks, choruses: 1, tempo: 175, lo: 40, hi: 100, seed: 1 }).pieces.length).toBe(1);
+  });
+
+  it('keeps a phrase that is only a pickup with the phrase before (So What, bar 8)', () => {
+    const sw = solos.find((s) => s.performer === 'Miles Davis' && s.title === 'So What')!;
+    const chart = parseChartText(soloChartText(bank, sw));
+    const picks = soloPicks(bank, sw, chart)!;
+    const ps = stitchSolo(bank, chart, { picks, choruses: 1, tempo: 139, lo: 40, hi: 100, seed: 1, phrases: true }).pieces;
+    // no phrase is silent in its own cells but for a pickup in the cell before
+    const silent = (t: number) => { const u = bank.units[picks[t][0]]; return u.nc === 0; };
+    for (const p of ps) if ((p.at ?? 0) < 0) expect(Array.from({ length: p.last - p.first + 1 }, (_, i) => silent(p.first + i)).every(Boolean)).toBe(false);
+    // the phrase over bars 6–8 plays bar 8's D D D D, then the bar of rest after it
+    const p5 = ps.find((p) => p.first === 6)!;
+    expect(p5.last).toBeGreaterThanOrEqual(9);
+    const heard = pieceAsPlayed(bank, picks, p5, undefined, ps[ps.indexOf(p5) + 1]).notes.map((n) => n.pitch);
+    expect(heard.slice(-4)).toEqual([74, 74, 74, 74]);
   });
 
   it('moves with the chart, loops a stretch of it, and refuses a chart that isn’t it', () => {

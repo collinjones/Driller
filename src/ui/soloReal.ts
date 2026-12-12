@@ -58,8 +58,8 @@ export function sourceRows(st: Pick<Stitched, 'bars' | 'cells' | 'pieces'> & { f
     const cls = `pc sc${p.colour % 8}${p.rest ? ' rest' : ''}${lk ? ' locked' : ''}${pk ? ' picked' : ''}`;
     const head = p.rest
       ? `<div class="${cls}"><i class="sw"></i><span>Rest <small>from ${esc(p.performer)}</small></span>${keep}</div>`
-      : `<div class="${cls}"><i class="sw"></i><span><b>${esc(p.performer)}</b> – ${esc(p.title)} <small>${esc(eraName(p.style))}</small></span>`
-        + `<button type="button" class="icon-btn hear" data-hear="${k}" data-icon="play" data-tip="Hear it as ${esc(p.performer)} played it (${p.last > p.first ? 'these bars' : 'this bar'}, at your tempo, in your key)" aria-label="Hear it as played"></button>${keep}</div>`;
+      : `<div class="${cls}"><i class="sw"></i><span>${(p.phrase ?? 1) > 1 ? `<b>Phrase ${p.phrase}</b> <small>${esc(p.title)}</small>` : `<b>${esc(p.performer)}</b> – ${esc(p.title)} <small>${esc(eraName(p.style))}</small>`}</span>`
+        + `<button type="button" class="icon-btn hear" data-hear="${k}" data-icon="play" data-tip="Hear it as ${esc(p.performer)} played it (${p.phrase ? 'this phrase' : p.last > p.first ? 'these bars' : 'this bar'}, at your tempo, in your key)" aria-label="Hear it as played"></button>${keep}</div>`;
     const rows: string[] = [];
     for (let t = p.first; t <= p.last; t++) {
       const b = bars[t];
@@ -197,7 +197,7 @@ export class RealBars {
   asPlayed(k: number): { notes: PlayedNote[]; tempo: number; beats: number; bars: number[]; who: string } | null {
     const st = this.last?.stitched, p = st?.pieces[k];
     if (!this.bank || !st || !p || p.rest) return null;
-    return { ...pieceAsPlayed(this.bank, st.picks, p, st), who: p.performer };
+    return { ...pieceAsPlayed(this.bank, st.picks, p, st, st.pieces[k + 1]), who: p.performer };
   }
 
   /** Build the solo (loading the bars first, the first time). Throws with a readable message. */
@@ -221,7 +221,7 @@ export class RealBars {
       style = { ...style, fit: 'regular' };
     }
     const t0 = performance.now();
-    const made = stitchSolo(bank, chart, { ...o, style, ...(picks && { picks }) });
+    const made = stitchSolo(bank, chart, { ...o, style, ...(picks && { picks }), ...(o.solo && { phrases: true }) });
     console.info(`stitched solo: ${made.choruses.reduce((a, c) => a + c.length, 0)} notes, ${made.bars.length} bars in ${Math.round(performance.now() - t0)} ms`);
     this.last = { key, pickKey, sig: soloSig(chart, o.choruses), made: made.choruses, bars: made.bars, perChorus: chart.bars.length, stitched: made };
     this.builtCount++;

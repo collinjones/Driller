@@ -31,10 +31,10 @@ const srcBar = (b: number) => (b <= 0 ? 'the pickup' : `bar ${b}`);
 const srcBars = (p: Piece) => (p.src[0] === p.src[1] ? srcBar(p.src[0]) : `${p.src[0] <= 0 ? 'the pickup' : 'bars ' + p.src[0]}–${p.src[1]}`);
 
 /** The ribbon's label where a piece starts: "Charlie Parker · Donna Lee" (a rest: none). */
-export const pieceLabel = (p: Piece): string => (p.rest ? '' : `${p.performer} · ${p.title}`);
+export const pieceLabel = (p: Piece): string => (p.rest ? '' : (p.phrase ?? 1) > 1 ? `Phrase ${p.phrase}` : `${p.performer} · ${p.title}`);
 
 /** The card's heading: "Charlie Parker – Donna Lee, bars 18–20". */
-export const pieceHead = (p: Piece): string => (p.rest ? 'A bar of rest' : `${p.performer} – ${p.title}, ${srcBars(p)}`);
+export const pieceHead = (p: Piece): string => (p.rest ? 'A bar of rest' : `${p.performer} – ${p.title}, ${p.phrase ? `phrase ${p.phrase}, ` : ''}${srcBars(p)}`);
 
 /** Where the piece is from, beyond the heading: its era and the key it was moved from. */
 export function pieceWords(p: Piece): string {

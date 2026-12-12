@@ -3,6 +3,7 @@ import { normalizeVel, velSpan } from '../core/dynamics';
 import { createAutoComper } from '../core/autoComp';
 import { createAutoLines, createAutoRun, createAutoSolo, createAutoWalk } from '../core/autoLine';
 import { backingEvents, SWING, type Feel } from '../core/backing';
+import type { DrumStyle } from '../core/drums';
 import { BAND_COMP_DRILL, BAND_COMP_RANGE, BAND_WALK, bandRhythm } from '../core/band';
 import type { Rhythm } from '../core/compRhythms';
 import type { Chart } from '../core/chart';
@@ -49,6 +50,8 @@ export interface SessionConfig {
   autoLive?: () => boolean;
   /** Walking bass switched on or off while playing: asked as it goes (default: `walking`). */
   walkingLive?: () => boolean;
+  /** The drummer's style and swing (the swung eighth's place in the beat), read per scheduled window: live while playing. */
+  drumsLive?: () => { style?: DrumStyle; swing?: number };
   /** Lines' split: an auto-played line keeps above it. */
   lineFloor?: number;
   /** Which suggestion auto-play plays (as the hints show it). Default 'plan'. */
@@ -440,7 +443,8 @@ export class PracticeSession {
       onWindow: (from, to) => {
         // Walking bass and Auto-play as they are now (switched while playing)
         const walkOn = this.walkingNow();
-        const o = { ...opts, walking: walkOn, bass: opts.bass && !(bandWalk && walkOn && feel !== 'brazilian') };
+        const dr = this.cfg.drumsLive?.();
+        const o = { ...opts, walking: walkOn, bass: opts.bass && !(bandWalk && walkOn && feel !== 'brazilian'), drums: dr?.style, swing: dr?.swing };
         this.makeAuto();
         let events = backingEvents(chart, from, to, o);
         if (from === this.resumeFrom) {

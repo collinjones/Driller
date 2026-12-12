@@ -1,5 +1,5 @@
 // The chart grid: bars, chord names, one mark per graded beat, current-position highlight.
-import { barGroups, pageBars, pageBeat, type Chart } from '../core/chart';
+import { barGroups, pageBars, pageBeat, type Bar, type Chart } from '../core/chart';
 import { pretty } from './format';
 import { fillIcons } from './icons';
 import { WORD_SHORT, wordInk } from './wordInk';
@@ -55,6 +55,8 @@ export class ChartView {
   private barEls = new Map<number, HTMLElement>();
   /** With repeats: the tile per written bar, and the played bar highlighted last. */
   private pageEls = new Map<number, HTMLElement>();
+  /** A joined tile's bars (page bars), so a click or the bar being played finds its bar inside the tile. */
+  private tileBars = new Map<HTMLElement, Bar[]>();
   private lastPlayed = -1;
   /** With repeats: the played bar in view (-1: none), and a call when it moves on (the time through may have changed). */
   get playedBar(): number { return this.lastPlayed; }
@@ -105,6 +107,7 @@ export class ChartView {
       if (byFinger(e) || this.pinned) return;
       if (this.inCard(e.target) || this.toCard(e.clientX, e.clientY)) return;
       this.hover(labelAt(e.clientX, e.clientY));
+      this.hoverBar(e.clientX);
     };
     el.addEventListener('pointermove', mouse);
     document.addEventListener('pointermove', (e) => { if (this.hovered && !el.contains(e.target as Node)) mouse(e); });
@@ -168,6 +171,13 @@ export class ChartView {
       endPress();
     });
     el.addEventListener('contextmenu', (e) => { if (press) e.preventDefault(); }); // a long press isn't a right-click
+    // the ribbon piece under the mouse lights, every cell of it (a phrase runs across bars): what a click will play
+    el.addEventListener('pointerover', (e) => {
+      if (byFinger(e)) return;
+      const rib = (e.target as HTMLElement).closest<HTMLElement>('.stitches .st[data-piece], .stwords .sw[data-piece]');
+      this.hoverStitch(rib && !rib.classList.contains('rest') ? Number(rib.dataset.piece) : -1);
+    });
+    el.addEventListener('pointerleave', () => this.hoverStitch(-1));
     el.addEventListener('click', (e) => {
       if (this.swallowClick) { this.swallowClick = false; this.touchPick = null; return; }
       const lk = (e.target as HTMLElement).closest<HTMLElement>('.stitches button.lk[data-lock]');
@@ -187,15 +197,54 @@ export class ChartView {
         // the bar under the chord label pointed at (a joined tile holds several)
         const tile = (e.target as HTMLElement).closest<HTMLElement>('.bar')!;
         const picked = this.hovered ?? this.touchPick;
-        const beat = picked ? Number(picked.dataset.beat) : null;
+        const beat = picked ? this.pickedBeat(picked, tile, e.clientX) : null;
         this.onBarShift?.(beat !== null ? this.chart.barAt(beat).bar.index : Number(tile.id.slice(4)));
         return;
       }
       // the chord label under the pointer (the whole tile answers for it, as for hover)
       const picked = this.hovered ?? this.touchPick;
       this.touchPick = null;
-      if ((e.target as HTMLElement).closest('.bar') && picked) this.onPick?.(Number(picked.dataset.beat));
+      const tile = (e.target as HTMLElement).closest<HTMLElement>('.bar');
+      if (tile && picked) this.onPick?.(this.pickedBeat(picked, tile, e.clientX));
     });
+  }
+
+  /**
+   * The beat a click on a chord label starts from: the label's start, or, in a joined tile ("%" bars) where the label
+   * runs over several bars, the start of the bar under the pointer, so any bar of a held chord can be started from.
+   */
+  private pickedBeat(label: HTMLElement, tile: HTMLElement, x: number): number {
+    const start = Number(label.dataset.beat);
+    const bars = this.tileBars.get(tile);
+    if (!bars) return start;
+    const r = tile.getBoundingClientRect();
+    const i = Math.max(0, Math.min(bars.length - 1, Math.floor(((x - r.left) / Math.max(1, r.width)) * bars.length)));
+    const bar = bars[i], end = Number(label.dataset.end ?? start);
+    return bar.startBeat > start && bar.startBeat < end ? bar.startBeat : start;
+  }
+
+  /**
+   * A held chord over a joined tile's bars: the one bar under the pointer outlined (`.sub-hover`), not the whole label,
+   * and the play badge on that bar: a click starts there (`pickedBeat`).
+   */
+  private hoverBar(x: number): void {
+    const sp = this.hovered, tile = sp?.closest<HTMLElement>('.bar') ?? null;
+    for (const h of this.el.querySelectorAll<HTMLElement>('.sub-hover')) if (h.parentElement !== tile) h.remove();
+    this.el.querySelectorAll('.chords span.hover-bar').forEach((s) => { if (s !== sp) s.classList.remove('hover-bar'); });
+    const bars = tile && this.tileBars.get(tile);
+    if (!sp || !tile || !bars) return;
+    const beat = this.pickedBeat(sp, tile, x), start = Number(sp.dataset.beat), end = Number(sp.dataset.end ?? start);
+    const i = bars.findIndex((b) => beat >= b.startBeat && beat < b.startBeat + b.beats);
+    const covers = bars.filter((b) => b.startBeat < end && b.startBeat + b.beats > start).length;
+    let h = tile.querySelector<HTMLElement>(':scope > .sub-hover');
+    if (i < 0 || covers < 2) { h?.remove(); sp.classList.remove('hover-bar'); return; }
+    if (!h) { h = document.createElement('i'); h.className = 'sub-hover'; tile.appendChild(h); }
+    h.dataset.bar = String(i);
+    h.style.setProperty('--f0', String(i / bars.length));
+    h.style.setProperty('--f1', String((i + 1) / bars.length));
+    sp.classList.add('hover-bar');
+    const cue = tile.querySelector<HTMLElement>(':scope > .play-cue');
+    if (cue) cue.style.left = `${Math.max(2, ((i + 1) / bars.length) * tile.clientWidth - 19)}px`;
   }
 
   /** Put the chord's card away (its × button). */
@@ -219,7 +268,8 @@ export class ChartView {
   private hover(sp: HTMLElement | null): void {
     if (!sp) this.pinned = false;
     if (sp === this.hovered) return;
-    this.hovered?.classList.remove('hover');
+    this.hovered?.classList.remove('hover', 'hover-bar');
+    if (!sp) this.el.querySelectorAll('.sub-hover').forEach((h) => h.remove());
     this.hovered = sp;
     sp?.classList.add('hover');
     this.playCue(sp);
@@ -255,6 +305,7 @@ export class ChartView {
     this.touchPick = null;
     this.barEls.clear();
     this.pageEls.clear();
+    this.tileBars.clear();
     this.lastPlayed = -1;
     this.el.innerHTML = '';
     let prevSym = '';
@@ -307,8 +358,9 @@ export class ChartView {
         sp.style.flex = String(l.beats);
         sp.textContent = pretty(l.sym);
         sp.dataset.beat = String(l.start);
+        sp.dataset.end = String(l.start + l.beats);
         if (again) { sp.classList.add('again'); sp.title = 'Same chord as the bar before'; }
-        if (scale) { // Hands together: the chord's scale, under it; click to pick another
+        if (scale && !chart.segAt(l.start).chord.nc) { // the chord's scale, under it (none under N.C.); click to pick another
           const seg = chart.segAt(l.start).index;
           const sc = scale(seg);
           const b = document.createElement('button');
@@ -380,6 +432,13 @@ export class ChartView {
         this.barEls.set(bar.index, b);
       });
       for (const w of group.written) this.pageEls.set(w, b);
+      if (n > 1) {
+        this.tileBars.set(b, group.bars);
+        const now = document.createElement('i'); // the bar being played inside a joined tile
+        now.className = 'sub-now';
+        now.hidden = true;
+        b.appendChild(now);
+      }
       marks.style.gridTemplateColumns = cols.join(' ');
       b.append(chords, marks);
       this.el.appendChild(b);
@@ -503,6 +562,9 @@ export class ChartView {
       tile.appendChild(wrow); // empty too, so the tiles stay level
     }
     for (const row of this.el.querySelectorAll<HTMLElement>('.stitches')) fillIcons(row);
+    const hp = this.hoveredPiece;
+    this.hoveredPiece = -1;
+    this.hoverStitch(hp);
     this.scramble();
     this.drawMetronome();
   }
@@ -552,6 +614,15 @@ export class ChartView {
     st.parentElement!.appendChild(el);
   }
 
+  private hoveredPiece = -1;
+
+  /** Light the stitched piece under the mouse (-1: none). */
+  private hoverStitch(piece: number): void {
+    if (piece === this.hoveredPiece) return;
+    this.hoveredPiece = piece;
+    for (const st of this.el.querySelectorAll<HTMLElement>('.stitches .st, .stwords .sw')) st.classList.toggle('hov', piece >= 0 && st.dataset.piece === String(piece));
+  }
+
   /** Light the stitched piece being played (-1: none). */
   nowStitch(piece: number): void {
     for (const st of this.el.querySelectorAll<HTMLElement>('.stitches .st, .stwords .sw')) st.classList.toggle('now', piece >= 0 && st.dataset.piece === String(piece));
@@ -577,15 +648,31 @@ export class ChartView {
     if (this.chart.form && bar.index !== this.lastPlayed) this.showPass(bar.index, b);
     if (b !== this.curBar) {
       this.curBar?.classList.remove('cur');
+      const was = this.curBar?.querySelector<HTMLElement>(':scope > .sub-now');
+      if (was) was.hidden = true;
       this.curBar = b;
       if (b) {
         b.classList.add('cur');
         this.revealBar(b);
       }
     }
+    this.subNow(b, bar.index);
     this.curMark?.classList.remove('now');
     this.curMark = document.getElementById('mk-' + pageBeat(this.chart, bar.startBeat + beatInBar));
     this.curMark?.classList.add('now');
+  }
+
+  /** In a joined tile, light the one bar being played (played bar `played`), as wide as its share of the tile. */
+  private subNow(tile: HTMLElement | null, played: number): void {
+    const bars = tile && this.tileBars.get(tile);
+    const now = tile?.querySelector<HTMLElement>(':scope > .sub-now');
+    if (!bars || !now || !this.chart) return;
+    const w = this.chart.form ? this.chart.form.written[this.chart.form.played[played].written].first : played;
+    const i = bars.findIndex((x) => x.index === w);
+    now.hidden = i < 0;
+    now.dataset.bar = String(i);
+    now.style.setProperty('--f0', String(i / bars.length));
+    now.style.setProperty('--f1', String((i + 1) / bars.length));
   }
 
   /**
@@ -623,11 +710,25 @@ export class ChartView {
   /** The count-in: the bar the band comes in on flashes, once a beat (the animation restarted each time). */
   flash(globalBeat: number): void {
     if (!this.chart) return;
-    const b = this.barEls.get(this.chart.barAt(globalBeat).bar.index);
+    const played = this.chart.barAt(globalBeat).bar.index;
+    const b = this.barEls.get(played);
     if (!b) return;
-    b.classList.remove('count-flash');
-    void b.offsetWidth;
-    b.classList.add('count-flash');
+    // a joined tile ("%" bars): only the bar the band comes in on flashes, not the whole tile
+    const bars = this.tileBars.get(b);
+    let el: HTMLElement = b;
+    if (bars) {
+      const w = this.chart.form ? this.chart.form.written[this.chart.form.played[played].written].first : played;
+      const i = Math.max(0, bars.findIndex((x) => x.index === w));
+      let f = b.querySelector<HTMLElement>(':scope > .sub-flash');
+      if (!f) { f = document.createElement('i'); f.className = 'sub-flash'; b.appendChild(f); }
+      f.dataset.bar = String(i);
+      f.style.setProperty('--f0', String(i / bars.length));
+      f.style.setProperty('--f1', String((i + 1) / bars.length));
+      el = f;
+    }
+    el.classList.remove('count-flash');
+    void el.offsetWidth;
+    el.classList.add('count-flash');
     this.revealBar(b);
   }
 
@@ -643,6 +744,8 @@ export class ChartView {
     if (was >= 0) this.onPass?.();
     this.el.querySelectorAll<HTMLElement>('.rep-times').forEach((x) => { x.textContent = x.dataset.times!; x.classList.remove('live'); });
     this.curBar?.classList.remove('cur');
+    const sub = this.curBar?.querySelector<HTMLElement>(':scope > .sub-now');
+    if (sub) sub.hidden = true;
     this.curMark?.classList.remove('now');
     this.curBar = this.curMark = null;
   }

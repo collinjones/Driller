@@ -55,4 +55,18 @@ describe('turning a real solo\'s swing up or down', () => {
     swingSolo([line], 1, 140);
     expect(JSON.stringify(line)).toBe(copy);
   });
+
+  it('keeps a legato note legato as the notes move (tight, more swing), a detached one as played', () => {
+    // laid back 0.2, each held right into the next; the last one detached
+    const n = (beat: number, feel: number, held: number): SoloNote => ({ beat, feel, held, midi: 60, len: 0.5 } as SoloNote);
+    const line = [n(0, 0.2, 0.62), n(0.667, 0.2, 0.3), n(1, 0.2, 0.2), n(1.667, 0.2, 0.3)];
+    for (const [amount, tight] of [[0, 1], [1, 1], [1, 0], [1, 0.5]]) {
+      const out = swingSolo([line], amount, 140, tight)[0];
+      const end = (i: number) => out[i].beat + out[i].feel! + out[i].held!, start = (i: number) => out[i].beat + out[i].feel!;
+      expect(start(1) - end(0)).toBeCloseTo(0.867 - 0.82, 2); // the same small gap
+      expect(start(2) - end(1)).toBeCloseTo(1.2 - 1.167, 2);
+      expect(out[2].held).toBe(0.2); // a gap of 0.467 to the next: detached, its length as played
+    }
+  });
 });
+

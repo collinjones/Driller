@@ -18,6 +18,8 @@ const frac = (b: number) => b - Math.floor(b + EPS);
 const isAnd = (f: number) => Math.abs(f - 0.5) < 0.01 || Math.abs(f - 2 / 3) < 0.01;
 /** Where a real "and" can be, from the player's beat: outside it, it isn't one (a misread place), and stays. */
 const AND_SPAN = [0.36, 0.84] as const;
+/** A gap (beats) to the next note this small or less is legato: the note is held into the next. */
+const LEGATO = 0.15;
 
 /**
  * The solo with its swing moved by `amount`: 0 as played, -1 straight eighths, 1 the most a player would swing at
@@ -53,10 +55,20 @@ export function swingSolo(choruses: readonly (readonly SoloNote[])[], amount: nu
       const to = Math.abs(a) < EPS ? p : a < 0 ? p + -a * (0.5 - p) : p < top ? p + a * (top - p) : p;
       ands.set(n, b + lag * (1 - t) + to);
     }
+    const was = out.map((n) => n.beat + (n.feel ?? 0)); // where each was played, before it moves
     for (const n of out) {
       if (n.feel === undefined) continue;
       const at = ands.get(n);
       n.feel = Math.round((at !== undefined ? at - n.beat : n.feel * (1 - t)) * 1000) / 1000;
+    }
+    // the articulation stays: a note played legato into the next (`held` reaching it) reaches it where it is now.
+    // Kept as played, its length would let go where the next note used to start: staccato, once they move apart.
+    for (let i = 0; i + 1 < out.length; i++) {
+      const n = out[i], next = out[i + 1];
+      if (n.held === undefined || n.feel === undefined) continue;
+      const gap = was[i + 1] - (was[i] + n.held);
+      if (gap > LEGATO) continue;
+      n.held = Math.round(Math.max(0.06, next.beat + (next.feel ?? 0) - gap - (n.beat + n.feel)) * 1000) / 1000;
     }
     return out;
   });

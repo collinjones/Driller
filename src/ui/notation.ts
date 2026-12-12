@@ -35,7 +35,20 @@ export interface ScoreLayout {
   /** Tab instead of the staff: a line per string (open strings lowest first, sounding MIDI), each note's string and
    *  fret by its solo index (none: not on the neck, left out). Same rhythm, stems down under it; no key signature. */
   tab?: { strings: readonly number[]; at: (idx: number) => { string: number; fret: number } | null | undefined };
+  /** A grand staff: these bars (bar for bar with the main ones) on a bass-clef staff under the treble, braced, aligned. */
+  lower?: readonly NotationBar[];
+  /** Drawn a line at a time beside another score (a staff over its tab): the room before the first bar's notes, so both
+   *  line up (none: the clef's and key's own); no chord symbols (the other has them); the meter of the bar before (none:
+   *  the first bar shows its time signature). */
+  head?: number;
+  noChords?: boolean;
+  meterBefore?: number;
 }
+
+/** The room from a grand staff's treble staff to its bass staff (top line to top line). */
+const GRAND_GAP = 100;
+/** The room a grand staff's brace takes left of its staves. */
+const BRACE = 14;
 
 /** Room each bar's notes need, roughly (the first bar and a change of meter keep room for the time signature). */
 function barNeeds(bars: readonly NotationBar[]): number[] {
@@ -43,11 +56,12 @@ function barNeeds(bars: readonly NotationBar[]): number[] {
     a + ({ w: 30, h: 26, q: 22, '8': 17, '16': 14 } as const)[p.dur] + (p.pitch?.show ? 8 : 0) + (p.grace ? 14 : 0) + (p.dots ? 4 : 0), 0));
 }
 
-const headRoom = (key?: string) => 34 + (key ? 9 * keyAccCount(key) : 0);
+export const headRoom = (key?: string) => 34 + (key ? 9 * keyAccCount(key) : 0);
 
 /** The width `bars` read well at, `perLine` to a line: the busiest line's notes with room to breathe. */
-export function scoreWidth(bars: readonly NotationBar[], perLine: number, key?: string): number {
+export function scoreWidth(bars: readonly NotationBar[], perLine: number, key?: string, lower?: readonly NotationBar[]): number {
   const need = barNeeds(bars);
+  if (lower) barNeeds(lower).forEach((w, b) => { need[b] = Math.max(need[b] ?? 0, w); });
   let most = 0;
   for (let i = 0; i < bars.length; i += perLine) most = Math.max(most, need.slice(i, i + perLine).reduce((a, w) => a + w, 0));
   return Math.ceil(headRoom(key || undefined) + most * 1.45 + 12);
@@ -55,14 +69,15 @@ export function scoreWidth(bars: readonly NotationBar[], perLine: number, key?: 
 
 /** Draw `bars` into `el` (emptied first), `perLine` to a line. Returns the height used. */
 export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[], o: ScoreLayout): number {
-  const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, Tuplet, StaveTie, Accidental, GraceNote, GraceNoteGroup, Dot, TabStave, TabNote, GhostNote } = vf;
+  const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, Tuplet, StaveTie, Accidental, GraceNote, GraceNoteGroup, Dot, TabStave, TabNote, GhostNote, StaveConnector } = vf;
   const tab = o.tab;
   el.innerHTML = '';
   const width = Math.max(240, o.width ?? el.clientWidth);
   const lines = Math.ceil(bars.length / o.perLine);
   // each line: a lane for the chord symbols, then the staff with its own room above for high notes, beams and triplets
   // tab: stems hang under the strings, so a line keeps room below them
-  const CHORD_LANE = 30, LINE_H = (o.words ? 136 : 120) + CHORD_LANE + (tab ? 26 : 0), TOP = 8;
+  const lower = tab ? undefined : o.lower;
+  const CHORD_LANE = 30, LINE_H = (o.words ? 136 : 120) + CHORD_LANE + (tab ? 26 : 0) + (lower ? GRAND_GAP : 0), TOP = 8;
   const height = TOP + lines * LINE_H;
   const renderer = new Renderer(el as HTMLDivElement, Renderer.Backends.SVG);
   renderer.resize(width, height);
@@ -73,9 +88,9 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
   const clef = o.clef ?? 'treble';
 
   type AnyNote = InstanceType<typeof StaveNote> | InstanceType<typeof TabNote> | InstanceType<typeof GhostNote>;
-  type Drawn = { note: AnyNote; tie: boolean; line: number };
-  let prev: Drawn | null = null;
-  let lastMeter = '';
+  type Drawn = { note: AnyNote; tie: boolean; line: number; keys: number };
+  let prev: Drawn | null = null, prevLow: Drawn | null = null;
+  let lastMeter = o.meterBefore ? `${o.meterBefore}/4` : '';
   const ties: InstanceType<typeof StaveTie>[] = [];
   const chordMarks: { x: number; y: number; sym: string; line: number }[] = [];
   /** Each solo note's drawn pieces, and each line's staff ends. */
@@ -83,17 +98,18 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
   const lineEnds = new Map<number, [number, number, number]>(); // [first note x, last x, the staff's bottom line y]
   // each bar as wide as its notes need, the line filled; the first bar of a line wider by its clef and key, a bar
   // that changes the meter by its time signature
-  const head = headRoom(vfKey);
+  const head = o.head ?? headRoom(vfKey);
   const need = barNeeds(bars);
+  if (o.lower) barNeeds(o.lower).forEach((w, b) => { need[b] = Math.max(need[b] ?? 0, w); });
   const xs: number[] = [], ws: number[] = [];
   for (let l = 0; l * o.perLine < bars.length; l++) {
     const ks = bars.map((_, b) => b).filter((b) => Math.floor(b / o.perLine) === l);
-    const total = ks.reduce((a, b) => a + need[b], 0), room = width - 2 - head;
+    const total = ks.reduce((a, b) => a + need[b], 0), room = width - 2 - head - (lower ? BRACE : 0);
     // as needed, but never less than half an even share
     const even = room / o.perLine;
     const raw = ks.map((b) => Math.max(even * 0.5, (need[b] / total) * room * (ks.length / o.perLine)));
     const scale = (room * (ks.length / o.perLine)) / raw.reduce((a, w) => a + w, 0);
-    let x = 1;
+    let x = lower ? 1 + BRACE : 1; // a grand staff's brace before its first bar
     ks.forEach((b, j) => { const w = raw[j] * scale + (j === 0 ? head : 0); xs[b] = x; ws[b] = w; x += w; });
   }
   bars.forEach((bar, b) => {
@@ -105,13 +121,26 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
     if (lead && tab) (stave as InstanceType<typeof TabStave>).addTabGlyph();
     else if (lead) { stave.addClef(clef); if (vfKey) stave.addKeySignature(vfKey); }
     // (tab: no time signature; the stems give the rhythm, and a staff's numerals don't fit four strings)
-    if (meter !== lastMeter) { if (!tab) stave.addTimeSignature(meter); lastMeter = meter; }
+    const newMeter = meter !== lastMeter;
+    if (newMeter) { if (!tab) stave.addTimeSignature(meter); lastMeter = meter; }
+    const low = lower?.[b];
+    const lowStave = low ? new Stave(xs[b], TOP + line * LINE_H + CHORD_LANE + GRAND_GAP, ws[b]) : null;
+    if (lowStave) {
+      if (lead) { lowStave.addClef('bass'); if (vfKey) lowStave.addKeySignature(vfKey); }
+      if (newMeter) lowStave.addTimeSignature(meter);
+      const sx = Math.max(stave.getNoteStartX(), lowStave.getNoteStartX()); // both staves' notes start together
+      stave.setNoteStartX(sx); lowStave.setNoteStartX(sx);
+      lowStave.setContext(ctx).draw();
+      const join = (type: Parameters<InstanceType<typeof StaveConnector>['setType']>[0]) => new StaveConnector(stave, lowStave).setType(type).setContext(ctx).draw();
+      if (lead) { join(StaveConnector.type.BRACE); join(StaveConnector.type.SINGLE_LEFT); }
+      join(StaveConnector.type.SINGLE_RIGHT);
+    }
     stave.setContext(ctx).draw();
     // a bar opening with a grace note (and its accidentals) needs room before its first note
     const p0 = bar.pieces[0];
     if (p0?.grace && !tab) stave.setNoteStartX(stave.getNoteStartX() + 10 + (p0.grace.show ? 8 : 0) + (p0.pitch?.show ? 4 : 0));
 
-    const notes = bar.pieces.map((p, k): AnyNote => {
+    const makeNotes = (bar: NotationBar, clef: 'treble' | 'bass') => bar.pieces.map((p, k): AnyNote => {
       if (tab) {
         // a fret number on its string; a tied-on piece in brackets; a rest (or a note off the neck) takes its time unseen
         const at = p.rest ? null : tab.at(p.idx);
@@ -124,13 +153,14 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
         return n;
       }
       const n = new StaveNote({
-        keys: [p.rest ? (clef === 'bass' ? 'd/3' : 'b/4') : keyOf(p.pitch!)],
+        keys: p.rest ? [clef === 'bass' ? 'd/3' : 'b/4'] : [p.pitch!, ...(p.more ?? [])].map(keyOf), // a chord: lowest first
         duration: p.dur + (p.rest ? 'r' : ''), clef,
         dots: p.dots,
         ...(p.rest && p.dur === 'w' && { alignCenter: true }),
       });
       if (p.dots) Dot.buildAndAttach([n], { all: true });
       if (p.pitch?.show) n.addModifier(new Accidental(p.pitch.show), 0);
+      p.more?.forEach((m, j) => { if (m.show) n.addModifier(new Accidental(m.show), j + 1); });
       if (p.grace) {
         const g = new GraceNote({ keys: [keyOf(p.grace)], duration: '8', slash: true, clef });
         if (p.grace.show) g.addModifier(new Accidental(p.grace.show), 0);
@@ -140,11 +170,15 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
       if (p.carried) n.addClass('carried');
       return n;
     });
+    const notes = makeNotes(bar, clef);
     const voice = new Voice({ numBeats: bar.beats, beatValue: 4 }).setMode(Voice.Mode.SOFT).addTickables(notes);
+    const lowNotes = low ? makeNotes(low, 'bass') : null;
+    const lowVoice = lowNotes ? new Voice({ numBeats: low!.beats, beatValue: 4 }).setMode(Voice.Mode.SOFT).addTickables(lowNotes) : null;
     // tuplets: each triplet beat; beams: eighths across a group (4/4: four to a half bar), or beat by beat in a group
     // with sixteenths or triplets; a rest or a longer note breaks a beam
     const beams: InstanceType<typeof Beam>[] = [];
     const tuplets: InstanceType<typeof Tuplet>[] = [];
+    const decorate = (bar: NotationBar, notes: AnyNote[]) => {
     const byBeat = new Map<number, number[]>();
     bar.pieces.forEach((p, k) => { const l = byBeat.get(p.beat) ?? []; l.push(k); byBeat.set(p.beat, l); });
     for (const ks of byBeat.values()) {
@@ -168,29 +202,42 @@ export function drawScore(vf: VF, el: HTMLElement, bars: readonly NotationBar[],
       else for (let b = g0; b < g1; b++) beam(ks.filter((k) => bar.pieces[k].beat === b));
       g0 = g1;
     }
-    new Formatter().joinVoices([voice]).formatToStave([voice], stave);
+    };
+    decorate(bar, notes);
+    if (low && lowNotes) decorate(low, lowNotes);
+    if (lowVoice && lowStave) {
+      voice.setStave(stave); lowVoice.setStave(lowStave);
+      new Formatter().joinVoices([voice]).joinVoices([lowVoice]).formatToStave([voice, lowVoice], stave);
+      lowVoice.draw(ctx, lowStave);
+    } else new Formatter().joinVoices([voice]).formatToStave([voice], stave);
     voice.draw(ctx, stave);
     for (const bm of beams) bm.setContext(ctx).draw();
     for (const t of tuplets) t.setContext(ctx).draw();
     bar.pieces.forEach((p, k) => { if (p.idx >= 0) { const l = drawnOf.get(p.idx) ?? []; l.push({ note: notes[k], line }); drawnOf.set(p.idx, l); } });
     // chord symbols: a row of their own above the staff, at the note (or rest) the chord starts on
-    bar.pieces.forEach((p, k) => { if (p.chord) chordMarks.push({ x: headX(notes[k])[0], y: stave.getYForLine(0) - CHORD_RISE, sym: pretty(p.chord), line }); });
+    if (!o.noChords) bar.pieces.forEach((p, k) => { if (p.chord) chordMarks.push({ x: headX(notes[k])[0], y: stave.getYForLine(0) - CHORD_RISE, sym: pretty(p.chord), line }); });
     const ends = lineEnds.get(line);
     lineEnds.set(line, [ends ? ends[0] : stave.getNoteStartX(), stave.getX() + stave.getWidth() - 4, tab ? stave.getYForLine(tab.strings.length - 1) + 30 : stave.getYForLine(4)]);
     // ties: into the next note, across a bar line or a line break
-    bar.pieces.forEach((p, k) => {
-      if (p.rest || tab) { prev = null; return; } // tab: a tied-on piece's fret in brackets, no arc
-      const cur: Drawn = { note: notes[k] as InstanceType<typeof StaveNote>, tie: p.tie, line };
-      const pv = prev as Drawn | null;
-      if (pv && pv.tie) {
-        if (pv.line === line) ties.push(new StaveTie({ firstNote: pv.note, lastNote: cur.note, firstIndexes: [0], lastIndexes: [0] }));
-        else {
-          ties.push(new StaveTie({ firstNote: pv.note, lastNote: null, firstIndexes: [0], lastIndexes: [0] }));
-          ties.push(new StaveTie({ firstNote: null, lastNote: cur.note, firstIndexes: [0], lastIndexes: [0] }));
+    const tie = (bar: NotationBar, notes: AnyNote[], prev: Drawn | null): Drawn | null => {
+      bar.pieces.forEach((p, k) => {
+        if (p.rest || tab) { prev = null; return; } // tab: a tied-on piece's fret in brackets, no arc
+        const cur: Drawn = { note: notes[k] as InstanceType<typeof StaveNote>, tie: p.tie, line, keys: 1 + (p.more?.length ?? 0) };
+        const pv = prev as Drawn | null;
+        if (pv && pv.tie) {
+          const ix = [...Array(Math.min(pv.keys, cur.keys)).keys()]; // a chord: every note tied
+          if (pv.line === line) ties.push(new StaveTie({ firstNote: pv.note, lastNote: cur.note, firstIndexes: ix, lastIndexes: ix }));
+          else {
+            ties.push(new StaveTie({ firstNote: pv.note, lastNote: null, firstIndexes: ix, lastIndexes: ix }));
+            ties.push(new StaveTie({ firstNote: null, lastNote: cur.note, firstIndexes: ix, lastIndexes: ix }));
+          }
         }
-      }
-      prev = cur;
-    });
+        prev = cur;
+      });
+      return prev;
+    };
+    prev = tie(bar, notes, prev);
+    if (low && lowNotes) prevLow = tie(low, lowNotes, prevLow);
   });
   for (const t of ties) t.setContext(ctx).draw();
   drawChords(el, chordMarks, (l) => TOP + l * LINE_H, LINE_H);

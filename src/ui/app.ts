@@ -33,6 +33,7 @@ import { allVoicingDrills, drillBaseId, checkVoicing, setCustomDrills, DEFAULT_H
 import { CYCLE_KEYS, PRESETS, presetChartText } from '../core/presets';
 import { chartKeys, chartTextInKey, guessKey, keyName, keysOfMode, keyWithTonic, MAJOR_KEYS, MINOR_KEYS, parseKey, type PlayKey } from '../core/keys';
 import { FEELS } from '../core/backing';
+import { DRUM_STYLES } from '../core/drums';
 import { COMP_RHYTHMS, DEFAULT_RHYTHM, isRhythm, rhythmAsGrid, rhythmName, type Rhythm } from '../core/compRhythms';
 import {
   addRhythm, customId, customValue, findRhythm, removeRhythm, renameRhythm, setBarCount, STEPS, toggleStep, type CustomRhythm,
@@ -100,6 +101,8 @@ const keyLbl = (k: string) => noteLbl(keyName(k));
 /** A function label short enough to print on a key. */
 const keyLabel = (label: string) => (label === 'maj7' ? 'Δ7' : pretty(label));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+/** Which list the Changes card shows: my sheets, the standards, or the WJD solos. */
+type SongSrc = 'mine' | 'std' | 'solos';
 /** A drill's rules as written: a looser strictness's drill without its bends. */
 const asWritten = (d: VoicingDrill): VoicingDrill => d.strict ?? d;
 
@@ -429,7 +432,7 @@ export class App {
       chart, free, exerciseId: s.mode === 'walking' ? this.walkId() : this.vid(s.exercise), bpm: s.tempo, tempoShape, choruses: chorusCount(s),
       toleranceMs: TIMING_MS, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
       stopGo: (s.mode === 'comping' || s.mode === 'walking') && s.stopGo,
-      autoPlay: !free && autoOn(s), autoLive: () => !free && autoOn(this.settings), walkingLive: () => this.settings.walking, suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
+      autoPlay: !free && autoOn(s), autoLive: () => !free && autoOn(this.settings), walkingLive: () => this.settings.walking, drumsLive: () => ({ style: this.settings.drums[this.settings.feel], swing: this.settings.drumSwing }), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
       autoRhythm: () => this.currentRhythm(),
       autoShift: () => (this.settings.autoOctave ? 12 : 0),
       autoGain: (hand) => {
@@ -1053,11 +1056,11 @@ export class App {
     const inst = getInstrument(this.settings.instrument);
     const f = rootFingering(inst, seg.chord.root.pc, ch.scale.rels);
     const labels = scaleLabels(ch.scale);
-    const notes = scaleNames(ch.scale, seg.chord).map(noteLbl).map((n) => /[♭♯𝄫𝄪]/.test(n) ? `<em>${n}</em>` : n).join(' ');
+    const notes = noteStrip(scaleNames(ch.scale, seg.chord)); // a cell under each degree
     const root = noteLbl(seg.chord.root.name);
     return `<div class="ct-tabs ct-fhead"><b>${pretty(seg.sym)}</b><span>${root} ${ch.scale.name}${ch.overridden ? ' <small>your pick</small>' : ''}</span>`
       + `<button type="button" class="ct-x" data-close aria-label="Close" title="Close">×</button></div>`
-      + `<div class="ct-fing">${degreeStrip({ labels })}<div class="ct-fnotes">${notes}</div>${fretDiagram(inst, f, labels, labels.length === 7)}`
+      + `<div class="ct-fing">${degreeStrip({ labels })}${notes}${fretDiagram(inst, f, labels, labels.length === 7)}`
       + `<p class="ct-fcap">From ${root} on the ${simpleName(inst.strings[f.root.string])} string, fret ${f.root.fret}: frets ${f.box.lo}–${f.box.hi}</p></div>`
       + `<p class="ct-start">▶ ${matchMedia('(pointer: coarse)').matches ? 'Tap the chord' : 'Click the chord'} to ${this.session ? 'start again' : 'start'} there</p>`;
   }
@@ -1736,7 +1739,7 @@ export class App {
   }
 
   /** Which list the Changes card shows: the player's sheets, or the standards of the iReal Pro playlist loaded. */
-  private songSrc: 'mine' | 'std' | 'solos' = (() => { try { const v = localStorage.getItem('driller-changes-src'); return v === 'std' || v === 'solos' ? v : 'mine'; } catch { return 'mine'; } })();
+  private songSrc: SongSrc = (() => { try { const v = localStorage.getItem('driller-changes-src'); return v === 'std' || v === 'solos' ? v : 'mine'; } catch { return 'mine'; } })();
 
   /** The Solos list's sort and filters, kept between visits. */
   private soloOpts: { sort: SoloSort } & SoloFilter = (() => {
@@ -1907,7 +1910,7 @@ export class App {
   }
 
   private initSongList(): void {
-    const setSrc = (src: 'mine' | 'std' | 'solos') => {
+    const setSrc = (src: SongSrc) => {
       if (this.songSrc === src) return;
       this.songSrc = src;
       try { localStorage.setItem('driller-changes-src', src); } catch { /* not kept */ }
@@ -2140,14 +2143,13 @@ export class App {
     // while playing it's a reference: the notes, no picking (the session runs on the scales it started with)
     const added = chart.segments.some((sg) => sg.added);
     const playing = !!this.session || added;
-    const accs = (names: string[]) => names.map(noteLbl).map((n) => /[♭♯𝄫𝄪]/.test(n) ? `<em>${n}</em>` : n).join(' ');
     pop.setAttribute('aria-label', 'Scale');
     pop.innerHTML = `<h3>${esc(pretty(seg.sym))} · ${runsOn(this.settings) ? 'scale for the run' : 'scale'}${playing ? ` <small>${added ? 'suggested over the practice chords' : 'stop to pick another'}</small>` : ''}</h3>`
       + scalesFor(seg.chord, ch.suggested).filter((sc) => !playing || sc.id === ch.scale.id).map((sc) =>
         `<button type="button" data-scale="${sc.id}" class="${sc.id === ch.scale.id ? 'on' : ''}"${playing ? ' disabled' : ''}>`
         + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc.id === ch.suggested ? ' <small>suggested</small>' : ''}</span>`
         + `<span class="sp-deg">${degreeStrip({ labels: scaleLabels(sc) })}</span>`
-        + `<span class="nt">${accs(scaleNames(sc, seg.chord))}</span></button>`).join('');
+        + `<span class="nt">${noteStrip(scaleNames(sc, seg.chord))}</span></button>`).join('');
     pop.hidden = false;
     const r = anchor.getBoundingClientRect();
     const w = pop.offsetWidth, h = pop.offsetHeight;
@@ -2336,6 +2338,17 @@ export class App {
       });
       if (el.tagName === 'SELECT') el.addEventListener('change', () => el.blur());
     }
+    // Drums: a style per feel, and the swing; both read per window, so heard while playing
+    const drumSel = $<HTMLSelectElement>('drumStyle');
+    drumSel.addEventListener('change', () => {
+      s.drums = { ...s.drums, [s.feel]: drumSel.value };
+      saveSettings(s);
+      drumSel.blur();
+      this.showFeel();
+    });
+    const swingEl = $<HTMLInputElement>('drumSwing');
+    swingEl.value = String(s.drumSwing);
+    swingEl.addEventListener('input', () => { s.drumSwing = +swingEl.value; saveSettings(s); });
     rangeBar($('autoRhBar'), $<HTMLInputElement>('autoRhLo'), $<HTMLInputElement>('autoRhHi'), $('autoRhVal'));
     // Invented solo: its vocabulary (with none on it's made from the scale alone), and another solo
     const devBox = $('soloDevices');
@@ -2714,12 +2727,14 @@ export class App {
   private showFretPitch(): void {
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-fpitch]')) b.setAttribute('aria-checked', String(b.dataset.fpitch === this.settings.fretPitch));
     const walk = this.settings.mode === 'walking';
-    const same = walk ? this.settings.walkSame : this.settings.fretSame; // Walking keeps its own
+    // Walking keeps its own
+    const same = walk ? this.settings.walkSame : this.settings.fretSame;
     $('fretSame').setAttribute('aria-pressed', String(same === 'all'));
     this.fretboard.setOneSpot(same === 'one', !walk);
     this.fretboard.setQuiet(walk);
     if (this.settings.mode !== 'monitor') this.fretboard.showScale(null); // the Monitor's key scale stays on the Monitor
-    if (walk) this.showWalkNeck(); else this.fretboard.showAhead(null);
+    if (walk) this.showWalkNeck();
+    else this.fretboard.showAhead(null);
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wscale]')) b.setAttribute('aria-checked', String(b.dataset.wscale === this.settings.walkScale));
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wnotes]')) b.setAttribute('aria-checked', String(b.dataset.wnotes === this.settings.walkNotes));
     for (const b of $('fretBar').querySelectorAll<HTMLElement>('[data-wahead]')) b.setAttribute('aria-checked', String((b.dataset.wahead === 'on') === this.settings.walkAhead));
@@ -3157,6 +3172,13 @@ export class App {
     walking.disabled = s.feel !== 'swing';
     $('walkingHelp').textContent = s.feel === 'swing' ? '' : 'Off here: walking bass is a swing feel. The Brazilian bass plays its own two-feel pattern.';
     $('walkingRow').classList.toggle('off', s.feel !== 'swing');
+    const styles = DRUM_STYLES.filter((d) => d.feel === s.feel);
+    const sel = $<HTMLSelectElement>('drumStyle');
+    sel.innerHTML = styles.map((d) => `<option value="${d.id}">${d.name}</option>`).join('');
+    sel.value = s.drums[s.feel];
+    $('drumsHelp').textContent = styles.find((d) => d.id === s.drums[s.feel])?.description ?? '';
+    $('drumSwingRow').classList.toggle('off', s.feel !== 'swing');
+    $<HTMLInputElement>('drumSwing').disabled = s.feel !== 'swing';
   }
 
   /** The bpm box: type a tempo; it takes on Enter or leaving the box (clamped to the slider's range), Escape undoes. */
@@ -4170,7 +4192,7 @@ export class App {
     const nowPiece = this.session && this.lastBeat !== null ? this.stitchPiece(mod(this.lastBeat, T)) : this.session ? -1 : this.hearing?.k ?? -1;
     if (this.session) this.showSrc(nowPiece);
     if (!s.chartStitches) { this.chartView.setStitches(null); return; }
-    const hear = this.session ? '' : '\nClick: hear it as it was played.';
+    const hear = this.session ? '' : st.pieces.some((p) => p.phrase) ? '\nClick: hear this phrase as it was played.' : '\nClick: hear it as it was played.';
     const sc = this.scaleChoices(chart), scaleName = (i: number) => sc[i].scale.name;
     const cm = this.cellMarks(), own = !!this.ownSolo(); // the chart's own solo: nothing to lock or reroll
     this.chartView.setStitches((bar) => (byBar.get(c * n + bar) ?? []).map((t) => {
@@ -4179,7 +4201,7 @@ export class App {
         // every cell its own lock and dice (while a new solo stitches: only the locks of the cells locked)
         cell: t, locked: cm.locked.has(t), picked: !own && !keep && cm.picked.has(t), buttons: !own && (!keep || cm.locked.has(t)),
         scramble: !!keep && !keep.has(t),
-        colour: p.colour, kind: j.kind, rest: p.rest, piece: k, beats: cells[t].beats, label: t === p.first ? pieceLabel(p) : '',
+        colour: p.colour, kind: t === p.first && (p.phrase ?? 1) > 1 && j.kind === 'continues' ? 'breath' : j.kind, rest: p.rest, piece: k, beats: cells[t].beats, label: t === p.first ? pieceLabel(p) : '',
         head: pieceHead(p), body: [pieceWords(p), ...joinWords(j, t, cells, chart, p), fitWords(st.fitted.filter((m) => m.cell === t), chart, scaleName)].filter(Boolean).join('\n')
           + (p.rest || !hear ? '' : st.fitted.some((m) => m.cell >= p.first && m.cell <= p.last) ? hear.replace('.', ', with the notes moved to fit.') : hear),
         now: nowPiece === k, adjusted: st.fitted.some((m) => m.cell === t), words: WORDS.filter((w) => st.bars[t].words.includes(w)),
@@ -5225,4 +5247,9 @@ export class App {
 /** Each instrument's icon. */
 function instIcon(id: InstrumentId): IconName {
   return getInstrument(id).family === 'piano' ? 'keys' : getInstrument(id).family === 'bass' ? 'bass' : 'guitar';
+}
+
+/** A scale's notes as a row of cells as wide as `degreeStrip`'s, so each note sits under its degree (accidentals lit). */
+function noteStrip(names: string[]): string {
+  return `<span class="ms-strip note-strip">${names.map(noteLbl).map((n) => `<i>${/[♭♯𝄫𝄪]/.test(n) ? `<em>${n}</em>` : n}</i>`).join('')}</span>`;
 }

@@ -3,8 +3,11 @@
 import type { Chart, Segment } from './chart';
 import { bassPc, type Chord } from './chords';
 import { mod } from './notes';
+import { drumsFor, type DrumStyle } from './drums';
 
-export type Instrument = 'bass' | 'comp' | 'ride' | 'hat' | 'kick' | 'rim' | 'click';
+export { brazilianDrumEvents, drumEvents } from './drums';
+
+export type Instrument = 'bass' | 'comp' | 'lead' | 'ride' | 'hat' | 'hatFoot' | 'kick' | 'rim' | 'snare' | 'brushTap' | 'brushSweep' | 'click';
 
 /** The groove the band plays. */
 export type Feel = 'swing' | 'brazilian';
@@ -24,6 +27,7 @@ export interface BackingEvent {
   midi?: number; // pitched instruments
   vel: number; // 0..1
   accent?: boolean; // click: downbeat
+  voice?: 'piano' | 'tenor' | 'trumpet' | 'flute'; // lead: its sound (a recording's sax, trumpet…)
 }
 
 export interface BackingOptions {
@@ -34,6 +38,7 @@ export interface BackingOptions {
   feel?: Feel; // default 'swing'
   comp?: boolean; // include the comping piano (default true); off when the player is the one comping
   bass?: boolean; // include the bass (default true); off when the player is the bassist (Walking)
+  drums?: DrumStyle; // the drummer's style (core/drums); one not of this feel plays the feel's first
 }
 
 export const SWING = 2 / 3;
@@ -60,6 +65,7 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
   const ev: BackingEvent[] = [];
   const c = seg.chord;
   const n = seg.beats;
+  if (c.nc) return ev; // no chord: the bass and piano rest
   // a slash chord's bass (Emaj7/D#: D#) stands in for the root, and the line walks up the chord from it
   const root = fitRange(bassPc(c), 33);
   // the next of the chord's root, 3rd and 5th more than a whole step above `m` (D# G# B on Emaj7/D#; E G C on C/E)
@@ -107,37 +113,6 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
   return ev;
 }
 
-/** Cross-stick on a 3-2 bossa clave over two bars of 4: beats 1, 2&, 4 | 2, 3&. */
-const CLAVE: [number[], number[]] = [[0, 1.5, 3], [1, 2.5]];
-
-/**
- * Brazilian drums for one beat: even eighths on the cymbal, hi-hat foot on 2 and 4, kick on 1 and 3 with a
- * pickup on the "and" before each (the surdo's "ba-boom"), cross-stick on the clave. `barIndex` picks the clave bar.
- */
-export function brazilianDrumEvents(g: number, beatInBar: number, barIndex: number): BackingEvent[] {
-  const ev: BackingEvent[] = [
-    { beat: g, dur: 0.5, instrument: 'ride', vel: 0.7 },
-    { beat: g + 0.5, dur: 0.5, instrument: 'ride', vel: 0.45 },
-  ];
-  if (beatInBar % 2 === 1) ev.push({ beat: g, dur: 0.25, instrument: 'hat', vel: 0.6 });
-  if (beatInBar % 2 === 0) ev.push({ beat: g, dur: 0.5, instrument: 'kick', vel: 0.9 });
-  else ev.push({ beat: g + 0.5, dur: 0.5, instrument: 'kick', vel: 0.55 });
-  for (const at of CLAVE[barIndex % 2]) {
-    if (at >= beatInBar && at < beatInBar + 1) ev.push({ beat: g + at - beatInBar, dur: 0.25, instrument: 'rim', vel: 0.8 });
-  }
-  return ev;
-}
-
-/** Ride / hi-hat for one beat of a bar. */
-export function drumEvents(g: number, beatInBar: number, swing = SWING): BackingEvent[] {
-  const ev: BackingEvent[] = [{ beat: g, dur: 1, instrument: 'ride', vel: beatInBar % 2 === 1 ? 1 : 0.8 }];
-  if (beatInBar % 2 === 1) {
-    ev.push({ beat: g, dur: 0.25, instrument: 'hat', vel: 1 });
-    ev.push({ beat: g + swing, dur: 1 - swing, instrument: 'ride', vel: 0.55 });
-  }
-  return ev;
-}
-
 /**
  * Every backing event whose *trigger beat* (integer beat it belongs to) is in [from, to).
  * Events may extend past `to` (a chord held for a bar is generated when the bar starts).
@@ -154,7 +129,7 @@ export function backingEvents(chart: Chart, from: number, to: number, o: Backing
     }
     const { bar, beatInBar } = chart.barAt(b);
     const feel = o.feel ?? 'swing';
-    out.push(...(feel === 'brazilian' ? brazilianDrumEvents(b, beatInBar, bar.index) : drumEvents(b, beatInBar, o.swing)));
+    out.push(...drumsFor(feel, o.drums, b, beatInBar, bar.beats, bar.index, o.swing));
     const seg = chart.segAt(b);
     if (seg.startBeat === mod(b, chart.totalBeats)) out.push(...segmentEvents(seg, b, chart, o.walking, o.comp ?? true, feel, o.bass ?? true));
     const half = chart.segAt(b + 0.5); // a chord that starts on the "and" of this beat

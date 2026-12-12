@@ -973,25 +973,38 @@ export interface PlayedNote { at: number; pitch: number; dur: number; vel: numbe
  * notes Fit moved to fit the chord scale are heard moved, as the solo plays them. `bars`: where each bar starts (beats).
  */
 export function pieceAsPlayed(bank: StitchBank, picks: readonly [number, number][], piece: Piece,
-  fit?: { cells: readonly TargetBar[]; fitted: readonly FitMove[] }): { notes: PlayedNote[]; tempo: number; beats: number; bars: number[] } {
+  fit?: { cells: readonly TargetBar[]; fitted: readonly FitMove[] }, next?: Piece): { notes: PlayedNote[]; tempo: number; beats: number; bars: number[] } {
   const N = bank.data.notes, S = bank.data.solos;
+  // a phrase of a solo split by its phrases: from where its phrase starts (a pickup in the bar before, or a beat into its
+  // first bar) to where the next one does; heard from the beat it starts in, so the clicks fall on the beats
+  const lo = piece.at ?? 0;
+  const nextAt = next && next.first === piece.last + 1 ? next.at : undefined;
+  const t0 = lo < 0 && piece.first > 0 ? piece.first - 1 : piece.first;
+  const t1 = nextAt !== undefined && nextAt > 0 && next!.first < picks.length ? next!.first : piece.last;
+  let off = 0;
+  for (let t = t0; t < piece.first; t++) off -= bank.units[picks[t][0]].beats;
+  let own = 0;
+  for (let t = piece.first; t <= piece.last; t++) own += bank.units[picks[t][0]].beats;
+  const hi = nextAt !== undefined ? own + nextAt : Infinity;
+  const base = Math.floor(Math.max(lo, off) + 1e-9);
   const notes: PlayedNote[] = [];
   const bars: number[] = [];
-  let off = 0;
-  for (let t = piece.first; t <= piece.last; t++) {
+  for (let t = t0; t <= t1; t++) {
     const [i, tr] = picks[t], u = bank.units[i];
-    bars.push(off);
+    if (t >= piece.first && t <= piece.last && off - base >= 0) bars.push(off - base);
     // Adjust's moves in this cell, by where the note sits in the solo: heard as the solo has them
     const moves = fit?.fitted.filter((m) => m.cell === t) ?? [];
     for (let k = u.n0; k < u.n0 + u.nc; k++) {
+      const rel = off + N.p12[k] / 12;
+      if (rel < lo - 1e-6 || rel >= hi - 1e-6) continue;
       const pitch = N.pitch[k] + tr, grid = fit ? fit.cells[t].start + N.p12[k] / 12 : NaN;
       const m = moves.find((x) => Math.abs(x.at - grid) < 1e-6 && x.from === pitch);
-      notes.push({ at: Math.max(0, off + N.p12[k] / 12 + N.mt[k] / 1000), pitch: m ? m.to : pitch, dur: N.dur[k] / 96, vel: N.vel[k] });
+      notes.push({ at: Math.max(0, rel - base + N.mt[k] / 1000), pitch: m ? m.to : pitch, dur: N.dur[k] / 96, vel: N.vel[k] });
     }
     off += u.beats;
   }
   const tempo = S.tempo[bank.units[picks[piece.first][0]].solo];
-  return { notes, tempo: tempo > 30 ? tempo : 160, beats: off, bars };
+  return { notes, tempo: tempo > 30 ? tempo : 160, beats: own - base, bars };
 }
 
 // ------------------------------------------------------------------ the joins
@@ -1039,6 +1052,12 @@ export interface Piece {
    * chord it was played over in the source, as it sounds here (its root's pitch class, its family).
    */
   over?: { root: number; fam: Family };
+  /**
+   * A long run from one solo split at its player's phrases (`stitchSolo`'s `phrases`): which phrase of the run it is
+   * (1 the first), and where its phrase starts, in beats from its first cell's start (negative: a pickup in the cell before).
+   */
+  phrase?: number;
+  at?: number;
 }
 
 /** The joins of picked bars, read as the search reads them. */
@@ -1084,7 +1103,64 @@ export function joinsOf(bank: StitchBank, picks: readonly [number, number][], ta
 }
 
 /** The pieces the joins make: a new piece wherever a bar doesn't continue the one before. */
-export function piecesOf(bank: StitchBank, picks: readonly [number, number][], joins: readonly Join[], target: readonly TargetBar[]): Piece[] {
+export function piecesOf(bank: StitchBank, picks: readonly [number, number][], joins: readonly Join[], target: readonly TargetBar[], phrases = false): Piece[] {
+  const out = runsOf(bank, picks, joins, target);
+  return phrases ? out.flatMap((p) => byPhrase(bank, picks, target, p)) : out;
+}
+
+/**
+ * A run of bars from one source, split where its player starts a phrase (the solo's phrase rule, `phraseBreak`): a
+ * phrase starting in the second half of a cell is a pickup, so the split falls at the next cell, and the phrase is
+ * heard from its pickup (`Piece.at`). Each split cell starts a piece; a run with no phrase inside it stays whole.
+ */
+function byPhrase(bank: StitchBank, picks: readonly [number, number][], target: readonly TargetBar[], p: Piece): Piece[] {
+  if (p.rest || p.last === p.first) return [p];
+  const N = bank.data.notes;
+  const splits = new Map<number, number>(); // cell -> where its phrase starts, from the cell's start
+  let prevEnd = -Infinity, first = true;
+  for (let t = p.first; t <= p.last; t++) {
+    const [i] = picks[t], u = bank.units[i], tb = target[t], nc = takeOf(bank, i, tb.beats).nc;
+    for (let j = u.n0; j < u.n0 + nc; j++) {
+      const g = tb.start + N.p12[j] / 12;
+      if (!first && phraseBreak(g - prevEnd, !!N.ps[j])) {
+        const into = g - tb.start;
+        const s = into >= tb.beats / 2 && t < p.last ? t + 1 : t;
+        if (s > p.first && !splits.has(s)) splits.set(s, g - target[s].start);
+      }
+      first = false;
+      prevEnd = Math.max(prevEnd, g + N.dur[j] / 96);
+    }
+  }
+  // a phrase that is only a pickup, its own cells silent, stays with the phrase before: it sits in that phrase's cell
+  // (So What, bar 8's D D D D before a bar of rest), so the ribbon there plays it
+  const silent = (t: number) => takeOf(bank, picks[t][0], target[t].beats).nc === 0;
+  const sorted = [...splits.keys()].sort((a, b) => a - b);
+  sorted.forEach((s, k) => {
+    const end = k + 1 < sorted.length ? sorted[k + 1] - 1 : p.last;
+    let quiet = true;
+    for (let t = s; t <= end; t++) quiet &&= silent(t);
+    if (quiet && splits.get(s)! < 0) splits.delete(s);
+  });
+  if (!splits.size) return [p];
+  const starts = [p.first, ...[...splits.keys()].sort((a, b) => a - b)];
+  return starts.map((s, k): Piece => {
+    const last = k + 1 < starts.length ? starts[k + 1] - 1 : p.last;
+    const [i, tr] = picks[s], u = bank.units[i];
+    let rest = true;
+    for (let t = s; t <= last; t++) rest &&= takeOf(bank, picks[t][0], target[t].beats).nc === 0;
+    const r = mod(u.root + tr, 12);
+    const { cut: _cut, over: _over, ...base } = p;
+    return {
+      ...base, first: s, last, rest, phrase: k + 1,
+      src: [u.bar, bank.units[picks[last][0]].bar],
+      ...(k === 0 && p.cut && { cut: p.cut }),
+      ...(r !== target[s].root && { over: { root: r, fam: u.key[0] as Family } }),
+      ...(k > 0 && { at: splits.get(s)! }),
+    };
+  });
+}
+
+function runsOf(bank: StitchBank, picks: readonly [number, number][], joins: readonly Join[], target: readonly TargetBar[]): Piece[] {
   const S = bank.data.solos;
   const colours = new Map<number, number>();
   const out: Piece[] = [];
@@ -1120,6 +1196,8 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
   fitScales?: readonly (readonly number[])[];
   /** The bars already picked for this chart and these options (another fit of the same solo): no search. */
   picks?: readonly [number, number][];
+  /** Split long runs from one source at its player's phrases (a whole real solo: each phrase a piece to hear). */
+  phrases?: boolean;
 }): Stitched {
   const target = chartTarget(chart, o.choruses);
   const maskOf = (sc: readonly (readonly number[])[] | undefined) => {
@@ -1200,7 +1278,7 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
       if (k >= 0) { j.to = line[k].pitch; if (k > 0) j.from = line[k - 1].pitch; }
     }
   }
-  return { choruses, bars, joins, pieces: piecesOf(bank, picks, joins, target), cells: target, picks, fitted };
+  return { choruses, bars, joins, pieces: piecesOf(bank, picks, joins, target, o.phrases), cells: target, picks, fitted };
 }
 
 // ------------------------------------------------------------------ keeping some of it

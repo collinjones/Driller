@@ -38,6 +38,8 @@ export interface Piece {
   at: number;
   len: number;
   pitch?: Pitch;
+  /** The other notes struck with it, a chord (`NotateOptions.chords`), lowest first; `pitch` is its lowest. */
+  more?: Pitch[];
   /** Tied into the next piece (the same note goes on). */
   tie: boolean;
   /** The solo note it belongs to (its index through the solo); -1 for a rest. */
@@ -119,6 +121,8 @@ export interface NotateOptions {
   total: number;
   /** The key signature's key ("Bb", "Cm"). */
   key?: string;
+  /** Notes struck together are written as one chord (a piano's), not the first alone (a line's). */
+  chords?: boolean;
 }
 
 /** The window's bars as notation. */
@@ -153,11 +157,18 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
   const grids = beatGrids(raw.map((n) => n.beat));
   const gridOf = (b: number) => grids.get(b) ?? 4;
   const quant = (x: number) => { const b = Math.floor(x + EPS), den = gridOf(b); return b + Math.round((x - b) * den) / den; };
-  const events: { idx: number; on: number; off: number; midi: number; grace?: number; spell?: number }[] = [];
+  const events: { idx: number; on: number; off: number; midi: number; more: number[]; grace?: number; spell?: number }[] = [];
   for (const n of raw) {
     const on = quant(n.beat);
-    if (events.length && near(events[events.length - 1].on, on)) continue; // two notes on one spot: the first
-    events.push({ idx: n.idx, on, off: 0, midi: n.midi, grace: n.grace, spell: n.spell });
+    const last = events[events.length - 1];
+    if (last && near(last.on, on)) { // two notes on one spot: a chord, else the first
+      if (o.chords && n.midi !== last.midi && !last.more.includes(n.midi)) {
+        if (n.midi < last.midi) { last.more.push(last.midi); last.midi = n.midi; } else last.more.push(n.midi);
+        last.more.sort((a, b) => a - b);
+      }
+      continue;
+    }
+    events.push({ idx: n.idx, on, off: 0, midi: n.midi, more: [], grace: n.grace, spell: n.spell });
   }
   /** How many written pieces a note (or rest) from `a` to `b` takes: many if it crosses a bar line. */
   const barOf = (x: number) => { const c = Math.floor(x / T + EPS), bar = chart.barAt(x - c * T).bar; return { start: c * T + bar.startBeat, beats: bar.beats }; };
@@ -214,7 +225,7 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
     const state = new Map<string, string>();
     for (const sp of cutSpans) {
       const ps = writeSpan(sp.on - start, sp.off - start, B, (k) => gridOf(Math.floor(start + k + EPS)), !!sp.ev);
-      let pitch: Pitch | undefined, grace: Pitch | undefined;
+      let pitch: Pitch | undefined, grace: Pitch | undefined, more: Pitch[] | undefined;
       const carried = !!sp.ev && sp.ev.on < b0 - EPS && sp.on < start + EPS; // the window opens on it ringing
       if (sp.ev) {
         const c = sp.ev.spell !== undefined ? chart.segAt(sp.ev.spell).chord : chordAt(sp.ev.on).chord;
@@ -226,6 +237,18 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
           state.set(key, p.acc);
         }
         pitch = { ...p, show };
+        if (sp.ev.more.length) {
+          more = sp.ev.more.map((m) => {
+            const q = parsePitch(spellIn(m, c));
+            let sh: Acc | null = null;
+            if (!sp.cont || carried) {
+              const key = q.letter + q.octave, cur = state.get(key) ?? sigAcc[q.letter] ?? '';
+              if (q.acc !== cur) sh = (q.acc || 'n') as Acc;
+              state.set(key, q.acc);
+            }
+            return { ...q, show: sh };
+          });
+        }
         if (sp.ev.grace !== undefined && !sp.cont) {
           const gp = parsePitch(spellIn(sp.ev.grace, c)), key = gp.letter + gp.octave, cur = state.get(key) ?? sigAcc[gp.letter] ?? '';
           grace = { ...gp, show: gp.acc !== cur ? ((gp.acc || 'n') as Acc) : null };
@@ -240,6 +263,7 @@ export function notateSolo(o: NotateOptions): NotationBar[] {
           ...x, rest: !sp.ev, idx: sp.ev ? sp.ev.idx : -1,
           tie: !!sp.ev && (!last || sp.tie),
           ...(pitch && { pitch: k === 0 ? pitch : { ...pitch, show: null } }),
+          ...(more && { more: k === 0 ? more : more.map((m) => ({ ...m, show: null })) }),
           ...(grace && k === 0 && { grace }),
           ...(carried && { carried: true }),
         });

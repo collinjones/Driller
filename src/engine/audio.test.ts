@@ -28,3 +28,19 @@ describe('horn dynamics', () => {
     for (let v = 1; v <= 127; v++) expect(hornGain(hornDyn(v / 127))).toBeGreaterThanOrEqual(hornGain(hornDyn((v - 1) / 127)));
   });
 });
+
+describe('softClipCurve', () => {
+  it('leaves the range under the knee alone, rounds the rest, never past full scale, and is smooth', async () => {
+    const { softClipCurve } = await import('./audio');
+    const c = softClipCurve(0.8, 4001);
+    const at = (x: number) => c[Math.round((x + 1) / 2 * 4000)];
+    expect(at(0.5)).toBeCloseTo(0.5, 3);
+    expect(at(-0.8)).toBeCloseTo(-0.8, 3);
+    expect(at(1)).toBeLessThan(1);
+    expect(at(1)).toBeGreaterThan(0.9);
+    for (let i = 1; i < c.length; i++) expect(c[i]).toBeGreaterThanOrEqual(c[i - 1]); // monotonic: no fold-back
+    let maxStep = 0;
+    for (let i = 1; i < c.length; i++) maxStep = Math.max(maxStep, c[i] - c[i - 1]);
+    expect(maxStep).toBeLessThanOrEqual(2 / 4000 + 1e-6); // slope never over 1: no edge
+  });
+});
