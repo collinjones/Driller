@@ -125,6 +125,7 @@ try {
     Object.assign(window.__driller.app.settings, { autoWalk: false, autoLines: false, autoTogether: false });
     Object.assign(window.__driller.app.settings, { compLo: 46, compHi: 72, wideLo: 45, wideHi: 84 }); // the ranges at their defaults, whatever a last run saved
     window.__driller.app.setLoop(null);
+    Object.assign(window.__driller.app.settings, { customKey: '', customPlay: 'default' }); // the scratch chart as written (keys leaves it in all keys)
     if ($('stopGo').checked) $('stopGo').click();
     if ($('autoPlay').checked) $('autoPlay').click();
     if ($('autoOctave').checked) $('autoOctave').click();
@@ -1536,7 +1537,7 @@ try {
       return out;
     })()`);
     check(r.range.startsWith('Range') && r.range.includes('too low') && r.smooth.includes('exactly the voicing') && r.feel.includes('500 Miles High')
-      && r.section.startsWith('Time:') && r.gone && r.buttons === 0, `hover help: ${JSON.stringify(r)}`);
+      && r.section.startsWith('Feel:') && r.gone && r.buttons === 0, `hover help: ${JSON.stringify(r)}`);
   });
 
   await section('midiout', async () => {
@@ -4409,9 +4410,12 @@ try {
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
       $('tabComping').click(); set('exercise', 'lh-rootless-4'); set('compRange', 'full');
       set('preset', 'custom'); const t = $('chartText'); t.value = 'Dm7 | % | % | % | G7 | % | Cmaj7 | %'; t.dispatchEvent(new Event('input'));
-      await sleep(300);
-      const sp = document.querySelector('#chart .bar.joined .chords span[data-beat="0"]');
-      if (!sp) return { joined: false };
+      const joinedAt = () => document.querySelector('#chart .bar.joined .chords span[data-beat="0"]');
+      for (let i = 0; i < 100 && !joinedAt(); i++) await sleep(50);
+      const sp = joinedAt();
+      sp?.scrollIntoView({ block: 'center' });
+      await sleep(100);
+      if (!sp) return { joined: false, why: { text: $('chartText').value, preset: $('preset').value, bars: document.querySelectorAll('#chart .bar').length, joined: document.querySelectorAll('#chart .bar.joined').length, labels: [...document.querySelectorAll('#chart .chords span')].slice(0, 6).map((x) => x.dataset.beat + ':' + x.textContent), mode: window.__driller.app.settings.mode, session: !!window.__driller.session, saved: window.__driller.app.settings.preset, summary: $('summary').open } };
       const tile = sp.closest('.bar'), tr = tile.getBoundingClientRect(), lr = sp.getBoundingClientRect();
       const cards = [];
       for (let i = 0; i < 4; i++) {
@@ -4423,7 +4427,7 @@ try {
       $('chart').dispatchEvent(new PointerEvent('pointerleave'));
       return { joined: true, cards };
     })()`);
-    check(r.joined, 'hoverrepeat: Dm7 | % | % | % draws a joined tile');
+    check(r.joined, 'hoverrepeat: Dm7 | % | % | % draws a joined tile' + (r.why ? ' ' + JSON.stringify(r.why) : ''));
     if (!r.joined) return;
     check(r.cards.every((c, i) => c.shown && c.sub === String(i)), `hoverrepeat: each bar of the held chord hovered on its own: ${JSON.stringify(r.cards)}`);
     check(new Set(r.cards.map((c) => c.notes)).size >= 2 && r.cards.every((c) => c.notes), `hoverrepeat: the card shows each repeat's own voicing: ${r.cards.map((c) => c.notes).join(' / ')}`);
@@ -5596,11 +5600,11 @@ try {
         title: $('secMonitor').querySelector('.sec-name').textContent, fam: document.querySelector('.mon-scale-lbl').textContent, sub: document.querySelector('#monScale .ms-sub')?.textContent };
       const rows = () => [...$('csList').querySelectorAll('.cs-row b')].map((b) => b.textContent);
       out.dm7 = { sym: S.monCsSym, head: $('csList').querySelector('.cs-head b').textContent, rows: rows(), first: $('csList').querySelector('.cs-row.first small')?.textContent,
-        strip: [...$('csList').querySelectorAll('.cs-row')[0].querySelectorAll('.ms-strip i')].map((i) => i.textContent).join(' ') };
+        strip: [...$('csList').querySelectorAll('.cs-row')[0].querySelectorAll('.ms-strip:not(.cs-notes) i')].map((i) => i.textContent).join(' ') };
       $('csList').querySelectorAll('.cs-row')[2].click(); // D Phrygian: the key's scale
       out.phryg = { key: S.monKey, mode: S.monMode, lit: $('csList').querySelector('.cs-row.on b')?.textContent };
       $('csSym').value = 'G7alt'; $('csSym').dispatchEvent(new Event('change'));
-      out.alt = { rows: rows(), notes: $('csList').querySelector('.cs-notes').textContent, accs: $('csList').querySelectorAll('.cs-notes .acc').length };
+      out.alt = { rows: rows(), notes: [...$('csList').querySelector('.cs-notes').children].map((x) => x.textContent).join(' '), accs: $('csList').querySelectorAll('.cs-notes .acc').length };
       $('csSym').value = 'Hm7'; $('csSym').dispatchEvent(new Event('change'));
       out.bad = { cls: $('csSym').classList.contains('bad'), sym: S.monCsSym };
       app.noteOn(60, 80, performance.now()); app.noteOn(64, 80, performance.now()); app.noteOn(67, 80, performance.now()); app.noteOn(71, 80, performance.now());
