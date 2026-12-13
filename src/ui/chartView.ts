@@ -65,6 +65,7 @@ export class ChartView {
   /** Called with the chart-local start beat of the chord under the pointer (null when it leaves), and its label. */
   onHover: ((chartBeat: number | null, label: HTMLElement | null) => void) | null = null;
   private hovered: HTMLElement | null = null;
+  private hoveredBeat: number | null = null;
   /** The chord a finger was on when it lifted: a tap's click starts there, though the card is already put away. */
   private touchPick: HTMLElement | null = null;
   /** Hands together: a chord's scale name was clicked (its segment index, and the name). */
@@ -106,7 +107,7 @@ export class ChartView {
     const mouse = (e: PointerEvent) => {
       if (byFinger(e) || this.pinned) return;
       if (this.inCard(e.target) || this.toCard(e.clientX, e.clientY)) return;
-      this.hover(labelAt(e.clientX, e.clientY));
+      this.hover(labelAt(e.clientX, e.clientY), e.clientX);
       this.hoverBar(e.clientX);
     };
     el.addEventListener('pointermove', mouse);
@@ -155,7 +156,7 @@ export class ChartView {
         return;
       }
       const l = labelAt(e.clientX, e.clientY);
-      if (l) this.hover(l); // onto another chord: its card; between chords or just off the tile: keep this one
+      if (l) this.hover(l, e.clientX); // onto another chord: its card; between chords or just off the tile: keep this one
     });
     // while the card is up, the page mustn't scroll away under the finger (iOS would cancel the touch)
     el.addEventListener('touchmove', (e) => { if (press?.long) e.preventDefault(); }, { passive: false });
@@ -265,15 +266,24 @@ export class ChartView {
     return c.bottom <= l.top + 1 ? y >= c.bottom - 2 && y < l.top : y > l.bottom && y <= c.top + 2;
   }
 
-  private hover(sp: HTMLElement | null): void {
+  /**
+   * The chord under the pointer. A held chord over a joined tile's bars ("%") is hovered bar by bar (`pickedBeat`):
+   * its card shows the bar under the pointer, so a repeat's own voicing.
+   */
+  private hover(sp: HTMLElement | null, x?: number): void {
     if (!sp) this.pinned = false;
-    if (sp === this.hovered) return;
-    this.hovered?.classList.remove('hover', 'hover-bar');
-    if (!sp) this.el.querySelectorAll('.sub-hover').forEach((h) => h.remove());
-    this.hovered = sp;
-    sp?.classList.add('hover');
-    this.playCue(sp);
-    this.onHover?.(sp ? Number(sp.dataset.beat) : null, sp);
+    const tile = sp?.closest<HTMLElement>('.bar') ?? null;
+    const beat = !sp ? null : x !== undefined && tile ? this.pickedBeat(sp, tile, x) : Number(sp.dataset.beat);
+    if (sp === this.hovered && beat === this.hoveredBeat) return;
+    this.hoveredBeat = beat;
+    if (sp !== this.hovered) {
+      this.hovered?.classList.remove('hover', 'hover-bar');
+      if (!sp) this.el.querySelectorAll('.sub-hover').forEach((h) => h.remove());
+      this.hovered = sp;
+      sp?.classList.add('hover');
+      this.playCue(sp);
+    }
+    this.onHover?.(beat, sp);
   }
 
   /**
@@ -356,6 +366,8 @@ export class ChartView {
       for (const l of group.labels) {
         const sp = document.createElement('span');
         sp.style.flex = String(l.beats);
+        // held over "%" bars: its keyboard keeps to the first bar, clear of the "%" signs (styles: .shape max-width)
+        if (n > 1 && l.beats > first.beats) sp.style.setProperty('--bars', String(l.beats / first.beats));
         sp.textContent = pretty(l.sym);
         sp.dataset.beat = String(l.start);
         sp.dataset.end = String(l.start + l.beats);

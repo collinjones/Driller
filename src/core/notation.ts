@@ -370,12 +370,21 @@ const FIG_WORD: Partial<Record<Figure, [word: string, label: string]>> = {
 export function wordSpans(solo: Pick<Solo, 'note'>, from: number, to: number): WordSpan[] {
   const out: WordSpan[] = [];
   for (let k = Math.max(0, from); k <= to; k++) {
-    const n = solo.note(k), w = FIG_WORD[n.fig];
+    const n = solo.note(k);
+    // a chord spelled in the line: named by its degrees (3-5-7-9), over whatever figure its notes are part of
+    if (n.stack) {
+      let last = k;
+      while (last + 1 <= to && solo.note(last + 1).stack?.id === n.stack.id) last++;
+      out.push({ word: 'arpeggio', label: n.stack.degs, first: k, last });
+      k = last;
+      continue;
+    }
+    const w = FIG_WORD[n.fig];
     if (!w) continue;
     let last = k;
-    while (last + 1 <= to && solo.note(last + 1).group === n.group && solo.note(last + 1).fig === n.fig) last++;
+    while (last + 1 <= to && !solo.note(last + 1).stack && solo.note(last + 1).group === n.group && solo.note(last + 1).fig === n.fig) last++;
     // an approach ends on its target
-    if ((w[0] === 'enclosure' || w[0] === 'chromatic') && last + 1 <= to && solo.note(last + 1).fig === 'target') last++;
+    if ((w[0] === 'enclosure' || w[0] === 'chromatic') && last + 1 <= to && solo.note(last + 1).fig === 'target' && !solo.note(last + 1).stack) last++;
     const prev = out[out.length - 1];
     if (prev && prev.word === w[0] && prev.last >= k - 1 && w[0] !== 'enclosure' && w[0] !== 'chromatic') prev.last = last; // one run of a word
     else out.push({ word: w[0], label: w[1], first: k, last });

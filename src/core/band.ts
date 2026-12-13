@@ -15,5 +15,5 @@ export const BAND_COMP_RANGE: Range = { lo: 52, hi: 76, reach: 14 };
 /** The piano's rhythm: varied bar by bar (and chorus by chorus) as a comper would, or the bossa pattern in a Brazilian feel. */
 export const bandRhythm = (feel: Feel | undefined): RhythmId => (feel === 'brazilian' ? 'bossa' : 'mixed');
 
-/** The walking bass (Time's Walking bass, swing): Walking's Mixed patterns with every device in its vocabulary. */
+/** The walking bass (Feel's Walking bass, swing): Walking's Mixed patterns with every device in its vocabulary. */
 export const BAND_WALK = 'walk-mix';

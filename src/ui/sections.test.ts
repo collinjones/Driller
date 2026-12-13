@@ -16,7 +16,8 @@ describe('songInfo', () => {
 
 describe('sectionFlags', () => {
   it('lights Auto-play per tab', () => {
-    expect(sectionFlags(DEFAULTS).auto).toBe(true); // on by default, every tab
+    expect(sectionFlags(with_({ mode: 'comping' })).auto).toBe(true); // on by default, every tab
+    expect(sectionFlags(DEFAULTS).auto).toBe(false); // but Play: no Auto-play (its card holds the band's rhythm)
     expect(sectionFlags(with_({ mode: 'lines', autoLines: true })).auto).toBe(true);
     expect(sectionFlags(with_({ mode: 'lines', autoLines: false, autoPlay: true })).auto).toBe(false); // Comping's switch, not Lines'
   });

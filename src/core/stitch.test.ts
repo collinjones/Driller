@@ -4,7 +4,7 @@ import { parseChartText } from './chart';
 import { soloFromChoruses } from './solo';
 import { createAutoSolo } from './autoLine';
 import { playedBeat, swingFor, swungBeat } from './soloGrader';
-import { realize, cellsOf, chartTarget, DEFAULT_STITCH_STYLE, familyOf, encloses, fitLine, keepCells, pieceAsPlayed, pieceCells, prepareStitch, scaleMask, readWords, stitch, stitchSolo, type Family, type StitchBank, type StitchData } from './stitch';
+import { realize, cellsOf, chartTarget, DEFAULT_STITCH_STYLE, familyOf, encloses, fitLine, keepCells, pieceAsPlayed, pieceCells, prepareStitch, scaleMask, readStacks, readWords, stitch, stitchSolo, type Family, type StitchBank, type StitchData } from './stitch';
 import { parseChord } from './chords';
 import { chartScales } from './scales';
 import parity from './fixtures/stitch-parity.json';
@@ -119,6 +119,34 @@ suite('stitched solo: the controls', () => {
     let freeRuns = 0;
     for (let i = 1; i < free.bars.length; i++) if (!free.bars[i].rest && free.bars[i].title === free.bars[i - 1].title && free.bars[i].bar === free.bars[i - 1].bar + 1) freeRuns++;
     expect(runs).toBeLessThan(freeRuns);
+  });
+});
+
+suite('stitched solo: chords spelled in the line', () => {
+  const Fm: [number, Family] = [5, 'm'], C7: [number, Family] = [0, '7'], C: [number, Family] = [0, 'M'];
+  const line = (ps: number[], step = 0.5) => ps.map((pitch, i) => ({ grid: i * step, pitch, dur: step, bar: 0 }));
+  const read = (ps: number[], c: [number, Family]) => readStacks(line(ps), () => c).map((x) => [x.first, x.last, x.degs.join('-'), x.rel, x.q]);
+
+  it('the 3 5 7 9 of Fm: A♭maj7, up or down, in any inversion that keeps going one way', () => {
+    expect(read([68, 72, 75, 79], Fm)).toEqual([[0, 3, '3-5-7-9', 3, 'maj7']]); // A♭ C E♭ G
+    expect(read([79, 75, 72, 68], Fm)).toEqual([[0, 3, '3-5-7-9', 3, 'maj7']]);
+    expect(read([72, 75, 79, 80], Fm)).toEqual([[0, 2, '5-7-9', 7, 'm']]); // C E♭ G, then a step: the Cm triad over Fm alone
+    expect(read([72, 75, 79, 84], Fm)).toEqual([[0, 2, '5-7-9', 7, 'm']]); // C E♭ G C: the C twice ends it
+    expect(read([60, 68, 75, 79], Fm)).toEqual([[0, 3, '3-5-7-9', 3, 'maj7']]); // C A♭ E♭ G: spread, still one way up
+  });
+
+  it('a plain chord, tensions on a dominant, a wrap round the top', () => {
+    expect(read([65, 68, 72, 75], Fm)).toEqual([[0, 3, '1-3-5-7', 0, 'm7']]);
+    expect(read([64, 67, 70, 73], C7)).toEqual([[0, 3, '3-5-7-b9', 4, 'dim7']]);
+    expect(read([70, 74, 78, 81], C7)).toEqual([[0, 3, '7-9-#11-13', 10, '+maj7']]); // B♭ D F♯ A over C7: B♭+maj7
+    expect(read([62, 66, 69], C)).toEqual([[0, 2, '9-#11-13', 2, '']]); // D F♯ A: II triad over C, an upper structure
+    expect(read([60, 64, 67], C)).toEqual([]); // a plain triad: the arpeggio word has it
+  });
+
+  it('only over one chord, notes close together, starting anew after a scale step', () => {
+    expect(readStacks(line([68, 72, 75, 79]), (n) => (n.grid < 1 ? Fm : C7))).toEqual([]);
+    expect(read([67, 65, 68, 72, 75, 79], Fm).map((x) => x.slice(0, 3))).toEqual([[1, 5, '1-3-5-7-9']]);
+    expect(readStacks(line([68, 72, 75, 79], 1.5), () => Fm)).toEqual([]);
   });
 });
 

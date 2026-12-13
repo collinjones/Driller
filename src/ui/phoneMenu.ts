@@ -33,7 +33,7 @@ export function initPhoneMenu(): void {
   $('moreClose').addEventListener('click', close);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
   // a button that opens a dialog closes the sheet behind it
-  for (const id of ['settingsBtn', 'lessonsBtn', 'wizardBtn', 'midiStatus']) $(id).addEventListener('click', close);
+  for (const id of ['settingsBtn', 'lessonsBtn', 'midiStatus']) $(id).addEventListener('click', close);
 
   const mq = matchMedia(PHONE);
   const place = (): void => {

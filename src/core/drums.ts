@@ -48,7 +48,7 @@ export function brazilianDrumEvents(g: number, beatInBar: number, barIndex: numb
   const top = style === 'bossaHat' ? 'hat' : 'ride';
   const ev: BackingEvent[] = top === 'hat'
     ? [{ beat: g, dur: 0.5, instrument: 'hat', vel: 0.55 }, { beat: g + 0.5, dur: 0.5, instrument: 'hat', vel: 0.35 }]
-    : [{ beat: g, dur: 0.5, instrument: 'ride', vel: 0.7 }, { beat: g + 0.5, dur: 0.5, instrument: 'ride', vel: 0.45 }];
+    : [{ beat: g, dur: 0.5, instrument: 'ride', vel: 0.7 }, { beat: g + 0.5, dur: 0.5, instrument: 'ride', vel: 0.35 }];
   if (beatInBar % 2 === 1) ev.push({ beat: g, dur: 0.25, instrument: top === 'hat' ? 'hatFoot' : 'hat', vel: 0.6 });
   if (beatInBar % 2 === 0) ev.push({ beat: g, dur: 0.5, instrument: 'kick', vel: 0.9 });
   else ev.push({ beat: g + 0.5, dur: 0.5, instrument: 'kick', vel: 0.55 });
@@ -58,12 +58,19 @@ export function brazilianDrumEvents(g: number, beatInBar: number, barIndex: numb
   return ev;
 }
 
-/** Ride / hi-hat for one beat of a bar: spang-a-lang. */
+/** The ride's strokes: even and under the band (the hi-hat foot is the pulse), and the skip, light, a lift into 3 and 1. */
+export const RIDE_BEAT = 0.72;
+export const RIDE_SKIP = 0.42;
+
+/**
+ * Ride / hi-hat for one beat of a bar: spang-a-lang. The ride on every beat and the swung skip (the triplet's last
+ * third) after 2 and 4; the hi-hat foot's chink on 2 and 4 is the pulse: 1 TWO 3 FOUR.
+ */
 export function drumEvents(g: number, beatInBar: number, swing = 2 / 3): BackingEvent[] {
-  const ev: BackingEvent[] = [{ beat: g, dur: 1, instrument: 'ride', vel: beatInBar % 2 === 1 ? 1 : 0.8 }];
+  const ev: BackingEvent[] = [{ beat: g, dur: 1, instrument: 'ride', vel: RIDE_BEAT }];
   if (beatInBar % 2 === 1) {
-    ev.push({ beat: g, dur: 0.25, instrument: 'hat', vel: 1 });
-    ev.push({ beat: g + swing, dur: 1 - swing, instrument: 'ride', vel: 0.55 });
+    ev.push({ beat: g, dur: 0.25, instrument: 'hatFoot', vel: 1 });
+    ev.push({ beat: g + swing, dur: 1 - swing, instrument: 'ride', vel: RIDE_SKIP }); // spang-a-LANG's "a"
   }
   return ev;
 }
@@ -80,7 +87,7 @@ export function swingDrumEvents(g: number, beatInBar: number, beatsInBar: number
   const push = (e: BackingEvent, salt: number) => ev.push({ ...e, vel: human(e.vel, e.beat, salt) });
   // hi-hat foot, closed and held on 2 and 4 (in 3/4: on 2 and 3)
   const foot = beatsInBar === 3 ? beatInBar > 0 : backbeat;
-  if (foot) push({ beat: g, dur: 0.5, instrument: 'hatFoot', vel: 0.85 }, 1);
+  if (foot) push({ beat: g, dur: 0.5, instrument: 'hatFoot', vel: style === 'bebop' ? 1 : 0.85 }, 1); // the pulse, under sticks
   // the bass drum feathered on every beat: felt more than heard
   push({ beat: g, dur: 0.5, instrument: 'kick', vel: 0.22 }, 2);
   // a brush sweep: from the bar's start (and its middle, in 4) across to the next
@@ -108,8 +115,8 @@ export function swingDrumEvents(g: number, beatInBar: number, beatsInBar: number
   }
 
   // bebop: spang-a-lang, and the snare comping
-  push({ beat: g, dur: 1, instrument: 'ride', vel: backbeat ? 1 : 0.8 }, 3);
-  if (backbeat) push({ beat: skip, dur: 1 - swing, instrument: 'ride', vel: 0.55 }, 10);
+  push({ beat: g, dur: 1, instrument: 'ride', vel: RIDE_BEAT }, 3);
+  if (backbeat) push({ beat: skip, dur: 1 - swing, instrument: 'ride', vel: RIDE_SKIP }, 10); // spang-a-LANG's "a"
   const r = hash01(g, 11);
   if (r < 0.22) push({ beat: skip, dur: 0.25, instrument: 'snare', vel: 0.6 }, 12); // a kick on the "and"
   else if (r < 0.32) push({ beat: g, dur: 0.25, instrument: 'snare', vel: 0.5 }, 12); // on the beat

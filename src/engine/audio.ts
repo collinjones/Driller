@@ -142,6 +142,36 @@ function holdAt(p: AudioParam, t: number): void {
   p.setValueAtTime(v, t);
 }
 
+/** The ride's recordings, soft, medium and loud: VCSL's Suspended Cymbal 1, struck with a stick (CC0), stereo, trimmed. FLAC: AAC's encoder delay put every stroke ~50 ms late. */
+export const RIDE_SAMPLES = ['audio/ride-pp.flac', 'audio/ride-mp.flac', 'audio/ride-f.flac'];
+/** The ride's level at full velocity (the recordings are normalized), and what a stroke leaves of the one ringing. */
+const RIDE_GAIN = 0.2; // under the band: the hi-hat foot is the pulse
+/** How much a stroke damps what's ringing: a full stroke leaves ~55%, a quarter ~75%, a light skip ~90%. */
+const RIDE_DAMP = 0.45;
+/** What a stroke of this velocity leaves of the cymbal's ring (its every stroke still sounding). Pure. */
+export const rideKeep = (vel: number): number => 1 - RIDE_DAMP * Math.pow(Math.max(0, Math.min(1, vel)), 1.8);
+/** Which recording a velocity strikes: soft under 0.45, loud from 0.85. Pure. */
+export const ridePick = (vel: number): 0 | 1 | 2 => (vel < 0.45 ? 0 : vel < 0.85 ? 1 : 2);
+
+/** The ride's recordings, decoded; null if any can't be had (the synthesized ride plays on). */
+async function loadRide(ctx: BaseAudioContext): Promise<AudioBuffer[] | null> {
+  try {
+    return await Promise.all(RIDE_SAMPLES.map(async (url) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(url);
+      return ctx.decodeAudioData(await r.arrayBuffer());
+    }));
+  } catch { return null; }
+}
+
+/** A brush sweep's level through it: [share of the sweep, share of its peak] points, from the brush landing. */
+const BRUSH_SHAPES: readonly (readonly [number, number])[][] = [
+  [[0.08, 1], [0.45, 0.55], [0.8, 0.75], [1, 0.5]], // a circle: lands, eases, swells into the turn
+  [[0.2, 0.8], [0.6, 0.85], [1, 0.6]], // a long even swish
+  [[0.1, 0.55], [0.5, 0.7], [0.92, 1], [1, 0.7]], // a push, swelling into the next beat
+  [[0.12, 0.6], [0.5, 0.4], [1, 0.3]], // a light pass, barely there
+];
+
 export class AudioEngine {
   private _ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -154,6 +184,9 @@ export class AudioEngine {
   private leadVerbAmt: number;
   private volumes: Record<Bus, number>;
   private held = new Map<number, { o1: OscillatorNode; o2: OscillatorNode; g: GainNode }>();
+  /** The ride's recordings, soft to loud, once loaded; the last stroke per output, to damp when the next comes. */
+  private rideBufs: AudioBuffer[] | null = null;
+  private rideRinging = new WeakMap<AudioNode, { g: GainNode; at: number; end: number; level: number }[]>();
 
   constructor(volumes: Record<Bus, number>, leadReverb = 0) {
     this.volumes = { ...volumes };
@@ -219,6 +252,7 @@ export class AudioEngine {
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    void loadRide(ctx).then((b) => { this.rideBufs = b; });
     // The melody's reverb: a send after its volume (so it follows the fader) into a room made here, no samples
     const verb = ctx.createConvolver();
     verb.buffer = roomImpulse(ctx, 2.2);
@@ -298,19 +332,48 @@ export class AudioEngine {
     o1.start(t); o2.start(t); o1.stop(t + dur + 0.3); o2.stop(t + dur + 0.3);
   }
 
-  /** Soft electric-piano-ish voice: sine fundamental plus a fast-decaying bell partial. */
+  /**
+   * Electric piano (a Rhodes, by FM). A sine carrier, frequency-modulated by a sine at the same pitch: the tine's
+   * "bark", brighter the harder it's struck, mellowing as the note rings. A short high modulator adds the metallic
+   * tine strike on the attack. The level drops quickly from the strike to a body that rings on, longer
+   * in the bass, and the damper ends it quickly but not abruptly. (A plain sine with a 4x partial was a vibraphone.)
+   */
   ep(t: number, midi: number, dur: number, vel: number, dest: AudioNode): void {
     const ctx = this.ctx;
     const f0 = hz(midi);
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g1 = ctx.createGain(), g2 = ctx.createGain();
-    o1.type = 'sine'; o1.frequency.value = f0;
-    o2.type = 'sine'; o2.frequency.value = f0 * 4;
-    this.env(g1, t, 0.16 * vel, 0.004, 0.06 * vel, 0.8, t + dur);
-    g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.linearRampToValueAtTime(0.05 * vel, t + 0.002); // the bell's strike, not a step
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    o1.connect(g1).connect(dest); o2.connect(g2).connect(dest);
-    o1.start(t); o2.start(t); o1.stop(t + dur + 0.3); o2.stop(t + 0.2);
+    const v = Math.max(0.05, Math.min(1, vel));
+    const end = t + Math.max(dur, 0.03);
+    const stop = end + 0.5;
+    const hi = Math.max(0, (midi - 60) / 24); // above middle C: less bark and a shorter ring, like the real thing
+    const car = ctx.createOscillator(), mod = ctx.createOscillator(), tine = ctx.createOscillator();
+    const modG = ctx.createGain(), tineG = ctx.createGain(), amp = ctx.createGain(), lp = ctx.createBiquadFilter();
+    car.type = 'sine'; car.frequency.value = f0;
+    mod.type = 'sine'; mod.frequency.value = f0;
+    tine.type = 'sine'; tine.frequency.value = Math.min(f0 * 14, 9000);
+    // bark: the modulation index (in Hz of deviation), up with velocity, settling to a soft core
+    const idx = (0.5 + 2.4 * v * v) / (1 + hi);
+    modG.gain.setValueAtTime(idx * f0, t);
+    modG.gain.setTargetAtTime(idx * 0.22 * f0, t + 0.005, 0.22 + 0.25 * (1 - v));
+    // tine strike: a few ms of metallic shimmer
+    tineG.gain.setValueAtTime(f0 * (0.6 + 1.6 * v), t);
+    tineG.gain.setTargetAtTime(0, t, 0.012);
+    mod.connect(modG).connect(car.frequency);
+    tine.connect(tineG).connect(car.frequency);
+    // tame the top (and FM's aliasing up high), a little darker when played softly
+    lp.type = 'lowpass';
+    lp.frequency.value = Math.min(11000, f0 * (5 + 9 * v));
+    lp.Q.value = 0.5;
+    // level: a quick strike, a fast drop to the body, a long ring (longer low), then the damper
+    const peak = 0.15 * (0.35 + 0.65 * v);
+    const ring = 2.2 * Math.pow(2, -(midi - 48) / 24);
+    const g = amp.gain;
+    g.setValueAtTime(0.0001, t);
+    g.linearRampToValueAtTime(peak, t + 0.003);
+    g.setTargetAtTime(peak * 0.5, t + 0.003, 0.09);
+    g.setTargetAtTime(0.0001, Math.min(t + 0.25, end), ring);
+    g.setTargetAtTime(0.0001, end, 0.06); // each target carries on from where the last left it
+    car.connect(lp).connect(amp).connect(dest);
+    for (const o of [car, mod, tine]) { o.start(t); o.stop(stop); }
   }
 
   /** The melody: the electric piano, or a horn (`HORNS`). vel 0..1. */
@@ -411,18 +474,43 @@ export class AudioEngine {
     }
   }
 
-  /** Ride: a stick's ping on the bow over a wash that rings on. */
+  /**
+   * Ride: a real cymbal, recorded (`RIDE_SAMPLES`: VCSL's suspended cymbal struck with a stick, CC0), soft, medium or
+   * loud by the stroke's velocity, heard steeply (a ghost note is a whisper). A stroke damps the one still ringing to
+   * what's ringing by how hard it strikes (`rideKeep`), never to nothing, so strokes blend as on a real ride. Until the recordings load (or if
+   * they can't), the synthesized ride below.
+   */
   ride(t: number, vel: number, dest: AudioNode): void {
-    this.metal(t, { base: 340, bp: 7200, hp: 4200, peak: 0.05 * vel, decay: 0.18, dest });
-    this.noise(t, { hp: 5000, peak: 0.07 * vel, decay: 0.32, dest });
-    this.noise(t, { hp: 6500, bp: 8500, peak: 0.025 * vel, decay: 1.1, dest });
+    const v = Math.pow(Math.max(0, Math.min(1, vel)), 1.8);
+    const bufs = this.rideBufs;
+    if (bufs) {
+      const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = bufs[ridePick(vel)];
+      src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.01; // no two strokes quite alike
+      g.gain.value = RIDE_GAIN * v;
+      src.connect(g).connect(dest);
+      src.start(t);
+      src.onended = () => g.disconnect();
+      // the stick on the bow damps the whole cymbal, every stroke still ringing, by how hard it strikes: a light skip
+      // barely, so the ring carries across it and over the bar line; never to nothing
+      const keep = rideKeep(vel);
+      const ringing = (this.rideRinging.get(dest) ?? []).filter((r) => r.end > t);
+      for (const r of ringing) if (r.at < t) { r.level *= keep; r.g.gain.setTargetAtTime(r.level, t, 0.015); }
+      ringing.push({ g, at: t, end: t + src.buffer!.duration / src.playbackRate.value, level: RIDE_GAIN * v });
+      this.rideRinging.set(dest, ringing);
+      return;
+    }
+    // the synthesized ride
+    this.metal(t, { base: 340, bp: 7200, hp: 4200, peak: 0.05 * v, decay: 0.18, dest });
+    this.noise(t, { hp: 5000, peak: 0.07 * v, decay: 0.32, dest });
+    this.noise(t, { hp: 6500, bp: 8500, peak: 0.025 * v, decay: 1.1, dest });
   }
   hat(t: number, dest: AudioNode, vel = 1): void { this.noise(t, { hp: 7000, bp: 9000, peak: 0.18 * vel, decay: 0.05, dest }); }
 
-  /** Hi-hat foot: the cymbals clapped shut and held, a dull "chick" with no ring. */
+  /** Hi-hat foot: the cymbals clapped shut and held, a "chink" with no ring: on 2 and 4, the band's pulse. */
   hatFoot(t: number, vel: number, dest: AudioNode): void {
-    this.noise(t, { hp: 900, bp: 2600, peak: 0.16 * vel, decay: 0.045, dest });
-    this.metal(t, { base: 420, bp: 8000, hp: 6000, peak: 0.03 * vel, decay: 0.035, dest });
+    this.noise(t, { hp: 900, bp: 2600, peak: 0.24 * vel, decay: 0.045, dest });
+    this.metal(t, { base: 420, bp: 8000, hp: 6000, peak: 0.07 * vel, decay: 0.04, dest });
   }
 
   /** Snare with a stick: a crack of wires over the drum's tone. */
@@ -460,22 +548,24 @@ export class AudioEngine {
   }
 
   /**
-   * A brush swept across the snare for `dur` seconds: a swish that swells, rides round the head (its colour drifting
-   * as the brush circles) and fades into the next sweep.
+   * A brush swept across the snare for `dur` seconds: a swish that rides round the head (its colour drifting as the
+   * brush circles) and fades into the next sweep. No two alike, as a player's circles never are: each draws its shape
+   * (`BRUSH_SHAPES`: a circle, a long even swish, a push swelling into the next beat, a light pass), where its colour
+   * peaks and when, and its level.
    */
   brushSweep(t: number, dur: number, vel: number, dest: AudioNode): void {
-    const ctx = this.ctx;
+    const ctx = this.ctx, rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    const shape = BRUSH_SHAPES[Math.floor(Math.random() * BRUSH_SHAPES.length)];
     const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.7;
-    bp.frequency.setValueAtTime(2400, t);
-    bp.frequency.linearRampToValueAtTime(4200, t + dur * 0.5);
-    bp.frequency.linearRampToValueAtTime(2600, t + dur);
-    const g = ctx.createGain(), peak = 0.06 * vel;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = rnd(800, 1100);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = rnd(0.5, 0.9);
+    const lo = rnd(2000, 2800), hi = rnd(3400, 4800), turn = rnd(0.35, 0.65);
+    bp.frequency.setValueAtTime(lo, t);
+    bp.frequency.linearRampToValueAtTime(hi, t + dur * turn);
+    bp.frequency.linearRampToValueAtTime(rnd(2200, 3000), t + dur);
+    const g = ctx.createGain(), peak = 0.05 * vel * rnd(0.85, 1.15);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + Math.min(0.08, dur * 0.15)); // the brush lands
-    g.gain.linearRampToValueAtTime(peak * 0.55, t + dur * 0.45); // and eases as it circles
-    g.gain.linearRampToValueAtTime(peak * 0.75, t + dur * 0.8); // swelling into the turn
+    for (const [at, lvl] of shape) g.gain.linearRampToValueAtTime(Math.max(0.0001, peak * lvl), t + at * dur);
     g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.04);
     s.connect(hp).connect(bp).connect(g).connect(dest);
     s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.08);

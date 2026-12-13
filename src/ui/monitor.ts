@@ -64,7 +64,7 @@ export class ChordMonitor {
   private release = 0;
   /** The family whose scales the picker lists (browsing one doesn't change the key's scale). */
   private fam: FamilyId = 'major';
-  /** The chord-quality group Scales over a chord shows (Major, Minor, Dominant): the chord's own, or the one browsed. */
+  /** The chord-quality group Chord Scales shows (Major, Minor, Dominant): the chord's own, or the one browsed. */
   private qGroup = '';
   private browsing = false; // a group tab was just clicked: show it, not the chord's own
 
@@ -77,7 +77,7 @@ export class ChordMonitor {
     key.value = String(s.monKey);
     key.addEventListener('change', () => {
       s.monKey = +key.value;
-      // the key picked is the root of Scales over a chord too (no key: the chord stays as it is). Only here: a scale
+      // the key picked is the root of Chord Scales too (no key: the chord stays as it is). Only here: a scale
       // picked from that card sets the key to its parent's tonic, which mustn't move the chord
       if (s.monKey >= 0) s.monCsSym = ROOT_NAMES[s.monKey] + splitSymbol(s.monCsSym)[1];
       this.renderKeys();
@@ -203,7 +203,7 @@ export class ChordMonitor {
         const notes = scaleNotes(o.scale, c.root).map(noteLbl);
         return `<button type="button" class="cs-row${on ? ' on' : ''}${i === 0 ? ' first' : ''}" data-cs="${i}" title="${esc(scaleTip(o.scale))}">`
           + `<span class="cs-name"><span><b>${esc(noteLbl(c.root.name))} ${esc(o.scale.name)}</b>${i === 0 ? ' <small>first choice</small>' : ''}</span><i>${esc(o.why)}</i></span>`
-          + `${degreeStrip(o.scale)}<span class="cs-notes">${notes.map((n) => /[♭♯𝄫𝄪]/.test(n) ? `<span class="acc">${esc(n)}</span>` : esc(n)).join(' ')}</span></button>`;
+          + `${degreeStrip(o.scale)}<span class="ms-strip note-strip cs-notes">${notes.map((n) => `<i>${/[♭♯𝄫𝄪]/.test(n) ? `<span class="acc">${esc(n)}</span>` : esc(n)}</i>`).join('')}</span></button>`;
       }).join('');
   }
 

@@ -5,7 +5,7 @@ import type { Chord } from './chords';
 import { barHits, type Hit, type Rhythm } from './compRhythms';
 import { mod } from './notes';
 import { ANTICIPATE, chartChanges, type LocalChange, type Suggest } from './voicingGrader';
-import { explainVoicing, LOOKAHEAD, plannedVoicing, smoothest, startingVoicing, holdsOver, type Range, type VoicingDrill, type VoicingWhy } from './voicings';
+import { explainVoicing, LOOKAHEAD, plannedVoicing, repeatVoicing, smoothest, startingVoicing, holdsOver, type Range, type VoicingDrill, type VoicingWhy } from './voicings';
 
 /** One strike of a voicing: at `beat` (global), held for `dur` beats. */
 export interface AutoVoicing {
@@ -48,15 +48,19 @@ function suggestion(from: number[] | null, chords: Chord[], next: Chord | undefi
 /**
  * The suggested voicing for each change of one chorus (in `chartChanges` order), the form looping round. Each leads
  * from the voicing of the change before: the one the player played there, if `played` gives it, else the
- * suggestion. A repeat of the chord before keeps that voicing. The first change starts fresh unless the last
- * one was played (the form came round).
+ * suggestion. A repeat of the chord before moves between the good voicings near the run's first (`repeatVoicing`),
+ * or holds it where there's nothing else. The first change starts fresh unless the last one was played (the form
+ * came round).
  */
 export function suggestedVoicings(chart: Chart, drill: VoicingDrill, range: Range, suggest: Suggest, played: (i: number) => number[] | undefined = () => undefined): number[][] {
   const local = chartChanges(chart);
   const out: number[][] = [];
+  let run = 0; // where this run of one chord began
   for (let k = 0; k < local.length; k++) {
     const c = changeContext(local, k, out, played, drill);
-    out.push(c.held ? c.from! : suggestion(c.from, c.chords, c.next, drill, range, suggest));
+    if (!(k > 0 && local[k].repeat)) run = k;
+    if (c.held && k > run) out.push(repeatVoicing(played(run) ?? out[run], c.chords[0], drill, range, c.next, k - run));
+    else out.push(c.held ? c.from! : suggestion(c.from, c.chords, c.next, drill, range, suggest));
   }
   return out;
 }
@@ -79,10 +83,14 @@ function changeContext(local: LocalChange[], k: number, out: number[][], played:
   return { from, held, chords, next };
 }
 
-/** Why change `k` gets its voicing: `explainVoicing` in the suggestion's own context. `voicings`: `suggestedVoicings`' answer. */
-export function explainSuggestion(chart: Chart, drill: VoicingDrill, range: Range, suggest: Suggest, k: number, voicings: number[][], played: (i: number) => number[] | undefined = () => undefined): { why: VoicingWhy; from: number[] | null; held: boolean } {
+/**
+ * Why change `k` gets its voicing: `explainVoicing` in the suggestion's own context. `voicings`: `suggestedVoicings`'
+ * answer. A repeated chord: `held` when it carries the voicing over, `varied` when it moves to another near it.
+ */
+export function explainSuggestion(chart: Chart, drill: VoicingDrill, range: Range, suggest: Suggest, k: number, voicings: number[][], played: (i: number) => number[] | undefined = () => undefined): { why: VoicingWhy; from: number[] | null; held: boolean; varied: boolean } {
   const c = changeContext(chartChanges(chart), k, voicings, played, drill);
-  return { why: explainVoicing(c.from, c.chords, c.next, drill, range, suggest), from: c.from, held: c.held };
+  const same = !!c.from && voicings[k]?.join() === c.from.join();
+  return { why: explainVoicing(c.from, c.chords, c.next, drill, range, suggest), from: c.from, held: c.held && same, varied: c.held && !same };
 }
 
 /** Let go of a voicing this long before the next strike, so the next one is a fresh attack. */
@@ -108,19 +116,22 @@ export function createAutoComper(o: AutoCompOptions): AutoComper {
 
   const cache = new Map<number, number[]>();
   let done = -1; // every change up to here has its voicing
+  let run = 0; // where the run of one chord being played began
   function voicingOf(c: number): number[] {
     while (done < c) {
       const k = ++done;
       const prev = k > 0 ? cache.get(k - 1) ?? [] : [];
+      // where this chord goes, past bars that repeat it (a dominant's colours depend on it)
+      let next: Chord | undefined;
+      for (let j = k + 1; !next && inRange(j) && j <= k + 32; j++) if (chordOf(j).sym !== chordOf(k).sym) next = chordOf(j);
       let v: number[];
-      if (repeat(k) && prev.length && holdsOver(prev, chordOf(k), drill)) v = prev;
+      if (!repeat(k) || mod(k, per) === 0) run = k; // each chorus waves as the chart's shapes show it
+      // a repeated chord moves between the good voicings near the run's first, as the chart's shapes show
+      if (repeat(k) && prev.length && holdsOver(prev, chordOf(k), drill)) v = repeatVoicing(cache.get(run) ?? prev, chordOf(k), drill, range, next, k - run);
       else {
         const chords = [chordOf(k)];
         for (let j = k + 1; j <= k + LOOKAHEAD && inRange(j); j++) chords.push(chordOf(j));
         const from = prev.length ? prev : null;
-        // where this chord goes, past bars that repeat it (a dominant's colours depend on it)
-        let next: Chord | undefined;
-        for (let j = k + 1; !next && inRange(j) && j <= k + 32; j++) if (chordOf(j).sym !== chords[0].sym) next = chordOf(j);
         v = suggestion(from, chords, next, drill, range, o.suggest);
       }
       cache.set(k, v);

@@ -37,7 +37,7 @@ export function songInfo(s: Settings, saved: readonly SavedProgression[] = []): 
  */
 export function sectionFlags(s: Settings): { auto: boolean; sub: boolean; approach: boolean; tension: boolean } {
   const comping = s.mode === 'comping';
-  return { auto: autoOn(s), sub: comping && hasSubs({ ...s, sus: false }), approach: comping && s.approach !== 'off', tension: comping && (s.tension || s.sus) };
+  return { auto: s.mode !== 'play' && autoOn(s), sub: comping && hasSubs({ ...s, sus: false }), approach: comping && s.approach !== 'off', tension: comping && (s.tension || s.sus) };
 }
 
 /**

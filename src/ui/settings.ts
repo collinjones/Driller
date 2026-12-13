@@ -124,13 +124,9 @@ export interface Settings {
   autoWalk: boolean; // Walking: the app walks the line on the band's bass
   autoTogether: boolean; // Hands together: the app plays the run and the voicings
   autoOctave: boolean; // Auto-play sounds (and lights) an octave up; it is graded as written
-  autoVelLh: number; // Hands together's Auto-play: the left hand's strength, a multiple of its own dynamics (0.2-1.5)
-  autoVelRh: number; // and the right hand's
   tempoSlide: boolean; // the header's tempo pill as a slider (the metronome toggles it), not a box to type in
-  autoNormRh: boolean; // Hands together's Auto-play: the right hand's velocities normalized into autoRhLo-autoRhHi (1-127), keeping their shape
-  autoRhLo: number;
-  autoRhHi: number;
   autoRhythm: string; // the rhythm auto-play comps in: a built-in id, or 'custom:<id>' (the player's own)
+  bandRhythm: string; // the band's piano's rhythm (Play, Lines), the same kind of value; 'mixed' turns bossa in a Brazilian feel
   feel: Feel; // the band's groove
   /** The drummer's style in each feel (core/drums). */
   drums: Record<Feel, DrumStyle>;
@@ -175,7 +171,7 @@ export const TIMING_MS = 100;
 
 export const DEFAULTS: Settings = {
   instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloSwing: 1, soloSwingV: 2, soloTight: 0, soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: false, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: true, autoLines: true, autoWalk: true, autoTogether: true, autoOctave: false, autoVelLh: 1, autoVelRh: 1, tempoSlide: false, autoNormRh: false, autoRhLo: 55, autoRhHi: 100, autoRhythm: DEFAULT_RHYTHM, feel: 'swing', drums: { swing: 'sticks', brazilian: 'bossa' }, drumSwing: 2 / 3, spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.5, vComp: 0.5, vDrums: 0.5, vMe: 0.5, vLead: 0.5, leadVoice: 'piano', vLeadVerb: 0.25,
+  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: true, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: true, autoLines: true, autoWalk: true, autoTogether: true, autoOctave: false, tempoSlide: false, autoRhythm: DEFAULT_RHYTHM, bandRhythm: 'mixed', feel: 'swing', drums: { swing: 'sticks', brazilian: 'bossa' }, drumSwing: 2 / 3, spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.5, vComp: 0.5, vDrums: 0.5, vMe: 0.5, vLead: 0.5, leadVoice: 'piano', vLeadVerb: 0.25,
 };
 
 const KEY = 'driller-settings';
@@ -269,6 +265,7 @@ export function loadSettings(): Settings {
     s.drums = Object.fromEntries(FEELS.map((f) => [f.id, drumStyleFor(f.id, isDrumStyle(dr[f.id]) ? dr[f.id] as DrumStyle : undefined)])) as Record<Feel, DrumStyle>;
     s.drumSwing = Number.isFinite(+s.drumSwing) ? Math.max(0.5, Math.min(0.75, +s.drumSwing)) : DEFAULTS.drumSwing;
     if (typeof s.autoRhythm !== 'string' || (!isRhythm(s.autoRhythm) && customId(s.autoRhythm) === null)) s.autoRhythm = DEFAULT_RHYTHM;
+    if (typeof s.bandRhythm !== 'string' || (!isRhythm(s.bandRhythm) && customId(s.bandRhythm) === null)) s.bandRhythm = 'mixed';
     if (s.spaceKey !== 'stop') s.spaceKey = 'pause';
     s.tension = s.tension === true;
     s.tensionOver = s.tensionOver === true;
@@ -280,14 +277,10 @@ export function loadSettings(): Settings {
     s.autoLines = s.autoLines !== false;
     s.autoWalk = s.autoWalk !== false;
     s.autoTogether = s.autoTogether !== false;
-    s.autoNormRh = s.autoNormRh === true;
     s.tempoSlide = s.tempoSlide === true;
-    for (const k of ['autoRhLo', 'autoRhHi'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(1, Math.min(127, Math.round(+s[k]))) : DEFAULTS[k];
-    if (s.autoRhLo > s.autoRhHi) [s.autoRhLo, s.autoRhHi] = [s.autoRhHi, s.autoRhLo];
     s.soloSwing = Number.isFinite(+s.soloSwing) ? Math.max(-1, Math.min(1, +s.soloSwing)) : 1;
     if (s.soloSwingV !== 2) { if (s.soloSwing === 0) s.soloSwing = 1; s.soloSwingV = 2; } // full swing is the default now
     s.soloTight = Number.isFinite(+s.soloTight) ? Math.max(0, Math.min(1, +s.soloTight)) : 0;
-    for (const k of ['autoVelLh', 'autoVelRh'] as const) s[k] = Number.isFinite(+s[k]) ? Math.max(0.2, Math.min(1.5, +s[k])) : 1;
     if (!isApproach(s.approach)) s.approach = 'off';
     for (const k of ['secondary', 'minorIv', 'sus'] as const) s[k] = s[k] === true;
     if (!isDomSub(s.domSub)) s.domSub = 'off';

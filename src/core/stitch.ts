@@ -268,6 +268,98 @@ export function readWords(notes: readonly LineNote[], chordAt: (n: LineNote) => 
   });
 }
 
+// ------------------------------------------------------------------ chords spelled in the line
+
+/**
+ * Each family's chord built in 3rds, rung by rung (1 3 5 7 9 11 13): the semitones (over the root) each rung may be,
+ * its plain one first, with how an altered one is written. A sus chord's 3rd is its 4th.
+ */
+const LADDER: Record<Family, [deg: string, semis: [number, string][]][]> = {
+  M: [['1', [[0, '1']]], ['3', [[4, '3']]], ['5', [[7, '5']]], ['7', [[11, '7'], [9, '6']]], ['9', [[2, '9']]], ['11', [[6, '#11']]], ['13', [[9, '13']]]],
+  m: [['1', [[0, '1']]], ['3', [[3, '3']]], ['5', [[7, '5']]], ['7', [[10, '7'], [11, 'maj7'], [9, '6']]], ['9', [[2, '9']]], ['11', [[5, '11']]], ['13', [[9, '13'], [8, 'b13']]]],
+  '7': [['1', [[0, '1']]], ['3', [[4, '3']]], ['5', [[7, '5'], [8, '#5'], [6, 'b5']]], ['7', [[10, '7']]], ['9', [[2, '9'], [1, 'b9'], [3, '#9']]], ['11', [[6, '#11']]], ['13', [[9, '13'], [8, 'b13']]]],
+  s: [['1', [[0, '1']]], ['4', [[5, '4']]], ['5', [[7, '5']]], ['7', [[10, '7']]], ['9', [[2, '9']]], ['11', []], ['13', [[9, '13']]]],
+  h: [['1', [[0, '1']]], ['3', [[3, '3']]], ['5', [[6, '5']]], ['7', [[10, '7']]], ['9', [[2, '9'], [1, 'b9']]], ['11', [[5, '11']]], ['13', [[8, 'b13']]]],
+  o: [['1', [[0, '1']]], ['3', [[3, '3']]], ['5', [[6, '5']]], ['7', [[9, '7']]], ['9', [[2, '9']]], ['11', [[5, '11']]], ['13', [[8, 'b13']]]],
+  '+': [['1', [[0, '1']]], ['3', [[4, '3']]], ['5', [[8, '5']]], ['7', [[10, '7'], [11, 'maj7']]], ['9', [[2, '9']]], ['11', [[6, '#11']]], ['13', []]],
+};
+
+/** A chord's name by its stacked 3rds (semitones between neighbours), as the line spells it from its bottom rung. */
+const STACK_Q: Record<string, string> = {
+  '4,3': '', '3,4': 'm', '3,3': 'dim', '4,4': '+', '5,2': 'sus4',
+  '4,3,4': 'maj7', '4,3,3': '7', '3,4,3': 'm7', '3,3,4': 'm7b5', '3,3,3': 'dim7', '3,4,4': 'm(maj7)', '4,4,3': '+maj7', '4,4,2': '7#5', '5,2,3': '7sus4', '4,3,2': '6', '3,4,2': 'm6',
+};
+
+/** A chord spelled in the line: notes `first`..`last` (line indices), its degrees over the chord in stack order. */
+export interface ChordStack {
+  first: number; last: number;
+  /** The degrees as stacked in 3rds from the lowest rung: ['3', '5', '7', '9'] (♭ ♯ as b #). */
+  degs: string[];
+  /** The chord they spell, from the lowest rung: semitones over the chord's root and its quality (3-5-7-9 of Fm: 3, 'maj7', A♭maj7). */
+  rel: number; q?: string;
+}
+
+/** Fewest notes a stack needs: four, or three when it reaches past the 7th (an upper-structure triad: 5-7-9, 9-11-13). */
+export const STACK_MIN = 4;
+
+/**
+ * The chords spelled in a line: runs of notes over one chord, each a leap of a minor 3rd to a 6th (3 to 9 semitones)
+ * the same way, every note a different rung of the chord built in 3rds (`LADDER`: its tones and tensions), the rungs
+ * next to each other (3 5 7 9, 7 9 11 13, round the top: 11 13 1 3); in any inversion, so long as it keeps going one way
+ * (A♭ C E♭ G or G E♭ C A♭ over Fm: 3-5-7-9). Pure.
+ */
+export function readStacks(notes: readonly LineNote[], chordAt: (n: LineNote) => [number, Family]): ChordStack[] {
+  const ch = notes.map(chordAt);
+  // every rung a note could be (F♯ over C7: ♭5 or ♯11); the run around it decides
+  const rungs = notes.map((n, k): [number, string][] => {
+    const [root, f] = ch[k], d = mod(n.pitch - root, 12);
+    return LADDER[f].flatMap(([, opts], r) => opts.filter(([x]) => x === d).map(([, lbl]): [number, string] => [r, lbl]));
+  });
+  const runOf = (rs: number[]): number | null => {
+    // cyclically contiguous: some start with every rung from it on, wrapping
+    for (const st of rs) if (rs.every((x) => mod(x - st, 7) < rs.length)) return st;
+    return null;
+  };
+  /** Stacked from its lowest rung, every neighbour a 3rd apart (a tie between readings goes to that one). */
+  const thirds = (k: number, rs: number[]) => {
+    const st = runOf(rs);
+    if (st === null) return false;
+    const semis = rs.map((_, i) => mod(notes[k + rs.indexOf(mod(st + i, 7))].pitch - ch[k][0], 12));
+    return semis.slice(1).every((x, i) => [3, 4].includes(mod(x - semis[i], 12)));
+  };
+  /** The longest stack from note k on, given its rungs so far (each note's rung tried, so a later one can fit). */
+  const grow = (k: number, j: number, rs: number[], lbl: string[], dir: number): { rs: number[]; lbl: string[]; j: number } => {
+    let best = { rs, lbl, j };
+    const n = j + 1;
+    if (n >= notes.length || rs.length >= 7) return best;
+    const iv = notes[n].pitch - notes[j].pitch;
+    if (ch[n][0] !== ch[k][0] || ch[n][1] !== ch[k][1] || notes[n].grid - notes[j].grid >= 1.01) return best;
+    if (Math.abs(iv) < 3 || Math.abs(iv) > 9 || (dir && Math.sign(iv) !== dir)) return best;
+    for (const [x, l] of rungs[n]) {
+      if (rs.includes(x) || runOf([...rs, x]) === null) continue;
+      const g = grow(k, n, [...rs, x], [...lbl, l], Math.sign(iv));
+      if (g.j > best.j || (g.j === best.j && thirds(k, g.rs) && !thirds(k, best.rs))) best = g;
+    }
+    return best;
+  };
+  const out: ChordStack[] = [];
+  let k = 0;
+  while (k < notes.length) {
+    const best = rungs[k].map(([r, l]) => grow(k, k, [r], [l], 0)).sort((a, b) => b.j - a.j || Number(thirds(k, b.rs)) - Number(thirds(k, a.rs)))[0];
+    const st = best && runOf(best.rs), len = best ? best.j - k + 1 : 0;
+    if (best && st !== null && (len >= STACK_MIN || (len === 3 && best.rs.some((r) => r >= 4)))) {
+      const order = best.rs.map((_, i) => mod(st + i, 7));
+      const at = (r: number) => best.rs.indexOf(r);
+      const degs = order.map((r) => best.lbl[at(r)]);
+      const semis = order.map((r) => mod(notes[k + at(r)].pitch - ch[k][0], 12));
+      const gaps = semis.slice(1).map((x, i) => mod(x - semis[i], 12)).slice(0, 3);
+      out.push({ first: k, last: best.j, degs, rel: semis[0], q: STACK_Q[gaps.join(',')] });
+      k = best.j + 1;
+    } else k++;
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ the bank
 
 const FAMILIES: Family[] = ['M', 'm', '7', 's', 'h', 'o', '+'];
@@ -1213,7 +1305,13 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
     const tb = target[n.bar], b = Math.min(tb.beats - 1, Math.max(0, Math.floor(n.grid - tb.start)));
     return [fitMasks[n.bar][b], tb.root + tb.rel[b], tb.fam[b] === '7'];
   }, o.lo, o.hi) : [];
-  const read = readWords(line, (n) => { const tb = target[n.bar]; const b = Math.min(tb.beats - 1, Math.max(0, Math.floor(n.grid - tb.start))); return [tb.root + tb.rel[b], tb.fam[b]]; });
+  const chordOfNote = (n: LineNote): [number, Family] => { const tb = target[n.bar]; const b = Math.min(tb.beats - 1, Math.max(0, Math.floor(n.grid - tb.start))); return [tb.root + tb.rel[b], tb.fam[b]]; };
+  const read = readWords(line, chordOfNote);
+  // chords spelled in the line (3-5-7-9 over Fm), by note
+  const stackAt = new Map<number, NonNullable<SoloNote['stack']>>();
+  readStacks(line, chordOfNote).forEach((st, id) => {
+    for (let x = st.first; x <= st.last; x++) stackAt.set(x, { id, degs: st.degs.join('-'), rel: st.rel, ...(st.q !== undefined && { q: st.q }) });
+  });
   // phrases, as the generator's server marks them
   const phrase: number[] = [];
   let ph = -1;
@@ -1232,6 +1330,7 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
   for (let k = 0; k < line.length; k++) {
     const n = line[k], r = read[k];
     for (const w of r.words) barWords[n.bar].add(w);
+    if (stackAt.has(k)) barWords[n.bar].add('arpeggio');
     const nx = line[k + 1];
     // a grace note: a quick note crushed into the next, a step or less away; not a note of a fast run (a note just
     // before it, or the next one crushed into another): those are played, each of them
@@ -1259,7 +1358,7 @@ export function stitchSolo(bank: StitchBank, chart: Chart, o: Omit<StitchOptions
     lastW = w;
     choruses[c].push({
       beat: w - c * T, len: Math.max(0.05, Math.min(n.dur, (c + 1) * T - w)), midi: n.pitch, fig: r.fig, group, vel: n.vel, feel: Math.round((at - w) * 1000) / 1000,
-      ...(n.lag && { lag: n.lag }),
+      ...(n.lag && { lag: n.lag }), ...(stackAt.has(k) && { stack: stackAt.get(k) }),
       ...(end && { end: true }), ...(grace !== undefined && { grace }), ...(movedAt.has(n.grid) && { moved: movedAt.get(n.grid) }),
       held: Math.max(0.05, Math.round((n.held ?? n.dur) * 1000) / 1000),
     });

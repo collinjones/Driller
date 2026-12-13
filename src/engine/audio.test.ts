@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hornDyn, hornGain, trustedStamp } from './audio';
+import { hornDyn, hornGain, rideKeep, ridePick, trustedStamp } from './audio';
 
 describe('trustedStamp', () => {
   it('trusts a timestamp on both clocks', () => {
@@ -42,5 +42,22 @@ describe('softClipCurve', () => {
     let maxStep = 0;
     for (let i = 1; i < c.length; i++) maxStep = Math.max(maxStep, c[i] - c[i - 1]);
     expect(maxStep).toBeLessThanOrEqual(2 / 4000 + 1e-6); // slope never over 1: no edge
+  });
+});
+
+describe('ridePick', () => {
+  it('a ghost note strikes the soft recording, the downbeat the medium, 2 and 4 the loud', () => {
+    expect(ridePick(0.25)).toBe(0);
+    expect(ridePick(0.8)).toBe(1);
+    expect(ridePick(1)).toBe(2);
+  });
+});
+
+describe('rideKeep', () => {
+  it('a light skip barely damps the ring, a full stroke more, none to nothing', () => {
+    expect(rideKeep(0.42)).toBeGreaterThan(0.88);
+    expect(rideKeep(0.72)).toBeGreaterThan(0.7);
+    expect(rideKeep(0.72)).toBeLessThan(rideKeep(0.42));
+    expect(rideKeep(1)).toBeGreaterThan(0.5);
   });
 });

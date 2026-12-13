@@ -1182,6 +1182,39 @@ export function candidateVoicings(chord: Chord, drill: VoicingDrill, range: Rang
   return candidates(chord, drill, range, next).map((c) => c.v);
 }
 
+/**
+ * A chord repeated over bars (So What's 16 bars of Dm7) isn't held on one voicing: it moves between the good voicings
+ * near the one it started on, as a pianist would (Bill Evans planing the So What shape up the mode and back; an A
+ * voicing answered by its B; an inversion up and back). The choices: the drill's voicings of the chord keeping its
+ * rules, the same number of notes, every voice within `REPEAT_REACH` of the first bar's (`home`), sounding within
+ * `REPEAT_TASTE` of the best of them; in order up the keyboard. Bar `r` of the run (0 = the change itself) takes the
+ * one `REPEAT_WAVE` steps from home: up one, back, down one, back; with five or more to choose from, up two and down
+ * two. A wave that runs off an end turns back. Pure, the same every time.
+ */
+export const REPEAT_REACH = 7; // a 5th: the other A/B form is an inversion away
+export const REPEAT_TASTE = 4;
+export const REPEAT_WAVE: readonly number[] = [0, 1, 0, -1];
+export const REPEAT_WAVE_WIDE: readonly number[] = [0, 1, 2, 1, 0, -1, -2, -1];
+
+export function repeatVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: Range, next: Chord | undefined, r: number): number[] {
+  const all = candidates(chord, drill, range, next).filter((c) => !c.pen && c.v.length === home.length);
+  if (!all.length) return home;
+  const best = Math.min(...all.map((c) => c.cost));
+  const near = all.filter((c) => c.cost <= best + REPEAT_TASTE && c.v.every((n, i) => Math.abs(n - home[i]) <= REPEAT_REACH)).map((c) => c.v);
+  const key = (v: number[]) => v.join();
+  if (!near.some((v) => key(v) === key(home))) near.push(home);
+  const seen = new Set<string>();
+  const list = near.filter((v) => !seen.has(key(v)) && !!seen.add(key(v)))
+    .sort((x, y) => x[x.length - 1] - y[y.length - 1] || meanOf(x) - meanOf(y));
+  if (list.length < 2) return home;
+  const wave = list.length >= 5 ? REPEAT_WAVE_WIDE : REPEAT_WAVE;
+  const at = list.findIndex((v) => key(v) === key(home));
+  const step = wave[mod(r, wave.length)];
+  let i = at + step;
+  if (i < 0 || i >= list.length) i = at - step; // off an end: the other way
+  return list[Math.max(0, Math.min(list.length - 1, i))];
+}
+
 export interface Smoothest { moved: number; voicings: number[][] }
 
 /**

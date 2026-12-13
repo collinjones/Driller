@@ -15,10 +15,11 @@ describe('drum styles', () => {
     expect(drumStyleFor('swing', 'rideBrush')).toBe('rideBrush');
   });
 
-  it('sticks is the old spang-a-lang, unchanged', () => {
+  it('sticks: spang-a-lang on the ride, the hi-hat foot on 2 and 4', () => {
     const ev = backingEvents(chart, 0, 4, { walking: false, countInBeats: 0, endBeat: 16, comp: false, bass: false });
     expect(at(ev, 'ride')).toEqual([0, 1, 1.667, 2, 3, 3.667]);
-    expect(at(ev, 'hat')).toEqual([1, 3]);
+    expect(at(ev, 'hatFoot')).toEqual([1, 3]); // the chink on 2 and 4: the pulse
+    expect(at(ev, 'hat')).toEqual([]);
   });
 
   it('ride & brush (So What): ride quarters, hi-hat foot on 2 and 4, a sweep each half bar, taps on 2 and 4', () => {

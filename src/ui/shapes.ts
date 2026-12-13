@@ -3,6 +3,7 @@
 // Each keyboard shows the voicing's keys in whole black-key groups (C–E, F–B); keys are the same size on every chord.
 // Pure: builds markup.
 import { describe, spellIn, type Chord } from '../core/chords';
+import { identifyChord } from '../core/chordId';
 import type { Bend } from '../core/voicings';
 import { abBadge, noteLbl, pretty } from './format';
 import { icon } from './icons';
@@ -27,6 +28,18 @@ export function shapeSpan(notes: number[]): { lo: number; hi: number } {
 export function isGuideTone(midi: number, chord: Chord): boolean {
   const role = describe(midi, chord).member?.role;
   return role === 'third' || role === 'seventh';
+}
+
+/**
+ * The chord a voicing actually sounds over the chart's chord: its notes named over the chord's root, played or not
+ * (a bass player has it), with the root spelled as the chart spells it (F A B E over G7: G13). '' for none (N.C.,
+ * fewer than two notes).
+ */
+export function voicedSymbol(notes: readonly number[], chord: Chord): string {
+  if (chord.nc || notes.length < 2) return '';
+  const r = identifyChord(notes, null, 1, { root: chord.root.pc })[0];
+  if (!r || r.root !== chord.root.pc) return '';
+  return chord.root.name + r.symbol.slice(r.rootName.length);
 }
 
 /** A white key's width and the keyboard's height, in px; black keys' size. */

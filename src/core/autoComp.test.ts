@@ -5,7 +5,7 @@ import type { CustomRhythm } from './customRhythms';
 import { parseChartText } from './chart';
 import { ConstantTempoMap } from './tempoMap';
 import { chartChanges, createVoicingGrader, type Suggest, type VoicingEvent } from './voicingGrader';
-import { getVoicingDrill, LH_RANGE, plannedVoicing, soundCost, voicingForm, WIDE_RANGE } from './voicings';
+import { checkVoicing, getVoicingDrill, LH_RANGE, plannedVoicing, REPEAT_REACH, soundCost, voicingForm, WIDE_RANGE } from './voicings';
 
 const AUTUMN = '| Am7b5 | D7 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 G7 |';
 
@@ -42,10 +42,11 @@ describe('auto-play', () => {
     });
   }
 
-  it('keeps the voicing on a chord held over a bar line, and stops before the next change', () => {
+  it('re-voices a chord held over a bar line near its first voicing, and stops before the next change', () => {
     const auto = createAutoComper({ chart: parseChartText(AUTUMN), drill: getVoicingDrill('lh-shells-3'), range: LH_RANGE, choruses: 1, suggest: 'plan' });
     const [, , gm, gm2] = auto.between(0, 16);
-    expect(gm2.notes).toEqual(gm.notes);
+    expect(gm2.notes.length).toBe(gm.notes.length);
+    expect(gm2.notes.every((n, i) => Math.abs(n - gm.notes[i]) <= REPEAT_REACH)).toBe(true);
     expect(gm.beat + gm.dur).toBeLessThan(gm2.beat);
     expect(auto.at(13.5)).toEqual(gm2);
     expect(auto.at(15.95)).toBeNull(); // let go before the next change
@@ -134,15 +135,17 @@ describe('suggested voicings (the chart\'s hover)', () => {
       expect(suggestedVoicings(chart, drill, LH_RANGE, suggest)).toEqual(want);
     }
   });
-  it('lead on from what was played, and hold it over a repeated chord', () => {
+  it('lead on from what was played, and move near it over a repeated chord', () => {
     const first = suggestedVoicings(chart, drill, LH_RANGE, 'plan');
     const mine = first[1].map((n) => n - 5); // the hand somewhere else
     const other = suggestedVoicings(chart, drill, LH_RANGE, 'plan', (i) => (i === 1 ? mine : undefined));
     expect(other[2]).toEqual(plannedVoicing(mine, chartChanges(chart).slice(2, 7).map((c) => c.seg.chord), drill, LH_RANGE));
-    expect(other[3]).toEqual(other[2]); // Gm7 held over the bar line
+    const near = (v: number[], home: number[]) => v.length === home.length && v.every((n, i) => Math.abs(n - home[i]) <= REPEAT_REACH);
+    expect(near(other[3], other[2])).toBe(true); // Gm7 over the bar line: re-voiced near it (or held)
     const gm = other[2];
-    const fromRepeat = suggestedVoicings(chart, drill, LH_RANGE, 'plan', (i) => (i === 2 ? [gm[0] + 1, ...gm.slice(1)] : undefined));
-    expect(fromRepeat[3]).toEqual([gm[0] + 1, ...gm.slice(1)]); // a repeat keeps what you played
+    const mineGm = [gm[0] + 1, ...gm.slice(1)];
+    const fromRepeat = suggestedVoicings(chart, drill, LH_RANGE, 'plan', (i) => (i === 2 ? mineGm : undefined));
+    expect(near(fromRepeat[3], mineGm)).toBe(true); // a repeat moves on from what you played
   });
 });
 
@@ -153,7 +156,7 @@ describe('A/B picks on a repeated chord', () => {
     it(`re-voices the second bar in its own picked form (${suggest})`, () => {
       const chart = parseChartText('| Dm7 | Dm7 | G7 | Cmaj7 |');
       const plain = suggestedVoicings(chart, drill, LH_RANGE, suggest);
-      expect(plain[1]).toEqual(plain[0]); // no pick: held over
+      expect(plain[1].every((n, i) => Math.abs(n - plain[0][i]) <= REPEAT_REACH)).toBe(true); // no pick: re-voiced near it
       const first = voicingForm(plain[0], chart.segments[0].chord, drill)!;
       const other = first === 'A' ? 'B' : 'A';
       chart.segments[1].chord = { ...chart.segments[1].chord, form: other };
@@ -190,8 +193,9 @@ describe('why this voicing', () => {
         const drill = getVoicingDrill(id);
         const all = suggestedVoicings(chart, drill, range, suggest);
         all.forEach((v, k) => {
-          const { why, held, from } = explainSuggestion(chart, drill, range, suggest, k, all);
+          const { why, held, varied, from } = explainSuggestion(chart, drill, range, suggest, k, all);
           if (held) { expect(v).toEqual(from); return; }
+          if (varied) { expect(v.length).toBe(from!.length); return; } // a repeated chord re-voiced near the bar before
           expect(why.mode).toBe(k === 0 ? 'start' : suggest);
           expect(why.options[0].v).toEqual(v);
           expect(why.count).toBe(why.options.length);
@@ -216,5 +220,39 @@ describe('why this voicing', () => {
       const p = o.parts;
       expect(p.register + p.rough + p.colour + p.bend).toBeCloseTo(soundCost(o.v, ch, drill, LH_RANGE, next));
     }
+  });
+});
+
+describe('a chord repeated over bars moves between good voicings', () => {
+  const near = (v: number[], home: number[]) => v.length === home.length && v.every((n, i) => Math.abs(n - home[i]) <= REPEAT_REACH);
+  it('So What: 8 bars of Dm7 wave through several So What voicings, every one keeping the rules, near the first', () => {
+    const chart = parseChartText('Dm7 | % | % | % | % | % | % | %');
+    const drill = getVoicingDrill('wide-so-what');
+    const v = suggestedVoicings(chart, drill, WIDE_RANGE, 'plan');
+    const chord = chart.segments[0].chord;
+    expect(new Set(v.map((x) => x.join())).size).toBeGreaterThanOrEqual(3);
+    for (const x of v) {
+      expect(near(x, v[0])).toBe(true);
+      expect(checkVoicing(x, chord, drill, WIDE_RANGE).ok).toBe(true);
+    }
+    expect(suggestedVoicings(chart, drill, WIDE_RANGE, 'plan')).toEqual(v); // the same every time
+  });
+
+  it('rootless voicings answer a bar with its neighbour (the other form, or an inversion) and come back', () => {
+    const chart = parseChartText('Dm7 | % | % | % | G7 | Cmaj7');
+    const drill = getVoicingDrill('lh-rootless-4');
+    const v = suggestedVoicings(chart, drill, LH_RANGE, 'plan');
+    expect(v[1].join()).not.toBe(v[0].join()); // bar 2 moves
+    expect(v[2]).toEqual(v[0]); // bar 3 comes home
+    for (const x of v.slice(0, 4)) expect(near(x, v[0])).toBe(true);
+  });
+
+  it('Auto-play comps the same voicings the chart shows', () => {
+    const chart = parseChartText('Dm7 | % | % | % | Ebm7 | % | % | %');
+    const drill = getVoicingDrill('wide-so-what');
+    const shown = suggestedVoicings(chart, drill, WIDE_RANGE, 'plan');
+    const comper = createAutoComper({ chart, drill, range: WIDE_RANGE, choruses: 1, suggest: 'plan' });
+    const played = chartChanges(chart).map((c) => comper.at(c.start + 0.5)?.notes ?? []);
+    expect(played).toEqual(shown);
   });
 });

@@ -20,7 +20,7 @@ describe('tap tempo', () => {
   });
 
   it('clamps to the slider range', () => {
-    expect(tapBpm(tapAll([0, 100]))).toBe(260);
+    expect(tapBpm(tapAll([0, 100]))).toBe(400);
     expect(tapBpm(tapAll([0, 1900]), 40, 260)).toBe(40); // 31.6
   });
 

@@ -1,5 +1,4 @@
 // UI controller: owns settings and the DOM, wires input -> session -> views.
-import { rangeBar } from './rangeBar';
 import { pageBars, parseChartText, passBeat, sliceChart, type Chart, type Segment } from '../core/chart';
 import { ALT_COLOURS, APPROACHES, DOM_SUBS, hasSubs, reharm, SPLIT_ATS, type SubOptions, tensionCue, tensionMatters, tensionReport, type TensionNote } from '../core/reharm';
 import { EXERCISES, getExercise } from '../core/exercises';
@@ -67,7 +66,6 @@ import { fretDiagram } from './fretDiagram';
 import { keyScale } from '../core/keyScales';
 import { initPhoneMenu, PHONE } from './phoneMenu';
 import { ChordMonitor, degreeStrip } from './monitor';
-import { SetupWizard } from './wizard';
 import { LessonsPanel } from './lessons';
 import { scorePct, type Lesson } from '../core/lessons';
 import { fillIcons, icon, type IconName } from './icons';
@@ -75,7 +73,7 @@ import { getInstrument, INSTRUMENTS, toolFor, type InstrumentId } from '../core/
 import { initTips, setTipExtra } from './tips';
 import { artFeel, artHands, artRange, artRhythm, artRunHands, artSpan, artSplit, artStopGo, artSuggest, artTargets, artWalking } from './wizardArt';
 import { SECTIONS, midiInputLabel, sectionFlags, songInfo } from './sections';
-import { shapeKeys, shapeSpan } from './shapes';
+import { shapeKeys, shapeSpan, voicedSymbol } from './shapes';
 import { whyCard } from './why';
 import { Tuner } from './tuner';
 import { AudioIn } from '../engine/audioIn';
@@ -258,7 +256,7 @@ export class App {
       this.start(beat);
     };
     void this.midi.init();
-    // the Targets pill drives the (hidden) checkbox the wizard, lessons and settings use
+    // the Targets pill drives the (hidden) checkbox lessons and settings use
     $('hintsBtn').addEventListener('click', () => $('hints').click());
     $('hints').addEventListener('change', () => $('hintsBtn').setAttribute('aria-pressed', String($<HTMLInputElement>('hints').checked)));
     $('scoreWords').addEventListener('click', (e) => {
@@ -433,16 +431,9 @@ export class App {
       toleranceMs: TIMING_MS, latencyOffsetMs: s.cal, walking: s.walking, feel: s.feel, voicingRange: this.compRange(),
       stopGo: (s.mode === 'comping' || s.mode === 'walking') && s.stopGo,
       autoPlay: !free && autoOn(s), autoLive: () => !free && autoOn(this.settings), walkingLive: () => this.settings.walking, drumsLive: () => ({ style: this.settings.drums[this.settings.feel], swing: this.settings.drumSwing }), suggest: s.suggest, lineFloor: s.mode === 'together' ? s.runSplit : s.split, startBeat,
-      autoRhythm: () => this.currentRhythm(),
+      autoRhythm: () => this.currentRhythm('autoRhythm'),
+      bandRhythm: () => this.bandRhythmNow(), bandPiano: s.mode === 'lines',
       autoShift: () => (this.settings.autoOctave ? 12 : 0),
-      autoGain: (hand) => {
-        const g = this.settings;
-        return g.mode !== 'together' ? 1 : hand === 'lh' ? g.autoVelLh : g.autoNormRh ? 1 : g.autoVelRh; // normalized, the range is its strength
-      },
-      autoRange: (hand) => {
-        const g = this.settings;
-        return g.mode === 'together' && hand === 'rh' && g.autoNormRh ? [g.autoRhLo / 127, g.autoRhHi / 127] : null;
-      },
       onAutoNote: (m, on, hand) => {
         this.keyboard.set(m, hand === 'lh' ? 'lh' : 'down', on);
         if (on && this.settings.mode === 'walking' && this.settings.walkAhead) this.showWalkNeck(); // where the next goes, from this one
@@ -1023,7 +1014,7 @@ export class App {
     if (why) {
       const ex = explainSuggestion(chart, drill, range, this.settings.suggest, i, all, mine);
       const card = whyCard({
-        chord: ch.seg.chord, why: ex.why, from: ex.from, held: ex.held, yours: !!mine(i), ahead: LOOKAHEAD, head: `bar ${ch.seg.bar + 1}`, all: this.tipMore,
+        chord: ch.seg.chord, why: ex.why, from: ex.from, held: ex.held, varied: ex.varied, yours: !!mine(i), ahead: LOOKAHEAD, head: `bar ${ch.seg.bar + 1}`, all: this.tipMore,
         form: (v) => voicingForm(v, ch.seg.chord, drill, next),
         triad: (v) => voicingTriad(v, ch.seg.chord, drill, next),
         bends: (v) => (drill.bendAt !== undefined ? checkVoicing(v, ch.seg.chord, drill, range, next).bends : []),
@@ -1347,8 +1338,8 @@ export class App {
       const rh = g.grader.hintFor(this.session.hintTime());
       const rc = this.session.cfg.run!;
       this.keyboard.showHints({ targets: rh.scale.pcs, notes: rh.next, label: (m) => keyLabel(describe(m, rh.chord).label), range: { lo: rc.split, hi: rc.top } });
-      const next = rh.next.map((m) => noteLbl(spellIn(m, rh.chord))).join(' ');
-      $('targets').innerHTML = `${pretty(rh.chord.sym)}: <b>${scaleTitle(rh.chord, rh.scale)}</b> (${scaleSpelling(rh.chord, rh.scale)}) · ${rh.started ? 'next' : 'start on'}: <b>${next}</b>`;
+      // the scale only: the next notes change every eighth, too fast to read (the keys light them)
+      $('targets').innerHTML = `${pretty(rh.chord.sym)}: <b>${scaleTitle(rh.chord, rh.scale)}</b> (${scaleSpelling(rh.chord, rh.scale)})`;
       return;
     }
     if (g.mode === 'voicing') {
@@ -1366,7 +1357,8 @@ export class App {
     if (g.mode === 'solo') {
       const h = g.grader.hintFor(this.session.hintTime());
       if (h.next) this.keyboard.showHints({ targets: [], notes: [h.next.midi], label: (m) => keyLabel(describe(m, h.chord).label), hand: g.lh ? 'R:' : '' });
-      $('targets').innerHTML = (this.chart ? soloHintHtml(h, this.chart) : '') + (g.lh ? this.lhHint(g.lh) : '');
+      // Lines: no next notes on the card, they change every note, too fast to read (the score and the keys have them)
+      $('targets').innerHTML = g.lh ? (this.chart ? soloHintHtml(h, this.chart) : '') + this.lhHint(g.lh) : '';
       return;
     }
     if (g.mode !== 'line') return;
@@ -2079,7 +2071,7 @@ export class App {
     this.playedAt.clear(); // the beats were this chart's
     this.suggestCache = null;
     const id = this.settings.exercise;
-    // each chord's scale under it, clicked for its notes or another: always on Runs (the run is in it), else the Scales switch
+    // each chord's scale under it, clicked for its notes or another: always on Runs (the run is in it), else the Modes switch
     const runs = runsOn(this.settings);
     $('scalesBtn').hidden = runs || this.settings.mode === 'monitor';
     $('scalesBtn').setAttribute('aria-pressed', String(this.settings.chartScales));
@@ -2317,11 +2309,15 @@ export class App {
     });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeScalePick(); });
     this.fillRhythms();
+    { // the Rhythm menu: the band's piano's on Play and Lines, else Auto-play's (asked as it goes: no restart)
+      const sel = $<HTMLSelectElement>('autoRhythm');
+      sel.addEventListener('input', () => { s[this.rhythmKey()] = sel.value; saveSettings(s); this.onSettingChanged('autoRhythm'); });
+      sel.addEventListener('change', () => sel.blur());
+    }
 
-    const numeric = new Set(['soloSwing', 'soloTight', 'tempo', 'cal', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'runSplit', 'runTop']);
-    const pct = (v: number | string) => Math.round(+v * 100) + '%';
-    const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm', autoVelLh: pct, autoVelRh: pct };
-    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'cal', 'suggest', 'approach', 'domSub', 'tensionAlt', 'tensionAt', 'tensionWhich', 'autoRhythm', 'spaceKey', 'midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource', 'soloSwing', 'soloTight'] as const) {
+    const numeric = new Set(['soloSwing', 'soloTight', 'tempo', 'cal', 'midiOutVel', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'runSplit', 'runTop']);
+    const fmt: Record<string, (v: number | string) => string> = { tempo: (v) => v + ' bpm' };
+    for (const id of ['exercise', 'preset', 'tempo', 'feel', 'choruses', 'cal', 'suggest', 'approach', 'domSub', 'tensionAlt', 'tensionAt', 'tensionWhich', 'spaceKey', 'midiOutVel', 'vBass', 'vComp', 'vDrums', 'vMe', 'vLead', 'vLeadVerb', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'soloEach', 'soloStyle', 'soloSource', 'soloSwing', 'soloTight'] as const) {
       const el = $<HTMLInputElement>(id);
       el.value = String(s[id]);
       const label = document.getElementById(id + 'Val');
@@ -2349,7 +2345,6 @@ export class App {
     const swingEl = $<HTMLInputElement>('drumSwing');
     swingEl.value = String(s.drumSwing);
     swingEl.addEventListener('input', () => { s.drumSwing = +swingEl.value; saveSettings(s); });
-    rangeBar($('autoRhBar'), $<HTMLInputElement>('autoRhLo'), $<HTMLInputElement>('autoRhHi'), $('autoRhVal'));
     // Invented solo: its vocabulary (with none on it's made from the scale alone), and another solo
     const devBox = $('soloDevices');
     const chip = (kind: 'notes' | 'rhythm') => DEVICES.filter((d) => d.kind === kind)
@@ -2428,7 +2423,7 @@ export class App {
     // Auto-play: one box for each tab's own switch
     const autoBox = $<HTMLInputElement>('autoPlay');
     autoBox.addEventListener('change', () => { setAutoOn(s, autoBox.checked); saveSettings(s); this.onSettingChanged('autoPlay'); });
-    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'secondary', 'minorIv', 'sus', 'midiOutMine', 'midiOutAuto', 'autoOctave', 'autoNormRh'] as const) {
+    for (const id of ['hints', 'walking', 'stopGo', 'tension', 'tensionOver', 'secondary', 'minorIv', 'sus', 'midiOutMine', 'midiOutAuto', 'autoOctave'] as const) {
       const el = $<HTMLInputElement>(id);
       el.checked = s[id];
       el.addEventListener('change', () => { s[id] = el.checked; saveSettings(s); this.onSettingChanged(id); });
@@ -2515,8 +2510,6 @@ export class App {
     this.initRhythmEditor();
     this.initVoicer();
     this.initSections();
-    const wizard = new SetupWizard(s, { beforeOpen: () => this.stop(false), finish: () => this.finishSetup() });
-    click('wizardBtn', () => { $('mixPanel').hidden = true; wizard.open(); });
     this.lessons = new LessonsPanel({ apply: (l) => this.applyLesson(l), beforeOpen: () => { $('mixPanel').hidden = true; this.stop(false); } });
     $<HTMLSelectElement>('midiInput').addEventListener('change', (e) => { this.midi.selected = (e.target as HTMLSelectElement).value; this.showMidiPill(); });
     $<HTMLSelectElement>('midiOutput').addEventListener('change', (e) => {
@@ -2565,7 +2558,7 @@ export class App {
 
     // Space starts, then pauses/resumes or stops (the Space bar setting); not while typing in the chart box
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open || $<HTMLDialogElement>('wizard').open || $<HTMLDialogElement>('lessons').open || $<HTMLDialogElement>('rulesDlg').open || $<HTMLDialogElement>('gradedDlg').open) return;
+      if (e.code !== 'Space' || this.isTyping(e) || $<HTMLDialogElement>('settingsDlg').open || $<HTMLDialogElement>('lessons').open || $<HTMLDialogElement>('rulesDlg').open || $<HTMLDialogElement>('gradedDlg').open) return;
       e.preventDefault();
       if (e.repeat) return;
       (document.activeElement as HTMLElement | null)?.blur?.();
@@ -2730,7 +2723,7 @@ export class App {
     // Walking keeps its own
     const same = walk ? this.settings.walkSame : this.settings.fretSame;
     $('fretSame').setAttribute('aria-pressed', String(same === 'all'));
-    this.fretboard.setOneSpot(same === 'one', !walk);
+    this.fretboard.setOneSpot(same === 'one');
     this.fretboard.setQuiet(walk);
     if (this.settings.mode !== 'monitor') this.fretboard.showScale(null); // the Monitor's key scale stays on the Monitor
     if (walk) this.showWalkNeck();
@@ -2921,7 +2914,7 @@ export class App {
     }
   }
 
-  /** Pictures that show each setting's value (the wizard's, drawn small). */
+  /** Pictures that show each setting's value, drawn small. */
   private showPictures(): void {
     const s = this.settings;
     const put = (id: string, html: string) => { const el = $(id); if (el.innerHTML !== html) el.innerHTML = html; };
@@ -2942,7 +2935,7 @@ export class App {
       && (u.mode !== 'comping' || s.compHands === 'left');
   }
 
-  /** Set the sidebar up for a lesson, through its own controls (as the wizard does), then wait for Start. */
+  /** Set the sidebar up for a lesson, through its own controls, then wait for Start. */
   applyLesson(l: Lesson): void {
     this.stop(false);
     const u = l.setup;
@@ -2966,7 +2959,7 @@ export class App {
     this.setFeedback({ tone: 'miss', main: l.title, sub: l.goal + ' Press Start or Space when you are ready.', log: '' });
   }
 
-  /** After Quick setup: fold the sidebar to its one-line summaries (what was just set) and wait for Start. */
+  /** After a lesson's setup: fold the sidebar to its one-line summaries (what was just set) and wait for Start. */
   private finishSetup(): void {
     for (const el of document.querySelectorAll<HTMLDetailsElement>('details.sec')) el.open = false;
     this.settings.openSecs = []; // now, not when the toggle events arrive
@@ -2976,32 +2969,48 @@ export class App {
 
   /** The feel's description; walking bass only applies to swing. */
   // ---------------------------------------------------------------- Auto-play rhythms of the player's own
-  /** The rhythm Auto-play plays: the player's own (as edited right now), a built-in, or the default. */
-  private currentRhythm(): Rhythm {
-    const id = customId(this.settings.autoRhythm);
+  /**
+   * Which rhythm the Rhythm row edits here: on Play and Lines the band's piano comps (`bandRhythm`), elsewhere
+   * Auto-play's left hand (`autoRhythm`).
+   */
+  private rhythmKey(): 'autoRhythm' | 'bandRhythm' {
+    return this.settings.mode === 'play' || this.settings.mode === 'lines' ? 'bandRhythm' : 'autoRhythm';
+  }
+  /** A rhythm setting as played: the player's own (as edited right now), a built-in, or the default. */
+  private currentRhythm(key = this.rhythmKey()): Rhythm {
+    const v = this.settings[key];
+    const id = customId(v);
     if (id !== null) return findRhythm(this.rhythms, id) ?? DEFAULT_RHYTHM;
-    return isRhythm(this.settings.autoRhythm) ? this.settings.autoRhythm : DEFAULT_RHYTHM;
+    return isRhythm(v) ? v : DEFAULT_RHYTHM;
+  }
+  /** The band's piano's rhythm: Mixed is bossa in a Brazilian feel, as the band always played it. */
+  private bandRhythmNow(): Rhythm {
+    const r = this.currentRhythm('bandRhythm');
+    return r === 'mixed' && this.settings.feel === 'brazilian' ? 'bossa' : r;
   }
   private customSelected(): CustomRhythm | undefined {
-    const id = customId(this.settings.autoRhythm);
+    const id = customId(this.settings[this.rhythmKey()]);
     return id === null ? undefined : findRhythm(this.rhythms, id);
   }
 
   /** The Rhythm menu: the built-ins, then the player's own. A rhythm that's gone falls back to the default. */
   private fillRhythms(): void {
     const s = this.settings;
-    if (customId(s.autoRhythm) !== null && !this.customSelected()) { s.autoRhythm = DEFAULT_RHYTHM; saveSettings(s); }
+    for (const k of ['autoRhythm', 'bandRhythm'] as const) { // a rhythm that's gone: the default
+      const id = customId(s[k]);
+      if (id !== null && !findRhythm(this.rhythms, id)) { s[k] = k === 'bandRhythm' ? 'mixed' : DEFAULT_RHYTHM; saveSettings(s); }
+    }
     const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
     const sel = $<HTMLSelectElement>('autoRhythm');
     sel.innerHTML = COMP_RHYTHMS.map((r) => `<option value="${r.id}">${r.name}</option>`).join('')
       + (this.rhythms.length ? `<optgroup label="My rhythms">${this.rhythms.map((r) => `<option value="${customValue(r.id)}">${esc(r.name)}</option>`).join('')}</optgroup>` : '');
-    sel.value = s.autoRhythm;
+    sel.value = s[this.rhythmKey()];
   }
 
   private storeRhythms(list: CustomRhythm[], select?: string): void {
     this.rhythms = list;
     saveRhythms(list);
-    if (select !== undefined) { this.settings.autoRhythm = select; saveSettings(this.settings); }
+    if (select !== undefined) { this.settings[this.rhythmKey()] = select; saveSettings(this.settings); }
     this.fillRhythms();
     this.showRhythm();
     this.showSummaries();
@@ -3160,7 +3169,7 @@ export class App {
       $('autoRhythmHelp').textContent = 'Your own rhythm: edit it below.';
       return;
     }
-    const r = this.settings.autoRhythm;
+    const r = this.settings[this.rhythmKey()];
     $('autoRhythmHelp').textContent = COMP_RHYTHMS.find((x) => x.id === r)?.description ?? '';
     $('artRhythm').innerHTML = isRhythm(r) ? artRhythm(rhythmAsGrid(r, r === 'mixed' ? 2 : undefined)) : '';
   }
@@ -3201,7 +3210,7 @@ export class App {
     box.addEventListener('focus', () => box.select());
   }
 
-  /** The header's song (a click opens Changes) and tempo box (typed in, it drives the Time card's slider). */
+  /** The header's song (a click opens Changes) and tempo box (typed in, it drives the Feel card's slider). */
   private initHeaderSong(): void {
     const box = $<HTMLInputElement>('hdrTempo');
     const slider = $<HTMLInputElement>('tempo');
@@ -3252,7 +3261,7 @@ export class App {
     slide.addEventListener('input', () => {
       if (slide.value === slider.value) return;
       slider.value = slide.value;
-      slider.dispatchEvent(new Event('input')); // the Time card's slider: the setting, the header's number
+      slider.dispatchEvent(new Event('input')); // the Feel card's slider: the setting, the header's number
     });
     showMode();
     this.initSongPop();
@@ -3300,7 +3309,7 @@ export class App {
 
   /** Tap tempo: each tap sets the slider from the taps so far; a pause of 2 s starts a new count. */
   private initTapTempo(): void {
-    // the Time card's Tap and the header's (in the tempo pill, while its slider is closed): one count between them
+    // the Feel card's Tap and the header's (in the tempo pill, while its slider is closed): one count between them
     const btns = [$<HTMLButtonElement>('tapBtn'), $<HTMLButtonElement>('hdrTap')];
     const slider = $<HTMLInputElement>('tempo');
     let taps: number[] = [];
@@ -3383,7 +3392,7 @@ export class App {
   setMode(mode: Mode): void {
     if (this.session) return;
     const s = this.settings;
-    mode = toolFor(s.instrument, mode); // a tab this instrument lacks (a lesson, the wizard): its home instead
+    mode = toolFor(s.instrument, mode); // a tab this instrument lacks (a lesson): its home instead
     if (s.mode === 'monitor' && mode !== 'monitor') { this.monitor.reset(); this.keyboard.clearHints(); }
     s.mode = mode;
     this.showFretPitch(); // what the neck shows depends on the tab
@@ -3642,16 +3651,12 @@ export class App {
   private showAuto(): void {
     const s = this.settings;
     $<HTMLInputElement>('autoPlay').checked = autoOn(s);
-    const voicings = s.mode !== 'lines' && s.mode !== 'walking';
+    // a rhythm wherever there are voicings to strike: Auto-play's left hand, or on Play and Lines the band's piano
+    const voicings = s.mode !== 'walking';
     for (const id of ['autoRhythmRow', 'artRhythm', 'rhythmEdit']) $(id).style.display = voicings ? '' : 'none';
-    $('autoVelRows').hidden = s.mode !== 'together';
-    // normalized, the Right slider's knob becomes the range's two brackets: its softest and loudest velocity
-    for (const id of ['autoVelRh', 'autoVelRhVal']) $(id).hidden = s.autoNormRh;
-    for (const id of ['autoRhBar', 'autoRhVal']) $(id).hidden = !s.autoNormRh;
-    $('autoVelRhRow').dataset.tip = s.autoNormRh
-      ? 'Right hand, normalized: its own velocities fitted between the brackets (velocity 1-127), softest to loudest, keeping their shape. Drag a bracket to move one end, or the band between them to move both. Brackets together: every note at one level.'
-      : 'Right hand\'s strength: how hard Auto-play strikes the line, against the left hand. 100% is as written; its accents vary around it. Can be changed while it plays.';
     $('autoRhythmSub').style.display = voicings && !(s.mode === 'comping' && s.compHands === 'wide') ? '' : 'none'; // Two hands strikes both
+    $('autoRhythmSub').textContent = this.rhythmKey() === 'bandRhythm' ? 'Piano Rhythm' : 'Left Hand Rhythm';
+    this.fillRhythms(); this.showRhythm(); // this tab's rhythm: the band's piano or Auto-play's
     const what = s.mode === 'walking'
       ? 'a walking line on the bass that keeps the drill\'s rules: the root on each chord, the pattern\'s tones, approach notes leading into the next chord'
       : s.mode === 'lines' && isSoloDrill(s.exercise)
@@ -4083,7 +4088,10 @@ export class App {
       // the A/B badge picks the form here (not while playing)
       const pick = this.session ? undefined : { pinned: !!c.ch.seg.chord.form };
       const bends = drill.bendAt !== undefined && notes.length ? checkVoicing(notes, c.ch.seg.chord, drill, range, next).bends : [];
-      return shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next), span, pick, bends);
+      const k = shapeKeys(notes, c.ch.seg.chord, held, voicingTriad(notes, c.ch.seg.chord, drill, next), voicingForm(notes, c.ch.seg.chord, drill, next), span, pick, bends);
+      // the chord the voicing actually sounds (F A B E over G7: G13), under its keys
+      const sym = k.html ? voicedSymbol(notes, c.ch.seg.chord) : '';
+      return sym ? { html: k.html + `<div class="vsym${sym === c.ch.seg.chord.sym ? '' : ' more'}">${pretty(sym)}</div>`, title: k.title + ` · sounds as ${pretty(sym)}` } : k;
     });
   }
 
@@ -5221,18 +5229,7 @@ export class App {
     if (id === 'feel') this.showFeel();
     if (id === 'autoRhythm') this.showRhythm();
     if (id === 'spaceKey') return;
-    if (id === 'autoRhLo' || id === 'autoRhHi') { // the range stays a range: one thumb pushes the other
-      const g = this.settings;
-      if (g.autoRhLo > g.autoRhHi) {
-        const other = id === 'autoRhLo' ? 'autoRhHi' : 'autoRhLo';
-        g[other] = g[id];
-        $<HTMLInputElement>(other).value = String(g[other]);
-        $(other + 'Val').textContent = String(g[other]);
-        saveSettings(g);
-      }
-    }
-    if (id === 'autoNormRh') this.showAuto();
-    if (['midiOutVel', 'autoVelLh', 'autoVelRh', 'autoRhLo', 'autoRhHi', 'autoNormRh'].includes(id)) return; // asked live by Auto-play
+    if (id === 'midiOutVel') return; // asked live by MIDI out
     if (id === 'soloSwing' || id === 'soloTight') return; // taken at Start
     if (id === 'midiOutMine' || id === 'midiOutAuto') { this.midiOut.silence(); return; } // nothing left hanging
     if (id === 'split') { this.keyboard.markSplit(this.settings.split); this.showHandsPreview(); }

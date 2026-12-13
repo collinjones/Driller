@@ -64,6 +64,11 @@ export interface SoloNote {
   lag?: number;
   /** How long it was held, in beats from where it was played, when it comes from a real solo: Auto-play holds it so. */
   held?: number;
+  /**
+   * Part of a chord spelled in the line (core/stitch `readStacks`): its notes share `id`; `degs` their degrees over the
+   * chord stacked in 3rds ('3-5-7-9'); `rel` and `q` the chord they spell (3, 'maj7': A♭maj7 over Fm).
+   */
+  stack?: { id: number; degs: string; rel: number; q?: string };
 }
 
 /** A grace note sounds this far (beats) before its note. */

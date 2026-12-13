@@ -335,7 +335,7 @@ function drawWords(el: HTMLElement, words: readonly WordSpan[], drawnOf: Map<num
       // the tag: under the staff, centred under the band where it can be, rows stacking where tags would touch
       const g = titled(make('g', { class: `word w-${w.word}` }), name);
       const text = make('text', { y: 0, fill: '#fff', stroke: 'none', 'font-size': 10, 'font-weight': 700, 'font-family': 'system-ui, sans-serif', 'text-anchor': 'middle' });
-      text.textContent = w.label;
+      text.textContent = pretty(w.label);
       const pill = make('rect', { height: 14, rx: 7, fill: ink, stroke: 'none', width: 0 });
       const link = make('line', { stroke: ink, 'stroke-opacity': 0.55, 'stroke-width': 1, 'stroke-dasharray': '1.5 2' });
       g.append(link, pill, text);

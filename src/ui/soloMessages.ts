@@ -20,6 +20,13 @@ export function fn(label: string): string {
 }
 const chordAt = (chart: Chart, n: SoloNote): Chord => chart.segAt(noteChordBeat(n)).chord;
 
+/** A chord spelled in the line, in words: "3-5-7-9 of Fm7 (A♭maj7)". */
+export function stackName(st: NonNullable<SoloNote['stack']>, c: Chord): string {
+  const deg = pretty(st.degs);
+  const over = st.q === undefined ? '' : ` (${pretty(describe(60 + c.root.pc + st.rel, c).name + st.q)})`;
+  return `${deg} of ${pretty(c.sym)}${st.rel === 0 && st.q !== undefined ? '' : over}`;
+}
+
 /**
  * A note's name. Approach notes are spelled from where they're going: a black key below the target as a sharp
  * (D♯ into E), above it as a flat (E♭ into D). The rest from the chord they're played over.
@@ -41,6 +48,7 @@ function targetAfter(solo: Solo, s: number, n: SoloNote): SoloNote | undefined {
 /** What a note is doing: "the 3rd of C△7", "enclosure into E (3rd of C△7)", "bebop scale on G7". */
 export function soloRole(n: SoloNote, chart: Chart, target?: SoloNote): string {
   const c = chordAt(chart, n);
+  if (n.stack) return `the ${fn(describe(n.midi, c).label)} in ${stackName(n.stack, c)}`;
   if (n.fig === 'target') return `the ${fn(describe(n.midi, c).label)} of ${pretty(c.sym)}${n.at !== undefined ? ', anticipated' : ''}`;
   if (isApproach(n) || n.fig === 'pickup') {
     if (!target) return FIGURE_NAMES[n.fig];

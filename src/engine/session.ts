@@ -58,6 +58,10 @@ export interface SessionConfig {
   suggest?: Suggest;
   /** Auto-play's comping rhythm, asked as it goes (it may change while playing). Default: one held chord per change. */
   autoRhythm?: () => Rhythm;
+  /** The band's piano's rhythm, asked as it goes. Default: Mixed (bossa in a Brazilian feel). */
+  bandRhythm?: () => Rhythm;
+  /** The band's piano comps (rootless voicings, `bandRhythm`) in place of the backing's plain comping (Lines). */
+  bandPiano?: boolean;
   /** Auto-play: semitones to sound it up (12 = an octave), asked as it goes; the graders still hear it as written. */
   autoShift?: () => number;
   /** Auto-play: each hand's strength, a multiple of its strikes' own dynamics, asked as it goes. Default 1. */
@@ -239,7 +243,7 @@ export class PracticeSession {
     // Auto-play's hands: made the first time it's on (at the start, or switched on while playing; not with Stop & go)
     // the band: Play's own piano; and in every mode the band's bass walks Walking's vocabulary (not in Walking: you're the bass)
     if (cfg.free) this.lanes = this.bandLanes();
-    else if (!isWalkDrill(cfg.exerciseId)) this.lanes = this.bandWalkLane();
+    else if (!isWalkDrill(cfg.exerciseId)) this.lanes = [...(cfg.bandPiano ? this.bandPianoLane() : []), ...this.bandWalkLane()];
     this.makeAuto();
     if (this.stopGo && this.grading.mode === 'voicing') this.waitAt(this.grading.grader.nextStop(null));
     if (this.stopGo && this.grading.mode === 'line') this.lineWait = this.holdLine(this.grading.grader);
@@ -335,17 +339,21 @@ export class PracticeSession {
    * walks Walking's Mixed patterns, every device in the vocabulary (`bandWalkLane`). Nothing is graded.
    */
   private bandLanes(): AutoLane[] {
+    return [...this.bandPianoLane(), ...this.bandWalkLane()];
+  }
+
+  /** The band's piano: plain rootless voicings in the band's rhythm (asked as it goes: it may change while playing). */
+  private bandPianoLane(): AutoLane[] {
     const cfg = this.cfg;
     const comp = createAutoComper({
       chart: cfg.chart, drill: getVoicingDrill(BAND_COMP_DRILL), range: BAND_COMP_RANGE, choruses: cfg.choruses, suggest: 'plan',
-      rhythm: () => bandRhythm(cfg.feel), feel: cfg.feel, vary: true,
+      rhythm: () => cfg.bandRhythm?.() ?? bandRhythm(cfg.feel), feel: cfg.feel, vary: true,
     });
-    const lanes: AutoLane[] = [{
+    return [{
       hand: 'lh', band: true, feed: () => [], off: () => {}, queue: [],
       between: (a, b) => comp.between(a, b).map((v) => ({ ...v, key: `${v.c}:${v.hit}` })),
       at: (b) => { const v = comp.at(b); return v && { ...v, key: `${v.c}:${v.hit}` }; },
     }];
-    return [...lanes, ...this.bandWalkLane()];
   }
 
   /**
@@ -433,7 +441,7 @@ export class PracticeSession {
     // Walking: you are the bass, and the piano comps for you
     const bassist = !this.cfg.free && isWalkDrill(this.cfg.exerciseId);
     const bandWalk = this.lanes.some((l) => l.band && l.bass); // the band's walking line (every mode but Walking), while Walking bass is on
-    const comp = g.mode !== 'free' && bassist || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g);
+    const comp = g.mode !== 'free' && bassist || (g.mode === 'line' || g.mode === 'solo' || g.mode === 'run') && !voicingGraderOf(g) && !this.cfg.bandPiano;
     const opts = { walking, feel, comp, bass: !bassist, countInBeats: this.countInBeats, endBeat: this.endBeat };
     this.transport.start({
       tempoMap: this.tempoMap,

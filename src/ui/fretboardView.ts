@@ -58,8 +58,6 @@ export class FretboardView implements InstrumentView {
   private glided = new Set<SpotEl>();
   /** One spot per note played (the one a hand would likely use), not every place it can be played. */
   private oneSpot = false;
-  /** With one spot: the same note's other places ringed (the Monitor), or not shown at all (Walking). */
-  private altRing = true;
   /** No targets drawn (Walking: the neck shows only the notes played). */
   private quiet = false;
   private chosen = new Map<number, SpotEl>();
@@ -147,7 +145,7 @@ export class FretboardView implements InstrumentView {
     if (played) for (const d of this.byMidi.get(m) ?? []) {
       // let go: the spot fades from lit to what it was; played again, it lights at once
       if (on) { clearTimeout(d._fade); d.classList.remove('fading'); }
-      else if (d.classList.contains(state) || d.classList.contains('alt')) {
+      else if (d.classList.contains(state)) {
         d.classList.add('fading');
         clearTimeout(d._fade);
         d._fade = setTimeout(() => {
@@ -159,13 +157,11 @@ export class FretboardView implements InstrumentView {
     }
     if (this.oneSpot && played && on) {
       const d = this.chosen.get(m) ?? this.play(m)?.el;
-      if (d) { this.chosen.set(m, d); d.classList.add(state); }
-      // the same note's other places: shown apart, not lit
-      if (this.altRing) for (const o of this.byMidi.get(m) ?? []) if (o !== d) o.classList.add('alt');
+      if (d) { this.chosen.set(m, d); d.classList.add(state); } // the same note's other places: nothing
     } else {
       // All: every place lights; the likeliest is remembered, so the others can step back and its string rings
       if (played && on && !this.chosen.has(m)) { const d = this.play(m)?.el; if (d) this.chosen.set(m, d); }
-      for (const d of this.byMidi.get(m) ?? []) { d.classList.toggle(state, on); if (played && !on) d.classList.remove('alt'); }
+      for (const d of this.byMidi.get(m) ?? []) d.classList.toggle(state, on);
       if (played && !on) this.chosen.delete(m);
     }
     if (played) this.aside(m);
@@ -190,12 +186,10 @@ export class FretboardView implements InstrumentView {
 
   /**
    * Show a played note at one spot (the one a hand would likely use) or at every place it can be played; with one
-   * spot, `altRing` rings its other places (else they show nothing).
+   * spot, its other places show nothing.
    */
-  setOneSpot(on: boolean, altRing = true): void {
+  setOneSpot(on: boolean): void {
     this.oneSpot = on;
-    this.altRing = altRing;
-    for (const sp of this.spots) sp.el.classList.remove('alt');
     this.chosen.clear();
   }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseChord } from '../core/chords';
 import { abBadge } from './format';
-import { shapeKeys, shapeSpan } from './shapes';
+import { shapeKeys, shapeSpan, voicedSymbol } from './shapes';
 
 describe('shapeSpan', () => {
   it('shows the voicing in whole black-key groups, from a C or F to an E or B', () => {
@@ -61,5 +61,17 @@ describe('shared span', () => {
     const b = shapeKeys([60, 64], parseChord('C'), false, null, null, span);
     expect(a.html.match(/width="(\d+)"/)![1]).toBe(b.html.match(/width="(\d+)"/)![1]);
     expect(b.html).toContain('width="121"'); // F3..B4: 11 white keys
+  });
+});
+
+describe('voicedSymbol', () => {
+  it('names a rootless voicing over the chart root', () => {
+    expect(voicedSymbol([53, 57, 59, 64], parseChord('G7'))).toBe('G13');
+    expect(voicedSymbol([53, 57, 60, 64], parseChord('Dm7'))).toBe('Dm9');
+    expect(voicedSymbol([56, 60, 62, 67], parseChord('Bb7'))).toBe('Bb13');
+  });
+  it('keeps the chart spelling of the root, and gives nothing for one note', () => {
+    expect(voicedSymbol([52, 57, 60, 66], parseChord('F#m7b5'))).toBe('F#m7b5');
+    expect(voicedSymbol([60], parseChord('C'))).toBe('');
   });
 });

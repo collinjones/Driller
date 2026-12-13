@@ -3,7 +3,7 @@
 import { spellIn, type Chord } from '../core/chords';
 import { shapeForm, type AbForm, type Bend, type RuleException, type VoicingWhy, type WhyOption, type WhyParts } from '../core/voicings';
 import { abBadge, noteLbl, pretty } from './format';
-import { shapeKeys, shapeSpan } from './shapes';
+import { shapeKeys, voicedSymbol } from './shapes';
 
 type Part = keyof WhyParts;
 
@@ -59,6 +59,8 @@ export interface WhyCardInput {
   from: number[] | null;
   /** The same chord as the change before, held over: nothing was chosen. */
   held: boolean;
+  /** The same chord as the change before, re-voiced: moved to another good voicing near it, for variety. */
+  varied?: boolean;
   /** The chart shows what you played here, not the suggestion. */
   yours: boolean;
   /** How many changes the plan looks at. */
@@ -81,9 +83,17 @@ export interface WhyCardInput {
 export function whyCard(o: WhyCardInput): { html: string; rows: number[][] } {
   const { chord, why, from } = o;
   const names = (v: number[]) => v.map((n) => noteLbl(spellIn(n, chord))).join(' ');
+  const sym = (v: number[]) => {
+    const s = voicedSymbol(v, chord);
+    return s ? `<span class="wy-sym" data-tip="The chord these notes make over ${esc(chord.root.name)}">${esc(pretty(s))}</span>` : '';
+  };
   let html = `<div class="ct-head"><b>${esc(pretty(chord.sym))}</b> · ${esc(o.head ?? 'why this voicing')}</div>`;
   if (o.held) {
     html += `<p class="wy-note">Same chord as the bar before: the voicing carries over${from ? ` (${names(from)})` : ''}.</p>`;
+    return { html, rows: [] };
+  }
+  if (o.varied) {
+    html += `<p class="wy-note">Same chord as the bar before${from ? ` (${names(from)})` : ''}: re-voiced, to another good voicing near it, so a chord held for bars keeps moving: up a step and back, down and back (another inversion, the other A/B form, the shape up or down the scale). Holding it counts too.</p>`;
     return { html, rows: [] };
   }
   if (!why.options.length) {
@@ -105,7 +115,6 @@ export function whyCard(o: WhyCardInput): { html: string; rows: number[][] } {
   for (let i = 1; pick.length < max && i < why.options.length; i++) if (!pick.includes(i)) pick.push(i);
   const rows = pick.map((i) => why.options[i]);
   const best = rows[0];
-  const span = shapeSpan(rows.flatMap((r) => r.v).concat(from ?? []));
   const parts = WHY_PARTS.filter((p) => rows.some((r) => r.parts[p.id] > 0.05));
   const top = Math.max(1, ...rows.map((r) => parts.reduce((a, p) => a + r.parts[p.id], 0)));
   const W = 120;
@@ -121,7 +130,7 @@ export function whyCard(o: WhyCardInput): { html: string; rows: number[][] } {
       o.form(r.v) ? abBadge(o.form(r.v)) : '',
       r.bent ? '<span class="wy-tag bent" data-tip="Breaks a preference rule, as your strictness allows">breaks a rule</span>' : '',
     ].join('');
-    const kbd = shapeKeys(r.v, chord, false, o.triad(r.v), null, span, undefined, o.bends(r.v)).html;
+    const kbd = shapeKeys(r.v, chord, false, o.triad(r.v), null, undefined, undefined, o.bends(r.v)) /* its own keys only, the names give the register: one span for all ran to three octaves */.html;
     const total = parts.reduce((a, p) => a + r.parts[p.id], 0);
     const bar = parts.map((p) => {
       const x = r.parts[p.id];
@@ -140,7 +149,7 @@ export function whyCard(o: WhyCardInput): { html: string; rows: number[][] } {
     return `<div class="wy-row${i === 0 ? ' on' : ''}" data-row="${j}">`
       + `<div class="wy-kbd shape">${kbd}</div>`
       + `<div class="wy-body"><div class="wy-head">${tags}</div>`
-      + `<div class="wy-notes">${esc(names(r.v))} ${moved}</div>`
+      + `<div class="wy-notes">${sym(r.v)}${esc(names(r.v))} ${moved}</div>`
       + `<div class="wy-bar"><span class="wy-stack">${bar}</span><b data-tip="${why.mode === 'smoothest' ? 'Total cost' : 'Total cost: the suggestion has the lowest'}">${num(total)}</b></div>`
       + (verdict ? `<div class="wy-why">${esc(verdict)}</div>` : '')
       + `</div><button type="button" class="wy-play" data-play="${j}" title="Hear it">▶</button></div>`;

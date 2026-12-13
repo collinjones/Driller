@@ -148,42 +148,6 @@ export function artFeel(feel: string): string {
   return svg(bars.join(''));
 }
 
-/** Lines: one note at a time, a melodic path. */
-export function artLines(): string {
-  const pts = [[10, 30], [28, 22], [46, 26], [64, 14], [82, 18], [100, 10], [114, 16]];
-  return svg(`<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>` + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="3.5"/>`).join(''));
-}
-
-/** Invented solo: two phrases of uneven notes, high and low, a breath between them. */
-export function artSolo(): string {
-  const a = [[8, 26], [16, 20], [22, 22], [30, 12], [36, 16], [44, 10], [52, 18]];
-  const b = [[70, 28], [76, 22], [84, 24], [90, 14], [100, 8], [112, 16]];
-  const line = (pts: number[][]) => `<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>` + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="2.8"/>`).join('');
-  return svg(line(a) + line(b));
-}
-
-/** Comping: stacked voicings, one per chord. */
-export function artComping(): string {
-  const stacks = [[30, 22, 14], [28, 20, 12, 6], [31, 23, 15], [29, 21, 13]];
-  return svg(stacks.map((ys, i) => ys.map((y) => `<rect class="note" x="${10 + i * 28}" y="${y}" width="18" height="6" rx="2"/>`).join('')).join(''));
-}
-
-/** Lines · Runs: a run up the scale and back down, step by step. */
-export function artRuns(): string {
-  const ys = [32, 28, 24, 20, 16, 12, 8, 12, 16, 20, 24, 20, 16];
-  const pts = ys.map((y, i) => [8 + i * 8.8, y]);
-  return svg(`<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>` + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="2.6"/>`).join(''));
-}
-
-/** Hands together: a run climbing and falling over a voicing per chord. */
-export function artTogether(): string {
-  const pts = [[8, 18], [20, 14], [32, 10], [44, 6], [56, 10], [68, 14], [80, 18], [92, 14], [104, 10], [114, 6]];
-  const stacks = [[34, 28], [33, 27], [34, 28], [32, 26]];
-  return svg(`<polyline class="path" points="${pts.map((p) => p.join(',')).join(' ')}"/>`
-    + pts.map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="2.6"/>`).join('')
-    + stacks.map((ys, i) => ys.map((y) => `<rect class="note" x="${8 + i * 28}" y="${y}" width="18" height="5" rx="2"/>`).join('')).join(''));
-}
-
 /** A right hand seen from above, palm down (thumb on the left), in a 36×40 box; `mirror` makes it a left hand. */
 export function hand(x: number, mirror: boolean, cls: string): string {
   const fingers = [[9, 8], [14.4, 4], [19.8, 5.5], [25.2, 10]] // index, middle, ring, pinky: x, top
