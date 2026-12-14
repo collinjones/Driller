@@ -18,7 +18,9 @@ import { isInstrument, toolFor, TOOLS, type InstrumentId, type Tool } from '../c
 import { isWalkDrill, SKIP_AT, WALK_MOVES, type SkipAt } from '../core/walking';
 import { isRunDrill, type Turn } from '../core/runs';
 import { isSoloDrill, SOLO_DRILLS } from '../core/solo';
-import { BREATHS, DEFAULT_STITCH_STYLE, fitModeOf, WORDS, type Breath, type StitchStyle } from '../core/stitch';
+import { BREATHS, DEFAULT_STITCH_STYLE, fitModeOf, WORDS, type Breath, type StitchStyle, type Word } from '../core/stitch';
+import { LANDINGS, LICK_SORTS, lickCategory, type Landing, type LickFilter, type LickSort } from '../core/lickBook';
+import { ERAS, TEMPO_BANDS } from '../core/wjdSolos';
 import { parsePicks, type ScalePicks } from '../core/scales';
 import { BENDS, bendableRules, drillBaseId, getVoicingDrill, isRuleMode, isStrictness, isVoicingDrill, MIN_RANGE_SPAN, MIN_WIDE_SPAN, WIDE_LIMITS, type Bend, type Reach, type RuleMode, type RuleModes, type Strictness } from '../core/voicings';
 
@@ -60,6 +62,13 @@ export interface Settings {
   soloSource: SoloSource; // Lines · Invented solo: made up by rule, or from real bars of jazz solos
   /** A chart that comes with its WJD solo (`SavedProgression.wjd`): play that solo ('solo') or a stitched one. */
   soloTake: 'solo' | 'stitched';
+  /** Lines · Licks (the solo tab's other face: `lineKind` stays 'solo'): real phrases sorted by the chords under them. */
+  soloLicks: boolean;
+  /** Licks: the chord pattern picked (core/lickBook `LICK_CATEGORIES`; '' every pattern), the filters, the order, the progression a lick opens in. */
+  lickCat: string;
+  lickFilter: LickFilter;
+  lickSort: LickSort;
+  lickProg: string;
   /** A real solo's swing (core/soloSwing): 0 as played, -1 straight eighths, 1 as much as players swing at the tempo (the default). */
   soloSwing: number;
   /** 2 once soloSwing's default became full swing: a setting stored before then (0, the old default) moves to it once. */
@@ -170,7 +179,7 @@ export interface Settings {
 export const TIMING_MS = 100;
 
 export const DEFAULTS: Settings = {
-  instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloSwing: 1, soloSwingV: 2, soloTight: 0, soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
+  instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloLicks: false, lickCat: '251', lickFilter: {}, lickSort: 'shared', lickProg: '', soloSwing: 1, soloSwingV: 2, soloTight: 0, soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
   cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: true, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: true, autoLines: true, autoWalk: true, autoTogether: true, autoOctave: false, tempoSlide: false, autoRhythm: DEFAULT_RHYTHM, bandRhythm: 'mixed', feel: 'swing', drums: { swing: 'sticks', brazilian: 'bossa' }, drumSwing: 2 / 3, spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.5, vComp: 0.5, vDrums: 0.5, vMe: 0.5, vLead: 0.5, leadVoice: 'piano', vLeadVerb: 0.25,
 };
 
@@ -259,6 +268,11 @@ export function loadSettings(): Settings {
     if (!isStyle(s.soloStyle)) s.soloStyle = 'mix';
     s.soloSource = 'real'; // the solo is always built from real bars (the made-up one has no switch any more)
     if (s.soloTake !== 'stitched') s.soloTake = 'solo';
+    s.soloLicks = s.soloLicks === true;
+    if (s.lickCat !== '' && !lickCategory(s.lickCat)) s.lickCat = DEFAULTS.lickCat; // '': every pattern
+    s.lickFilter = parseLickFilter(s.lickFilter);
+    if (!LICK_SORTS.some(([v]) => v === s.lickSort)) s.lickSort = DEFAULTS.lickSort;
+    if (typeof s.lickProg !== 'string') s.lickProg = '';
     s.soloReal = parseStitchStyle(s.soloReal);
     if (!FEELS.some((f) => f.id === s.feel)) s.feel = DEFAULTS.feel;
     const dr = (s.drums ?? {}) as Partial<Record<Feel, unknown>>;
@@ -353,6 +367,9 @@ export const runsOn = (s: Settings): boolean => (s.mode === 'together' || s.mode
 
 /** Is the generated solo open: Lines · Generate solo, or Hands together · Generate solo (over the left hand's voicings)? */
 export const soloOn = (s: Settings): boolean => (s.mode === 'together' || s.mode === 'lines') && lineKindOf(s) === 'solo';
+
+/** Is Lines · Licks open (the solo tab's other face: real phrases sorted by their chords)? */
+export const licksOn = (s: Settings): boolean => s.mode === 'lines' && s.lineKind === 'solo' && s.soloLicks;
 
 /** Auto-play is set for each tab apart: is it on in the open one? */
 export function autoOn(s: Settings): boolean {
@@ -607,4 +624,17 @@ export function soloLocked(s: Settings, sig: string): number[] {
 export function soloKept(s: Settings, sig: string): { fixed: [number, number, number][]; stale: number[] } {
   const f = s.soloGen?.fixed;
   return f?.sig === sig ? { fixed: f.cells, stale: f.stale ?? [] } : { fixed: [], stale: [] };
+}
+
+/** The Licks filters as stored, tidied: only known words, landings and eras, a tempo band that exists. */
+export function parseLickFilter(raw: unknown): LickFilter {
+  const f = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const out: LickFilter = {};
+  if (Array.isArray(f.words)) { const w = f.words.filter((x): x is Word => (WORDS as readonly string[]).includes(x as string)); if (w.length) out.words = w; }
+  if ((LANDINGS as readonly unknown[]).includes(f.landing)) out.landing = f.landing as Landing;
+  if ((ERAS as readonly unknown[]).includes(f.era)) out.era = f.era as string;
+  if (Number.isInteger(f.tempo) && (f.tempo as number) >= 0 && (f.tempo as number) < TEMPO_BANDS.length) out.tempo = f.tempo as number;
+  for (const k of ['performer', 'title', 'instrument'] as const) if (typeof f[k] === 'string' && f[k] && (f[k] as string).length <= 120) out[k] = f[k] as string;
+  if (f.bars === 1 || f.bars === 2 || f.bars === 3) out.bars = f.bars;
+  return out;
 }

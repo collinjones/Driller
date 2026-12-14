@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hornDyn, hornGain, rideKeep, ridePick, trustedStamp } from './audio';
+import { existsSync, readFileSync } from 'node:fs';
+import { hornDyn, hornGain, rideKeep, ridePick, trumpetPick, trustedStamp, type TrumpetMap } from './audio';
 
 describe('trustedStamp', () => {
   it('trusts a timestamp on both clocks', () => {
@@ -59,5 +60,32 @@ describe('rideKeep', () => {
     expect(rideKeep(0.72)).toBeGreaterThan(0.7);
     expect(rideKeep(0.72)).toBeLessThan(rideKeep(0.42));
     expect(rideKeep(1)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('trumpetPick', () => {
+  const map = JSON.parse(readFileSync('public/audio/trumpet/trumpet.json', 'utf8')) as TrumpetMap;
+  it('every recording listed is there', () => {
+    for (const e of [...map.sus, ...map.stac]) expect(existsSync(`public/audio/trumpet/${e[3]}`)).toBe(true);
+  });
+  it('a held note: the nearest root, soft or loud by dynamics', () => {
+    const soft = trumpetPick(map, 61, 0.5, 0.2, 0)!;
+    expect(soft.art).toBe('sus');
+    expect(soft.entry[0]).toBe(60);
+    expect(soft.entry[1]).toBe(1);
+    expect(soft.rate).toBeCloseTo(Math.pow(2, 1 / 12));
+    expect(trumpetPick(map, 61, 0.5, 0.9, 0)!.entry[1]).toBe(3);
+  });
+  it('a tie between roots is pitched down', () => {
+    // 65 lies between sustain roots 63 and 67
+    expect(trumpetPick(map, 65, 0.5, 0.9, 0)!.entry[0]).toBe(67);
+  });
+  it('a short note is staccato, its takes in turn', () => {
+    const a = trumpetPick(map, 70, 0.1, 0.5, 0)!, b = trumpetPick(map, 70, 0.1, 0.5, 1)!;
+    expect(a.art).toBe('stac');
+    expect(a.entry[1]).toBe(2);
+    expect(a.rate).toBe(1);
+    expect(a.entry[3]).not.toBe(b.entry[3]);
+    expect(trumpetPick(map, 70, 0.1, 0.5, 2)!.entry[3]).toBe(a.entry[3]);
   });
 });

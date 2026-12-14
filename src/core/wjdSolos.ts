@@ -122,9 +122,14 @@ const rootName = (pc: number, f: Family) => (pc === 6 && (f === 'm' || f === 'h'
  * 3, else a chord per beat with "/" holds), "%" for a bar like the one before, a meter where it changes, four bars a line.
  */
 export function soloChartText(bank: StitchBank, solo: WjdSolo): string {
+  return unitsChartText(bank, solo.first, solo.bars);
+}
+
+/** Bars `count` units from `first` (a stretch of one solo: a lick) as chart text, as `soloChartText` writes a solo's. */
+export function unitsChartText(bank: StitchBank, first: number, count: number): string {
   const bars: string[] = [];
   let meter = 4, prev = '';
-  for (let i = solo.first; i < solo.first + solo.bars; i++) {
+  for (let i = first; i < first + count; i++) {
     const u = bank.units[i];
     const [fams, rels] = u.key.split('|');
     const rel = rels ? rels.split(',').map(Number) : [];
@@ -150,13 +155,32 @@ export function soloChartText(bank: StitchBank, solo: WjdSolo): string {
  * solo's there, by the shortest way). Null where the chart isn't the solo's (more bars than it has from there, a bar
  * of another length).
  */
-export function soloPicks(bank: StitchBank, solo: WjdSolo, chart: Chart, from = 0, choruses = 1): [number, number][] | null {
+export function soloPicks(bank: StitchBank, solo: WjdSolo, chart: Chart, from = 0, choruses = 1, span?: { bars: number; at: number }): [number, number][] | null {
+  if (span) return spanPicks(bank, solo, chart, from, choruses, span.bars, span.at);
   if (!solo.playable || from < 0 || from + chart.bars.length > solo.bars) return null;
   const units = chart.bars.map((_, b) => solo.first + from + b);
   if (chart.bars.some((bar, b) => bar.beats !== bank.units[units[b]].beats)) return null;
   const t0 = chartTarget(chart)[0];
   const tr = ((t0.root - bank.units[units[0]].root) % 12 + 18) % 12 - 6;
   const one = units.map((i): [number, number] => [i, tr]);
+  return Array.from({ length: choruses }, () => one).flat();
+}
+
+/**
+ * A stretch of the solo (`bars` of them from its bar `from`: a lick) for a chart that plays it again and again, as in
+ * all 12 keys: the chart's bar b is the stretch's bar (at + b) mod bars (`at`: the chart's first bar in the whole chart,
+ * a loop's start), each moved to that bar's first chord by the shortest way, so every pass is in its own key.
+ */
+function spanPicks(bank: StitchBank, solo: WjdSolo, chart: Chart, from: number, choruses: number, bars: number, at: number): [number, number][] | null {
+  if (!solo.playable || bars < 1 || from < 0 || from + bars > solo.bars) return null;
+  const targets = chartTarget(chart);
+  if (targets.length !== chart.bars.length) return null; // a bar longer than 4 beats
+  const one: [number, number][] = [];
+  for (let b = 0; b < chart.bars.length; b++) {
+    const i = solo.first + from + (at + b) % bars;
+    if (chart.bars[b].beats !== bank.units[i].beats) return null;
+    one.push([i, ((targets[b].root - bank.units[i].root) % 12 + 18) % 12 - 6]);
+  }
   return Array.from({ length: choruses }, () => one).flat();
 }
 

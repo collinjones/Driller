@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'drums', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'stdlist', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'hoverrepeat', 'stacks', 'bandrhythm', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitchalign', 'stitches', 'locks', 'breaths', 'wjdsolo', 'solofilter', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'drums', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'stdlist', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'hoverrepeat', 'stacks', 'bandrhythm', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitchalign', 'stitches', 'locks', 'breaths', 'wjdsolo', 'solofilter', 'licks', 'score', 'startat', 'stepper', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'upper', 'monitor', 'monscale', 'chordscales', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -392,12 +392,21 @@ try {
       slide(0); await sleep(150); out.dry = [S.vLeadVerb, +A.leadVerb.gain.value.toFixed(3)];
       slide(0.5); await sleep(150); out.wet = [S.vLeadVerb, +A.leadVerb.gain.value.toFixed(3)];
       out.saved2 = JSON.parse(localStorage.getItem('driller-settings') || '{}').vLeadVerb;
+      // Trumpet: its recordings load, then the pick's lick plays them (not the synth)
+      const realS = A.sampledTrumpet.bind(A); let sampled = 0;
+      A.sampledTrumpet = (...a) => { const ok = realS(...a); if (ok) sampled++; return ok; };
+      heard.length = 0;
+      $('leadVoice').querySelector('[data-voice=trumpet]').click();
+      for (let i = 0; i < 150 && heard.length < 8; i++) await sleep(40);
+      out.trumpet = { heard: heard.length, sampled, credit: A.leadCredit };
+      A.sampledTrumpet = realS;
       $('leadVoice').querySelector('[data-voice=piano]').click(); slide(0.25);
       A.lead = real;
       document.body.click(); await sleep(50);
       return out;
     })()`);
     check(r.names === 'Piano,Tenor,Trumpet,Flute' && r.saved === 'tenor' && r.pressed === 'tenor' && r.lick, `melody voice: buttons, saved, one pressed, a lick in it: ${JSON.stringify(r)}`);
+    check(r.trumpet.heard >= 8 && r.trumpet.sampled >= 8 && /VSCO 2/.test(r.trumpet.credit), `trumpet: recorded, loaded before the pick's lick: ${JSON.stringify(r.trumpet)}`);
     check(r.dry[0] === 0 && r.dry[1] === 0 && r.wet[0] === 0.5 && r.wet[1] > 0.4 && r.saved2 === 0.5, `melody reverb: the slider sets the send, saved: ${JSON.stringify(r)}`);
   });
 
@@ -4350,6 +4359,162 @@ try {
       await evaluate(`(() => { const A = window.__driller.app; A.storeProgressions(A.saved.filter((p) => !p.wjd)); })()`);
     }
     check(ok, `wjdsolo: Solos lists the WJD; Bag's Groove opens with its solo (badge, card, 175 bpm, Lines · solo), note for note, the band on the record's tempo, Swing turned up; Stitched and back: ${JSON.stringify(r)}`);
+  });
+
+  // Lines · Licks: the tab, the list by chord pattern and its filters; a lick opened is the chart, linked to its solo,
+  // its bars played as recorded; All 12 keys plays it round the cycle; heard as played from its row; back to Generate solo
+  await section('licks', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const A = window.__driller.app, S = A.settings, out = {};
+      const until = async (f, n = 300) => { for (let i = 0; i < n && !f(); i++) await sleep(50); return !!f(); };
+      A.storeProgressions(A.saved.filter((p) => !p.wjd));
+      S.lickFilter = {}; S.lickSort = 'shared';
+      $('lineLicks').click();
+      out.tab = S.mode === 'lines' && S.lineKind === 'solo' && S.soloLicks && $('lineLicks').getAttribute('aria-selected') === 'true'
+        && $('lineSolo').getAttribute('aria-selected') === 'false' && !$('licksBox').hidden && $('soloBox').classList.contains('licks')
+        && getComputedStyle($('soloReal')).display === 'none';
+      const rows = () => [...$('lickList').querySelectorAll('li[data-l]')];
+      const box = $('lickSearch');
+      const type = (t) => { box.focus(); box.value = t; box.dispatchEvent(new Event('input')); };
+      const press = (k) => box.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+      const chips = () => [...$('lickActive').querySelectorAll('.lick-chip')].map((c) => c.textContent.trim());
+      const facetBtn = (kind, value) => [...$('lickMoreBody').querySelectorAll('button[data-f]')].find((b) => { const f = JSON.parse(b.dataset.f); return f.kind === kind && String(f.value) === String(value); });
+      out.noSelect = !$('lickCat') && !!$('lickCats').querySelector('button[data-cat="251"]');
+      // a pattern chip: pressed, its count beside it, the list its licks
+      $('lickCats').querySelector('button[data-cat="m251"]').click();
+      out.list = await until(() => rows().length >= 30);
+      const mchip = $('lickCats').querySelector('button[data-cat="m251"]');
+      out.count = /^\\d+ licks$/.test($('lickCount').textContent) && mchip.getAttribute('aria-pressed') === 'true' && /^\\d+$/.test(mchip.querySelector('small').textContent)
+        && chips().length === 1 && /Minor ii-V-i/.test(chips()[0]);
+      out.chords = rows().slice(0, 10).every((li) => /m7♭5/.test(li.querySelector('.lick-chords').textContent));
+      // More filters › Lands on 3: every row says so, a chip shows it, × takes it away
+      $('lickMore').open = true;
+      facetBtn('landing', '3').click();
+      out.land = rows().length > 0 && rows().every((li) => /lands on the ♭?3$/.test(li.querySelector('.irl-sub').textContent)) && S.lickFilter.landing === '3'
+        && chips().some((c) => /Lands on/i.test(c)) && $('lickMoreN').textContent === '1';
+      [...$('lickActive').querySelectorAll('.lick-chip')].find((c) => /Lands on/i.test(c.textContent)).querySelector('button').click();
+      out.land &&= !S.lickFilter.landing;
+      // search: a player suggested as typed, Enter takes it as a chip; every row his
+      type('parker');
+      const sug = () => [...$('lickSuggest').querySelectorAll('li[data-s]')].map((li) => li.textContent);
+      out.suggest = !$('lickSuggest').hidden && /Player\\s*Charlie Parker/i.test(sug()[0] ?? '');
+      press('Enter');
+      out.player = S.lickFilter.performer === 'Charlie Parker' && box.value === '' && $('lickSuggest').hidden
+        && rows().length > 0 && rows().every((li) => /Charlie Parker/.test(li.querySelector('.irl-title').textContent));
+      // several at once: read into all of them, the first suggestion; Enter sets them
+      type('251 enclosures');
+      out.multi = /Chords.*ii-V-I.*\\+.*Has.*Enclosures/i.test(sug()[0] ?? '');
+      press('Enter');
+      out.multi &&= S.lickCat === '251' && (S.lickFilter.words ?? []).includes('enclosure') && S.lickFilter.performer === 'Charlie Parker'
+        && rows().every((li) => /Enclosures/.test(li.querySelector('.lick-words')?.textContent ?? ''));
+      // Backspace in the empty box takes the last chip away; Clear all, everything
+      press('Backspace');
+      out.back1 = !(S.lickFilter.words ?? []).length && S.lickCat === '251';
+      $('lickActive').querySelector('[data-clear]').click();
+      out.clear = !S.lickCat && !Object.keys(S.lickFilter).length && $('lickActive').hidden
+        && $('lickCats').querySelector('button[data-cat=""]').getAttribute('aria-pressed') === 'true';
+      // words typed that name no player or tune don't empty the list: they're for the suggestions
+      const nAll = rows().length;
+      type('tritone');
+      out.typedKeeps = rows().length === nAll && /Chords\\s*Tritone sub/i.test(sug()[0] ?? '');
+      press('Enter');
+      out.typedKeeps &&= S.lickCat === 'trit';
+      // free words that do name a tune filter as typed
+      $('lickCats').querySelector('button[data-cat=""]').click();
+      type('bags groove');
+      out.freeText = rows().length > 0 && rows().every((li) => /Bag's Groove/.test(li.querySelector('.irl-title').textContent));
+      type(''); press('Escape');
+      // Players: the top ones as chips with counts, most first; a click picks one, again drops it
+      const pchips = () => [...$('lickPlayerChips').querySelectorAll('button[data-p]')];
+      const nOf = (b) => +b.querySelector('small').textContent;
+      out.players = pchips().length === 10 && pchips().every((b, i) => i === 0 || nOf(pchips()[i - 1]) >= nOf(b)) && !!$('lickPlayerChips').querySelector('[data-allp]');
+      const top = pchips()[0], topName = top.dataset.p;
+      top.click();
+      out.pickPlayer = S.lickFilter.performer === topName && rows().every((li) => li.querySelector('.lick-who').textContent === topName)
+        && pchips()[0].getAttribute('aria-pressed') === 'true' && chips().some((c) => c.includes(topName));
+      pchips()[0].click();
+      out.pickPlayer &&= !S.lickFilter.performer;
+      // "+ more": every player, a box to find one; Enter picks the first found
+      $('lickPlayerChips').querySelector('[data-allp]').click();
+      const find = $('lickPlayerFind');
+      out.allPlayers = !find.hidden && pchips().length > 30;
+      find.value = 'coltrane'; find.dispatchEvent(new Event('input'));
+      out.allPlayers &&= pchips().length === 1 && pchips()[0].dataset.p === 'John Coltrane';
+      find.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      out.allPlayers &&= S.lickFilter.performer === 'John Coltrane';
+      find.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      out.allPlayers &&= find.hidden;
+      // a row's player name filters to that player
+      $('lickActive').querySelector('[data-clear]')?.click();
+      if (S.lickFilter.performer) [...$('lickActive').querySelectorAll('.lick-chip button')].forEach((b) => b.click());
+      const who = rows()[3].querySelector('.lick-who'), whoName = who.textContent;
+      const openedBefore = A.savedSelected()?.id;
+      who.click();
+      out.rowPlayer = S.lickFilter.performer === whoName && A.savedSelected()?.id === openedBefore && rows().every((li) => li.querySelector('.lick-who').textContent === whoName);
+      S.lickFilter = {}; A.licks.show();
+      $('lickCats').querySelector('button[data-cat="m251"]').click();
+      out.more = !!$('lickList').querySelector('[data-more]');
+      // open the first: the chart is its bars, linked to its solo, played note for note as recorded
+      const first = rows()[0];
+      first.click();
+      const p = A.savedSelected();
+      out.opened = !!p?.lick && !!p.wjd && p.name.startsWith('Lick: ') && S.lickProg === p.id && !$('hdrWjd').hidden && rows()[0].classList.contains('on');
+      const bars = p?.lick?.bars ?? 0;
+      const st = () => A.soloShown()?.st;
+      out.built = await until(() => st()?.picks.length === bars);
+      const sol = A.real.wjd().find((x) => x.key === p.wjd);
+      out.ownBars = !!st() && st().picks.every(([u], t) => u === sol.first + p.lick.from + t);
+      // All 12 keys: the chart twelve times over, each pass the lick again in its key
+      const key = $('key'); key.value = 'all'; key.dispatchEvent(new Event('input')); key.dispatchEvent(new Event('change'));
+      out.all = await until(() => st()?.picks.length === 12 * bars);
+      const pk = st()?.picks ?? [];
+      out.cycle = pk.length === 12 * bars && Array.from({ length: 12 }, (_, k) => pk[k * bars]).every(([u, tr], k) =>
+        u === pk[0][0] && ((tr - pk[0][1]) % 12 + 12) % 12 === (5 * k) % 12);
+      // another lick keeps All 12 keys and the one progression
+      rows()[1].click();
+      out.second = A.saved.filter((x) => x.lick).length === 1 && A.savedSelected()?.play === 'all';
+      // heard from its row: its button down, again: up
+      const hear = () => $('lickList').querySelector('li[data-l="2"] [data-hear]');
+      hear().click();
+      out.hear = hear().getAttribute('aria-pressed') === 'true';
+      hear().click();
+      out.hear &&= hear().getAttribute('aria-pressed') === 'false';
+      // played: the session's solo is the lick
+      $('startBtn').click();
+      await until(() => window.__driller.session, 100);
+      const g = window.__driller.session?.grading;
+      out.session = g?.mode === 'solo' && g.solo.chorus(0).length > 0;
+      out.lockedList = $('lickList').classList.contains('locked') && $('lineLicks').disabled;
+      S.lickFilter = {}; S.lickCat = '251';
+      A.stop(false);
+      // back to Generate solo: the stitch controls again
+      $('lineSolo').click();
+      out.back = !S.soloLicks && $('licksBox').hidden && !$('soloBox').classList.contains('licks') && $('lineLicks').getAttribute('aria-selected') === 'false';
+      // Hands together has no Licks
+      $('tabTogether')?.click();
+      out.together = $('lineLicks').hidden;
+      A.storeProgressions(A.saved.filter((p) => !p.wjd));
+      return out;
+    })()`);
+    const ok = Object.values(r).every((v) => v === true);
+    if (SHOTS) {
+      await evaluate(`(async () => {
+        const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), A = window.__driller.app;
+        $('tabLines').click(); $('lineLicks').click();
+        A.settings.lickCat = '251'; A.settings.lickFilter = { performer: 'Charlie Parker' }; $('lickMore').open = false;
+        $('lickCats').querySelector('button[data-cat="251"]')?.click(); $('lickCats').querySelector('button[data-cat="251"]')?.click();
+        for (let i = 0; i < 300 && !$('lickList').querySelector('li[data-l]'); i++) await sleep(50);
+        $('lickList').querySelector('li[data-l]').click();
+        if (!A.settings.chartStitches) $('stitchBtn').click();
+        for (let i = 0; i < 300 && !document.querySelector('.stitches'); i++) await sleep(50);
+        await sleep(400);
+        const box = $('lickSearch'); box.focus(); box.value = 'enclos'; box.dispatchEvent(new Event('input')); // the suggestions open
+      })()`);
+      await shot('licks');
+      await evaluate(`(() => { const A = window.__driller.app; A.storeProgressions(A.saved.filter((p) => !p.wjd)); })()`);
+    }
+    check(ok, `licks: the tab, Minor ii-V-i listed with counts, Lands on and Must have filter it, a lick opens as the chart played as recorded, All 12 keys round the cycle, heard from its row, played, back to Generate solo: ${JSON.stringify(r)}`);
   });
 
   // Changes › Solos sorted and filtered: the menus show only on Solos, a filter narrows the list (and its count), a sort

@@ -7,7 +7,7 @@ export type LeadVoice = 'piano' | 'tenor' | 'trumpet' | 'flute';
 export const LEAD_VOICES: { id: LeadVoice; name: string; tip: string }[] = [
   { id: 'piano', name: 'Piano', tip: 'The melody on the electric piano' },
   { id: 'tenor', name: 'Tenor', tip: 'Tenor sax: breathy, a scoop into each note, vibrato on the long ones' },
-  { id: 'trumpet', name: 'Trumpet', tip: 'Trumpet: bright and brassy, a crisp attack' },
+  { id: 'trumpet', name: 'Trumpet', tip: 'Trumpet: a real one, recorded (VSCO 2 Community Edition, Versilian Studios, CC0)' },
   { id: 'flute', name: 'Flute', tip: 'Flute: airy and pure' },
 ];
 
@@ -164,6 +164,69 @@ async function loadRide(ctx: BaseAudioContext): Promise<AudioBuffer[] | null> {
   } catch { return null; }
 }
 
+/**
+ * The sampled trumpet: VSCO 2 Community Edition's (Versilian Studios / Sam Gossner, CC0), made mono, trimmed to the
+ * attack, at a few roots a 3rd or 4th apart (`public/audio/trumpet/`, listed in its `trumpet.json`): held notes, soft and
+ * loud, and staccato, soft, medium and loud in two takes each. Loaded the first time the trumpet is wanted
+ * (`preloadLead`); the synthesized trumpet plays until then.
+ */
+export const TRUMPET_DIR = 'audio/trumpet/';
+export type TrumpetArt = 'sus' | 'stac';
+/** A recording: [root MIDI, dynamic layer (1 soft … 3 loud), take, file]. */
+export type TrumpetEntry = [number, number, number, string];
+export interface TrumpetMap { credit: string; sus: TrumpetEntry[]; stac: TrumpetEntry[] }
+/** A note shorter than this (seconds) is tongued short: a staccato recording, played whole. */
+export const TRUMPET_STAC = 0.2;
+/** A median note's level (RMS over its first quarter second), matched to the synthesized horns'. */
+const TRUMPET_LEVEL = 0.09;
+
+/**
+ * Which recording plays a note, and how: its articulation by length, its layer by dynamics (`hornDyn`: the layers
+ * share 0–1 evenly), the nearest root (a tie pitched down), the takes in turn (`turn`). Pure.
+ */
+export function trumpetPick(map: Pick<TrumpetMap, TrumpetArt>, midi: number, dur: number, d: number, turn: number):
+  { art: TrumpetArt; entry: TrumpetEntry; rate: number } | null {
+  const art: TrumpetArt = dur < TRUMPET_STAC ? 'stac' : 'sus';
+  const all = map[art];
+  if (!all.length) return null;
+  const layers = [...new Set(all.map((e) => e[1]))].sort((a, b) => a - b);
+  const layer = layers[Math.min(layers.length - 1, Math.floor(Math.max(0, Math.min(1, d)) * layers.length))];
+  const inLayer = all.filter((e) => e[1] === layer);
+  let root = inLayer[0][0];
+  for (const e of inLayer) {
+    const by = Math.abs(midi - e[0]) - Math.abs(midi - root);
+    if (by < 0 || (by === 0 && e[0] > root)) root = e[0];
+  }
+  const takes = inLayer.filter((e) => e[0] === root).sort((a, b) => a[2] - b[2]);
+  const entry = takes[((turn % takes.length) + takes.length) % takes.length];
+  return { art, entry, rate: Math.pow(2, (midi - root) / 12) };
+}
+
+interface TrumpetBank { map: TrumpetMap; bufs: Map<string, AudioBuffer>; level: Map<string, number> }
+/** The trumpet's recordings, decoded, with each layer's median level; null if any can't be had. */
+async function loadTrumpet(ctx: BaseAudioContext): Promise<TrumpetBank | null> {
+  try {
+    const r = await fetch(TRUMPET_DIR + 'trumpet.json');
+    if (!r.ok) return null;
+    const map = await r.json() as TrumpetMap;
+    const bufs = new Map<string, AudioBuffer>(), rms = new Map<string, number[]>();
+    await Promise.all((['sus', 'stac'] as TrumpetArt[]).flatMap((art) => map[art].map(async ([, layer, , file]) => {
+      const f = await fetch(TRUMPET_DIR + file);
+      if (!f.ok) throw new Error(file);
+      const b = await ctx.decodeAudioData(await f.arrayBuffer());
+      bufs.set(file, b);
+      const x = b.getChannelData(0), n = Math.min(x.length, Math.round(b.sampleRate / 4));
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += x[i] * x[i];
+      const k = `${art}${layer}`;
+      rms.set(k, [...(rms.get(k) ?? []), Math.sqrt(sum / Math.max(1, n))]);
+    })));
+    const level = new Map<string, number>();
+    for (const [k, v] of rms) { v.sort((a, b) => a - b); level.set(k, v[v.length >> 1] || 1); }
+    return { map, bufs, level };
+  } catch { return null; }
+}
+
 /** A brush sweep's level through it: [share of the sweep, share of its peak] points, from the brush landing. */
 const BRUSH_SHAPES: readonly (readonly [number, number])[][] = [
   [[0.08, 1], [0.45, 0.55], [0.8, 0.75], [1, 0.5]], // a circle: lands, eases, swells into the turn
@@ -187,6 +250,10 @@ export class AudioEngine {
   /** The ride's recordings, soft to loud, once loaded; the last stroke per output, to damp when the next comes. */
   private rideBufs: AudioBuffer[] | null = null;
   private rideRinging = new WeakMap<AudioNode, { g: GainNode; at: number; end: number; level: number }[]>();
+  /** The sampled trumpet, once loaded (`preloadLead`), and the staccato takes' turn. */
+  private trumpet: TrumpetBank | null = null;
+  private trumpetLoad: Promise<boolean> | null = null;
+  private trumpetTurn = 0;
 
   constructor(volumes: Record<Bus, number>, leadReverb = 0) {
     this.volumes = { ...volumes };
@@ -376,9 +443,29 @@ export class AudioEngine {
     for (const o of [car, mod, tine]) { o.start(t); o.stop(stop); }
   }
 
-  /** The melody: the electric piano, or a horn (`HORNS`). vel 0..1. */
+  /**
+   * Load a voice's recordings (the trumpet's), once; resolves true when they're ready. Needs the context (`ensure`);
+   * before it, does nothing and resolves false. A failed load is tried again next time.
+   */
+  preloadLead(voice: LeadVoice): Promise<boolean> {
+    if (voice !== 'trumpet' || !this._ctx) return Promise.resolve(false);
+    if (this.trumpet) return Promise.resolve(true);
+    return this.trumpetLoad ??= loadTrumpet(this._ctx).then((b) => {
+      this.trumpet = b;
+      if (!b) this.trumpetLoad = null;
+      return !!b;
+    });
+  }
+  /** The trumpet's credit, once its recordings are loaded. */
+  get leadCredit(): string { return this.trumpet?.map.credit ?? ''; }
+
+  /** The melody: the electric piano, a recorded trumpet (`trumpetPick`), or a synthesized horn (`HORNS`). vel 0..1. */
   lead(voice: LeadVoice, t: number, midi: number, dur: number, vel: number, dest: AudioNode): void {
     if (voice === 'piano') { this.ep(t, midi, dur, vel, dest); return; }
+    if (voice === 'trumpet') {
+      if (this.trumpet && this.sampledTrumpet(t, midi, dur, vel, dest)) return;
+      void this.preloadLead(voice); // the synth meanwhile
+    }
     const h = HORNS[voice], ctx = this.ctx, f0 = hz(midi), d = hornDyn(vel);
     const len = Math.max(dur, 0.06), end = t + len, stop = end + h.release + 0.1;
     const attack = Math.min(h.attack * (1.3 - 0.6 * d), len * 0.45); // pushed harder, it speaks quicker
@@ -438,6 +525,29 @@ export class AudioEngine {
     n.connect(bp).connect(ng).connect(dest);
     o1.start(t); o2.start(t); n.start(t, Math.random() * 0.5);
     o1.stop(stop); o2.stop(stop); n.stop(stop);
+  }
+
+  /** A trumpet note from its recordings: level by `hornGain`, each layer's own level evened out. False if none fits. */
+  private sampledTrumpet(t: number, midi: number, dur: number, vel: number, dest: AudioNode): boolean {
+    const bank = this.trumpet!, d = hornDyn(vel);
+    const pick = trumpetPick(bank.map, midi, dur, d, this.trumpetTurn++);
+    if (!pick) return false;
+    const buf = bank.bufs.get(pick.entry[3]);
+    if (!buf) return false;
+    const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buf;
+    src.playbackRate.value = pick.rate;
+    const level = TRUMPET_LEVEL * hornGain(d) / (bank.level.get(`${pick.art}${pick.entry[1]}`) ?? 1);
+    const len = Math.max(dur, 0.06), ring = buf.duration / pick.rate;
+    // a held note is let go at its end; a staccato one rings as it was played, unless the next is due first
+    const end = pick.art === 'sus' ? t + len : t + Math.max(len, Math.min(ring, 0.25));
+    g.gain.setValueAtTime(level, t);
+    g.gain.setTargetAtTime(0.0001, end, 0.03);
+    src.connect(g).connect(dest);
+    src.start(t);
+    src.stop(Math.min(t + ring, end + 0.25));
+    src.onended = () => g.disconnect();
+    return true;
   }
 
   private noise(t: number, o: { hp: number; bp?: number; peak: number; decay: number; dest: AudioNode }) {

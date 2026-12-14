@@ -9,13 +9,17 @@ export interface SavedProgression {
   play?: string; // the key to Practice it in: 'default' (as written), 'all' or a key
   /** The Weimar Jazz Database solo it's the chart of (core/wjdSolos `soloKey`): the solo comes with it. */
   wjd?: string;
+  /** A lick of that solo (Lines · Licks): its bars, from the solo's bar `from`; the chart is those bars alone. */
+  lick?: { from: number; bars: number };
 }
 
 /** A progression's keys, as stored. */
-export type ProgressionKeys = Pick<SavedProgression, 'key' | 'play' | 'wjd'>;
+export type ProgressionKeys = Pick<SavedProgression, 'key' | 'play' | 'wjd' | 'lick'>;
 
 const keysOf = (k: ProgressionKeys): ProgressionKeys => ({
   ...(typeof k.wjd === 'string' && k.wjd && { wjd: k.wjd }),
+  ...(typeof k.wjd === 'string' && k.wjd && k.lick && Number.isInteger(k.lick.from) && Number.isInteger(k.lick.bars) && k.lick.from >= 0 && k.lick.bars > 0
+    && { lick: { from: k.lick.from, bars: k.lick.bars } }),
   ...(isKey(k.key) && { key: k.key }),
   ...((k.play === 'all' || k.play === 'default' || isKey(k.play)) && { play: k.play }),
 });
@@ -54,6 +58,11 @@ export function addProgression(list: readonly SavedProgression[], id: string, na
   return sortByName([...list, { id, name: uniqueName(list, name), text, ...keysOf(keys) }]);
 }
 
+/** The progression with this id made anew (added if there's none): Licks keeps one chart, each lick opened over the last. */
+export function setProgression(list: readonly SavedProgression[], id: string, name: string, text: string, keys: ProgressionKeys = {}): SavedProgression[] {
+  return sortByName([...list.filter((p) => p.id !== id), { id, name: uniqueName(list, name, id), text, ...keysOf(keys) }]);
+}
+
 /** Change a progression's name, text and/or keys. Unknown ids leave the list as it is. */
 export function updateProgression(
   list: readonly SavedProgression[], id: string, patch: { name?: string; text?: string; key?: string; play?: string },
@@ -63,7 +72,7 @@ export function updateProgression(
       ...p,
       ...(patch.text !== undefined && { text: patch.text }),
       ...(patch.name !== undefined && { name: uniqueName(list, patch.name, id) }),
-      ...keysOf({ key: patch.key, play: patch.play, wjd: p.wjd }),
+      ...keysOf({ key: patch.key, play: patch.play, wjd: p.wjd, lick: p.lick }),
     },
   );
   return patch.name !== undefined ? sortByName(out) : out;
@@ -85,9 +94,9 @@ export function parseProgressions(raw: unknown): SavedProgression[] {
   let out: SavedProgression[] = [];
   for (const r of raw as unknown[]) {
     if (!r || typeof r !== 'object') continue;
-    const { id, name, text, key, play, wjd } = r as Record<string, unknown>;
+    const { id, name, text, key, play, wjd, lick } = r as Record<string, unknown>;
     if (typeof id !== 'string' || !id || typeof text !== 'string' || find(out, id)) continue;
-    out = addProgression(out, id, typeof name === 'string' ? name : '', text, { key: key as string, play: play as string, wjd: wjd as string });
+    out = addProgression(out, id, typeof name === 'string' ? name : '', text, { key: key as string, play: play as string, wjd: wjd as string, lick: lick as SavedProgression['lick'] });
   }
   return out;
 }

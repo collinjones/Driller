@@ -222,6 +222,7 @@
           <button id="lineTargets" class="tab" role="tab" data-kind="targets" title="Targets: guide tones and chord tones, on the beat"><span class="tab-ico" data-icon="target"></span>Targets</button>
           <button id="lineRuns" class="tab" role="tab" data-kind="runs" title="Runs: the right hand through each chord's scale: steps, 3rds, triads, 7ths"><span class="tab-ico" data-icon="shoe"></span>Runs</button>
           <button id="lineSolo" class="tab" role="tab" data-kind="solo" title="Generate solo: a whole solo over the changes, built from real bars of jazz solos. Listen, then play it back"><span class="tab-ico" data-icon="bulb"></span>Generate solo</button>
+          <button id="lineLicks" class="tab" role="tab" data-kind="solo" data-licks="1" title="Licks: real phrases from the Weimar Jazz Database, sorted by the chords under them (ii-V-I, minor ii-V-i, tritone sub…). Hear one, then play it in any key or all 12"><span class="tab-ico" data-icon="book"></span>Licks</button>
         </nav>
         <div class="seg walk-groups" id="walkGroups" role="group" aria-label="Kind of drill"></div>
         <div class="walk-list" id="walkList" role="group" aria-label="Drill"></div>
@@ -255,6 +256,26 @@
                 <div class="help">How much of each the solo uses. 0 is off; the style you pick sets them all, then they're yours to change.</div></div></div></div>
           <div id="soloStyleHelp" class="tip-src"></div>
           <div id="soloDevices" class="chips" role="group" aria-label="Vocabulary"></div>
+          </div>
+          <div id="licksBox" class="licks-box" hidden>
+            <div class="lick-searchwrap">
+              <span class="lick-sicon" data-icon="zoom" data-tip="Type anything: a pattern (251, minor ii-V-i, tritone, backdoor), a player or tune, an instrument (trumpet), an era (bebop), a tempo (ballad, fast), vocabulary (enclosures, triplets), where it lands (lands on the 3rd), a length (2 bars). Several at once works too: “parker minor 251 enclosures”."></span>
+              <input id="lickSearch" type="search" class="lick-search" placeholder="Search: ii-V-I, Parker, enclosures, lands on 3…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="lickSuggest" aria-autocomplete="list" aria-label="Search licks: chords, player, tune, instrument, era, tempo, vocabulary, where it lands">
+              <ul id="lickSuggest" class="card lick-suggest" role="listbox" aria-label="Suggestions" hidden></ul>
+            </div>
+            <div id="lickActive" class="lick-active" hidden></div>
+            <div id="lickCats" class="chips lick-cats" role="group" aria-label="Chord pattern"></div>
+            <div class="help lick-shows" id="lickShows"></div>
+            <div id="lickPlayers" class="chips lick-players" role="group" aria-label="Player">
+              <div class="lick-players-head"><span class="chips-h">Players</span><input id="lickPlayerFind" type="search" class="lick-playerfind" placeholder="Find a player" autocomplete="off" spellcheck="false" aria-label="Find a player" hidden></div>
+              <div id="lickPlayerChips" class="chips-row"></div>
+            </div>
+            <details id="lickMore" class="lick-morefilters"><summary>More filters <span id="lickMoreN" class="lick-moren"></span></summary>
+              <div id="lickMoreBody" class="chips"></div>
+            </details>
+            <div class="lick-head"><span id="lickCount"></span><select id="lickSort" aria-label="Order"></select></div>
+            <ul id="lickList" class="irl-list sp-list lick-list" role="listbox" aria-label="Licks"></ul>
+            <div class="help credit">Click a lick: it becomes the chart. Key › All 12 keys plays it round the cycle. Licks from the <a href="https://jazzomat.hfm-weimar.de/dbformat/dboverview.html" target="_blank" rel="noopener">Weimar Jazz Database</a> (ODbL).</div>
           </div>
           <div id="wjdTake" class="wjd-take" hidden>
             <div class="wjd-head"><span class="row-ico" data-icon="spark"></span><span class="wjd-name"><b id="wjdWho"></b> <span id="wjdWhat"></span></span></div>

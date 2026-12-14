@@ -217,6 +217,9 @@
   #lineTabs .tab { flex: 1 1 auto; padding: 5px 6px; gap: 5px; min-width: 0; }
   #lineTabs .tab-ico { display: inline-flex; }
   #lineTabs .tab-ico svg { width: 15px; height: 15px; }
+  /* four on Lines (Licks): two rows of two, each tab half the row, so none is cut short */
+  #lineTabs:has(> #lineLicks:not([hidden])) { flex-wrap: wrap; }
+  #lineTabs:has(> #lineLicks:not([hidden])) .tab { flex: 1 1 calc(50% - 1px); }
   body:not(.comping) #handTabs, body:not(.lines):not(.together) #lineTabs { display: none; }
   .bar.cur { border-color: var(--accent); }
   body.comping .bar.cur { background: #241d33; }
@@ -2503,6 +2506,88 @@ body.cards-moving .tip { display: none !important; } /* no hover help while a ca
 .wjd-take .credit { margin: 0; font-size: 11px; }
 .wjd-take .credit a { color: inherit; }
 #soloBox.own #soloReal, #soloBox.own #soloEachRow, #soloBox.own .pick-row { display: none; }
+
+/* Lines · Licks: the solo tab's other face. The stitch controls step aside; the lick's solo is always the solo */
+#soloBox.licks #soloReal, #soloBox.licks #soloEachRow, #soloBox.licks .pick-row, #soloBox.licks #soloTakeSeg { display: none; }
+.licks-box { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.licks-box[hidden] { display: none; }
+/* the search box, its suggestions hanging under it */
+.lick-searchwrap { position: relative; }
+.lick-sicon { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); display: inline-flex; color: var(--dim); z-index: 1; }
+.lick-sicon svg { width: 14px; height: 14px; }
+.licks-box .lick-search { width: 100%; box-sizing: border-box; padding: 7px 10px 7px 29px; border-radius: 9px; font-size: 13px; }
+.licks-box .lick-search:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.lick-suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40; margin: 0; padding: 4px; list-style: none; max-height: 320px; overflow-y: auto; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
+.lick-suggest[hidden] { display: none; }
+.lick-suggest li[data-s] { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1.3; }
+.lick-suggest li[data-s] b { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin-right: 2px; }
+.lick-suggest li.hi { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.lick-suggest li.hi b { color: var(--text); }
+.lick-suggest .ls-what { flex: 1; min-width: 0; }
+.lick-suggest .ls-n { flex: none; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.lick-suggest .ls-hint { padding: 5px 8px 3px; font-size: 10px; color: var(--dim); border-top: 1px solid var(--line); margin-top: 3px; }
+/* what's set: a chip each, with its × */
+.lick-active { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.lick-active[hidden] { display: none; }
+.lick-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 3px 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 22%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.lick-chip small { font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; opacity: .7; }
+.lick-chip button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: none; border-radius: 50%; background: transparent; color: inherit; }
+.lick-chip button:hover { background: color-mix(in srgb, var(--text) 18%, transparent); }
+.lick-chip svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.lick-clear { border: none; background: none; color: var(--dim); font-size: 12px; padding: 2px 4px; text-decoration: underline; }
+.lick-clear:hover { color: var(--text); }
+/* the patterns: chips by group, each with its count */
+.lick-cats { display: flex; flex-direction: column; gap: 5px; }
+.lick-cats .chips-row { gap: 3px; }
+.lick-cats .chips-h { width: auto; margin: 0 2px 0 0; font-size: 9.5px; } /* the group's name leads its row */
+.lick-cats button { padding: 3px 7px; font-size: 12px; }
+.lick-cats button small { font-weight: 500; opacity: .6; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.lick-cats button.none { opacity: .4; }
+.lick-cats button[aria-pressed=true] { background: var(--accent); color: #0b1320; border-color: var(--accent); }
+.lick-cats button[aria-pressed=true] small { opacity: .75; }
+.licks-box .lick-shows { margin: -1px 0 0; font-size: 11px; line-height: 1.3; }
+/* the players: chips by how many licks, all of them on "more" with a box to find one */
+.lick-players { display: flex; flex-direction: column; gap: 4px; }
+.lick-players-head { display: flex; align-items: center; gap: 6px; }
+.lick-players-head .chips-h { width: auto; flex: none; }
+.lick-playerfind { flex: 1; min-width: 0; padding: 3px 8px; border-radius: 7px; font-size: 12px; }
+.lick-playerfind[hidden] { display: none; }
+#lickPlayerChips { gap: 3px; max-height: 210px; overflow-y: auto; }
+#lickPlayerChips button { padding: 3px 7px; font-size: 12px; }
+#lickPlayerChips button small { font-weight: 500; opacity: .6; margin-left: 2px; font-variant-numeric: tabular-nums; }
+#lickPlayerChips button.none { opacity: .4; }
+#lickPlayerChips button[aria-pressed=true] { background: var(--accent); color: #0b1320; border-color: var(--accent); }
+#lickPlayerChips .lick-allp { border-style: dashed; color: var(--accent); }
+.lick-nop { font-size: 12px; color: var(--dim); }
+.lick-list .lick-who { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+.lick-list .lick-who:hover { color: var(--accent); text-decoration-color: currentColor; }
+.lick-list li.on .lick-who:hover { color: inherit; }
+/* More filters, folded */
+.lick-morefilters { border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; }
+.lick-morefilters > summary { cursor: pointer; padding: 6px 0; font-size: 12px; font-weight: 700; color: var(--dim); list-style-position: inside; }
+.lick-morefilters[open] > summary { color: var(--text); }
+.lick-moren:not(:empty) { display: inline-block; min-width: 16px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: var(--accent); color: #0b1320; font-size: 10px; text-align: center; }
+#lickMoreBody { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; }
+#lickMoreBody .chips-row { gap: 3px; }
+#lickMoreBody button { padding: 2px 7px; font-size: 11.5px; }
+/* the list, its count and order over it */
+.lick-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); margin-top: 2px; }
+.lick-head select { font-size: 12px; padding: 2px 4px; text-transform: none; letter-spacing: 0; font-weight: 400; max-width: 55%; }
+.licks-box .lick-list { flex: none; height: min(420px, 52vh); }
+.lick-list li[data-l] { flex-direction: row; align-items: flex-start; gap: 8px; padding: 6px 8px; }
+.lick-list .lick-hear { flex: none; padding: 5px; margin-top: 1px; }
+.lick-list .lick-hear[aria-pressed=true] { color: #111; background: var(--accent); border-color: var(--accent); }
+.lick-list .lick-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.lick-list .irl-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lick-list .lick-chords { font-size: 12px; font-weight: 700; color: var(--accent); }
+.lick-list li.on .lick-chords { color: inherit; }
+.lick-list .lick-words { font-size: 11px; color: var(--dim); }
+.lick-list li.on .lick-words { color: inherit; opacity: .8; }
+.lick-list li.lick-more { display: flex; justify-content: center; }
+.lick-list.locked li[data-l] { cursor: default; }
+.licks-box .credit { margin: 0; font-size: 11px; }
+.licks-box .credit a { color: inherit; }
 
 /* ---------------------------------------------------------------- the page never pans sideways
    Nothing is wider than the screen (a strip that is, the piano, scrolls inside itself), and in case something is,

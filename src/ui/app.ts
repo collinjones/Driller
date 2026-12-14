@@ -12,7 +12,9 @@ import { createSolo, getSoloDrill, isSoloDrill, SOLO_DRILLS, soloFromChoruses, t
 import { notateSolo, scorePerLine, wordSpans, type NotationBar } from '../core/notation';
 import { drawScore, loadVexFlow, scoreWidth, type ScoreLayout } from './notation';
 import { RealBars, REAL_MAX_CHORUSES, soloSig, type PieceMarks, type RealOpts } from './soloReal';
-import { ERAS, eraName, filterSortSolos, findSolo, inBand, instrumentName, SOLO_SORTS, soloVoice, soloChartText, soloKeyGuess, TEMPO_BANDS, type SoloFilter, type SoloSort, type WjdSolo } from '../core/wjdSolos';
+import { LickPanel } from './lickList';
+import { lickNotes, type Lick } from '../core/lickBook';
+import { ERAS, eraName, filterSortSolos, findSolo, inBand, instrumentName, SOLO_SORTS, soloVoice, soloChartText, soloKeyGuess, TEMPO_BANDS, unitsChartText, type SoloFilter, type SoloSort, type WjdSolo } from '../core/wjdSolos';
 import { swingSolo } from '../core/soloSwing';
 import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } from './stitchMessages';
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
@@ -38,7 +40,7 @@ import {
   addRhythm, customId, customValue, findRhythm, removeRhythm, renameRhythm, setBarCount, STEPS, toggleStep, type CustomRhythm,
 } from '../core/customRhythms';
 import { addTap, TAP_RESET_MS, tapBpm } from '../core/tapTempo';
-import { addProgression, duplicateProgression, find, removeProgression, savedId, savedValue, updateProgression, type SavedProgression } from '../core/progressions';
+import { addProgression, duplicateProgression, find, removeProgression, savedId, savedValue, setProgression, updateProgression, type SavedProgression } from '../core/progressions';
 import { AudioEngine, type Bus, LEAD_VOICES, type LeadVoice } from '../engine/audio';
 import { Calibration } from '../engine/calibration';
 import { ComputerKeyboard, MidiInput, type MidiStatus } from '../engine/input';
@@ -82,7 +84,7 @@ import {
   messageFor, statBlocks, summaryParagraphs, voicingMessage, voicingRecipe, voicingStatBlocks, voicingSummaryParagraphs,
   type Message, type StatBlock,
 } from './messages';
-import { activeDrill, autoOn, switchInstrument, TIMING_MS, chorusCount, DEFAULTS, lineKindOf, runsOn, soloOn, ruleModesFor, setAutoOn, setRuleMode, setStrictness, strictnessFor, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, fitsLive, soloGenDue, soloGenOf, soloGenView, soloKept, soloLocked, togetherLhLo, type LineKind, type Mode, type Settings, type SoloGen } from './settings';
+import { activeDrill, autoOn, switchInstrument, TIMING_MS, chorusCount, DEFAULTS, lineKindOf, licksOn, runsOn, soloOn, ruleModesFor, setAutoOn, setRuleMode, setStrictness, strictnessFor, loadProgressions, loadRhythms, loadSettings, loadVoicingSpecs, RUN_SPLITS, RUN_TOPS, saveProgressions, saveRhythms, saveSettings, saveVoicingSpecs, fitsLive, soloGenDue, soloGenOf, soloGenView, soloKept, soloLocked, togetherLhLo, type LineKind, type Mode, type Settings, type SoloGen } from './settings';
 import { lhStatBlocks, runMessage, runStatBlocks, scaleSpelling, scaleTitle, togetherStatBlocks, togetherSummaryParagraphs } from './runMessages';
 import { soloHintHtml, soloMessage, soloStatBlocks } from './soloMessages';
 
@@ -135,6 +137,7 @@ export class App {
   /** Learned solo (local model server): on/off, the last one fetched (by request), and a fetch in flight. */
   /** Lines · Invented solo from real bars: its controls, the bars, the last solo built. */
   private real!: RealBars;
+  private licks!: LickPanel;
   private realBusy = false;
   private stitchTimer = 0;
   /** The stitched piece sounding at a chart-local beat of the chorus in view (-1: none), for the live highlight. */
@@ -290,7 +293,12 @@ export class App {
     const s = soloGenView(this.settings);
     const choruses = this.realChoruses();
     const own = this.ownSolo();
-    if (own) return { tempo: s.tempo, ...this.soloRangeOf(s), seed: 1, choruses, scales: [], solo: { key: own, from: this.loopOffset().bar } };
+    if (own) {
+      // a lick: its bars from where it starts in the solo, again for each key the chart goes through
+      const lick = this.savedSelected()?.lick, at = this.loopOffset().bar;
+      const solo = lick ? { key: own, from: lick.from, span: { bars: lick.bars, at } } : { key: own, from: at };
+      return { tempo: s.tempo, ...this.soloRangeOf(s), seed: 1, choruses, scales: [], solo };
+    }
     const { fixed, stale } = soloKept(this.settings, soloSig(chart, choruses)); // what the last roll kept (locked, or not picked)
     return {
       tempo: s.tempo, ...this.soloRangeOf(s), seed: s.soloSeed, choruses,
@@ -1689,12 +1697,64 @@ export class App {
     const slider = $<HTMLInputElement>('tempo');
     const bpm = Math.min(+slider.max, Math.max(+slider.min, Math.round(solo.tempo)));
     if (bpm !== s.tempo) { slider.value = String(bpm); slider.dispatchEvent(new Event('input')); }
-    if (s.instrument === 'piano' && !(s.mode === 'lines' && s.lineKind === 'solo')) { s.lineKind = 'solo'; this.setMode('lines'); }
+    if (s.instrument === 'piano' && !(s.mode === 'lines' && s.lineKind === 'solo' && !s.soloLicks)) { s.lineKind = 'solo'; s.soloLicks = false; this.setMode('lines'); }
     s.leadVoice = soloVoice(solo.instrument); // the solo heard in the nearest sound the mixer has
     this.showLeadVoice();
     saveSettings(s);
     this.showSolo();
     this.showSummaries();
+  }
+
+  /**
+   * A lick opened from Lines · Licks: its bars as the chart, linked to its solo (`SavedProgression.lick`), in the one
+   * progression Licks keeps (`settings.lickProg`: each lick opened over the last, the Key picked kept, so All 12 keys
+   * stays on from lick to lick; Duplicate keeps one). The tempo stays yours: the record's is often too fast to learn at.
+   */
+  private openLick(l: Lick): void {
+    if (this.session) return;
+    const bank = this.real.loaded(), solo = this.real.wjd()[l.solo];
+    if (!bank || !solo) return;
+    this.endStep();
+    this.stopHearing();
+    $('nowChord').textContent = '—'; // not the chord the last lick stopped on
+    $('nextChord').innerHTML = '&nbsp;';
+    const s = this.settings;
+    const old = find(this.saved, s.lickProg);
+    const id = old?.lick ? old.id : newId();
+    const text = unitsChartText(bank, l.unit, l.bars);
+    if (s.loop?.prog === savedValue(id)) s.loop = null; // the last lick's bars
+    this.storeProgressions(setProgression(this.saved, id, `Lick: ${solo.performer}, ${solo.title}`, text,
+      { play: old?.lick ? old.play : 'default', wjd: solo.key, lick: { from: l.from, bars: l.bars } }));
+    s.lickProg = id;
+    s.soloTake = 'solo';
+    s.leadVoice = soloVoice(solo.instrument);
+    this.showLeadVoice();
+    saveSettings(s);
+    this.selectProgression(savedValue(id));
+    this.showSolo();
+    this.showSummaries();
+  }
+
+  /** A lick heard as its player played it, at the tempo set, with a click on each beat; its button again stops it. */
+  private hearLick(l: Lick): void {
+    const k = -1000 - l.unit; // never a piece of the ribbon
+    const was = this.hearing?.k;
+    this.stopHearing();
+    this.stopMetronome();
+    if (was === k) return;
+    const bank = this.real.loaded();
+    if (!bank) return;
+    const heard = lickNotes(bank, l);
+    if (!heard.notes.length) return;
+    if (this.session) this.stop(false);
+    const ctx = this.audio.ensure(), out = this.audio.createSessionOutput();
+    const spb = 60 / this.settings.tempo, t0 = ctx.currentTime + 0.08;
+    for (const n of heard.notes) this.audio.lead(this.settings.leadVoice, t0 + n.at * spb, n.pitch, Math.max(0.06, n.dur * spb), n.vel / 127, out.lead);
+    for (let b = 0; b < heard.beats; b++) this.audio.click(t0 + b * spb, heard.bars.includes(b), out.click);
+    const end = Math.max(heard.beats, heard.notes.reduce((a, n) => Math.max(a, n.at + n.dur), 0)) * spb;
+    const timer = window.setTimeout(() => this.stopHearing(), (end + 0.4) * 1000);
+    this.hearing = { k, stop: () => { clearTimeout(timer); out.kill(); this.licks.setHearing(null); } };
+    this.licks.setHearing(l);
   }
 
   /** The saved progression picked, if one is. */
@@ -2258,7 +2318,7 @@ export class App {
   }
 
   private setControlsLocked(on: boolean): void {
-    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'hdrMetro', 'feel', 'choruses', 'calBtn', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'secondary', 'domSub', 'minorIv', 'sus', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
+    for (const id of ['exercise', 'preset', 'key', 'writtenKey', 'chartText', 'progSave', 'progRename', 'progDup', 'progDelete', 'progName', 'progNameOk', 'hdrMetro', 'feel', 'choruses', 'calBtn', 'togetherLh', 'runTurn', 'runStart', 'runNotes', 'runSplit', 'runTop', 'handLeft', 'handWide', 'lineTargets', 'lineRuns', 'lineSolo', 'lineLicks', 'compLevel', 'lhLevel', 'compRange', 'compLo', 'compHi', 'handSpan', 'split', 'tension', 'tensionOver', 'tensionAlt', 'tensionAt', 'tensionWhich', 'approach', 'secondary', 'domSub', 'minorIv', 'sus', 'soloEach', 'soloNew', 'soloStyle', 'soloMixBtn', 'soloSource', 'loopFrom', 'loopTo', 'loopOff', 'buildChords', 'irealBtn', 'rangeBtn', 'rangeMore', 'scalesBtn']) {
       ($(id) as HTMLInputElement).disabled = on;
     }
     // the tempo, the tabs and Walking bass stay live while the band plays; Auto-play too, but not while Stop & go waits on the player
@@ -2266,6 +2326,7 @@ export class App {
     for (const b of document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('#soloDevices button, #soloMixRows input')) b.disabled = on;
     if (on) $('soloMixPanel').hidden = true;
     this.real.lock(on);
+    this.licks.lock(on);
     if (on) { this.closeNameBox(); this.closeScalePick(); }
     $('spList').classList.toggle('locked', on);
     $<HTMLButtonElement>('spGet').disabled = on;
@@ -2391,7 +2452,17 @@ export class App {
       marks: () => this.pieceMarks(),
     });
     this.real.init();
-    this.real.onLoad = () => { this.showWjdTake(); if (this.songSrc === 'solos') this.showSongList(); };
+    this.licks = new LickPanel(s, {
+      bank: () => this.real.loaded(),
+      solos: () => this.real.wjd(),
+      load: () => this.real.load(),
+      save: () => saveSettings(s),
+      open: (l) => this.openLick(l),
+      hear: (l) => this.hearLick(l),
+      current: () => { const p = this.savedSelected(); return p?.wjd && p.lick ? { key: p.wjd, ...p.lick } : null; },
+    });
+    this.licks.init();
+    this.real.onLoad = () => { this.showWjdTake(); if (this.songSrc === 'solos') this.showSongList(); this.licks.show(); };
     if (!s.soloGen) { s.soloGen = soloGenOf(s); saveSettings(s); }
     $('soloNew').addEventListener('click', () => {
       if (this.session) return;
@@ -2491,13 +2562,13 @@ export class App {
         this.setMode('comping');
       });
     }
-    for (const tab of ['lineTargets', 'lineRuns', 'lineSolo']) {
+    for (const tab of ['lineTargets', 'lineRuns', 'lineSolo', 'lineLicks']) {
       $(tab).addEventListener('click', (e) => {
         (e.currentTarget as HTMLElement).blur();
         if (this.session) return;
         const kind = $(tab).dataset.kind as LineKind;
-        // the same sub-tabs on Lines and Hands together, each tab keeping its own
-        if (s.mode === 'together') s.togetherKind = kind; else s.lineKind = kind;
+        // the same sub-tabs on Lines and Hands together, each tab keeping its own (Licks: Lines only, the solo tab's other face)
+        if (s.mode === 'together') s.togetherKind = kind; else { s.lineKind = kind; s.soloLicks = !!$(tab).dataset.licks; }
         this.setMode(s.mode === 'together' ? 'together' : 'lines');
       });
     }
@@ -2552,7 +2623,10 @@ export class App {
     $('sumAgain').addEventListener('click', () => { $<HTMLDialogElement>('summary').close(); this.start(); });
     // Sound needs a gesture the browser counts: iOS counts touchend and click, not pointerdown. Every gesture
     // tries until the context runs, and again whenever it stops (the phone locked, a call, another app's audio).
-    const wake = () => { if (!this.audio.running) this.audio.ensure(); };
+    const wake = () => {
+      if (!this.audio.running) this.audio.ensure();
+      void this.audio.preloadLead(this.settings.leadVoice); // a recorded voice loads on the first gesture, before it's needed
+    };
     for (const ev of ['pointerdown', 'touchend', 'click', 'keydown'] as const) document.addEventListener(ev, wake, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden && this.audio.ready) this.audio.ensure(); });
 
@@ -3409,7 +3483,10 @@ export class App {
     document.body.classList.toggle('monitor', mode === 'monitor');
     for (const [id, m] of TAB_IDS) $(id).setAttribute('aria-selected', String(m === mode));
     for (const [id, h] of [['handLeft', 'left'], ['handWide', 'wide']] as const) $(id).setAttribute('aria-selected', String(h === s.compHands));
-    for (const [id, k] of [['lineTargets', 'targets'], ['lineRuns', 'runs'], ['lineSolo', 'solo']] as const) $(id).setAttribute('aria-selected', String(k === lineKindOf(s)));
+    const licks = licksOn(s);
+    for (const [id, k] of [['lineTargets', 'targets'], ['lineRuns', 'runs'], ['lineSolo', 'solo']] as const) $(id).setAttribute('aria-selected', String(k === lineKindOf(s) && !licks));
+    $('lineLicks').setAttribute('aria-selected', String(licks));
+    $('lineLicks').hidden = together; // Lines only
     $('lineTargets').title = together ? 'Targets: guide tones and chord tones on the beat in the right hand, over the left hand\'s voicings' : 'Targets: guide tones and chord tones, on the beat';
     $('lineRuns').title = together ? 'Runs: the right hand through each chord\'s scale, over the left hand\'s voicings' : 'Runs: the right hand through each chord\'s scale: steps, 3rds, triads, 7ths';
     $('lineSolo').title = together ? 'Generate solo: the right hand plays a solo built from real bars of jazz solos, over the left hand\'s voicings' : 'Generate solo: a whole solo over the changes, built from real bars of jazz solos. Listen, then play it back';
@@ -4803,14 +4880,21 @@ export class App {
       this.settings.leadVoice = b.dataset.voice as LeadVoice;
       saveSettings(this.settings);
       show();
-      // a lick to hear it by: up a Dm7 arpeggio, down through a G7's guide tones, home
-      const ctx = this.audio.ensure(), out = this.audio.createSessionOutput(), t0 = ctx.currentTime + 0.05, e8 = 0.17;
-      const lick: [number, number][] = [[62, 1], [65, 1], [69, 1], [72, 1], [71, 1], [67, 1], [65, 1], [64, 3]];
-      let at = 0;
-      for (const [m, len] of lick) { this.audio.lead(this.settings.leadVoice, t0 + at * e8, m, len * e8 * 0.95, at === 0 ? 0.85 : 0.7, out.lead); at += len; }
-      setTimeout(() => out.kill(), (at * e8 + 0.6) * 1000);
+      void this.hearVoice();
     });
     show();
+  }
+  /** A lick in the melody's sound: up a Dm7 arpeggio, down through a G7's guide tones, home; once its recordings are loaded. */
+  private async hearVoice(): Promise<void> {
+    const voice = this.settings.leadVoice;
+    this.audio.ensure();
+    await this.audio.preloadLead(voice);
+    if (voice !== this.settings.leadVoice) return; // another sound picked meanwhile
+    const ctx = this.audio.ensure(), out = this.audio.createSessionOutput(), t0 = ctx.currentTime + 0.05, e8 = 0.17;
+    const lick: [number, number][] = [[62, 1], [65, 1], [69, 1], [72, 1], [71, 1], [67, 1], [65, 1], [64, 3]];
+    let at = 0;
+    for (const [m, len] of lick) { this.audio.lead(this.settings.leadVoice, t0 + at * e8, m, len * e8 * 0.95, at === 0 ? 0.85 : 0.7, out.lead); at += len; }
+    setTimeout(() => out.kill(), (at * e8 + 0.6) * 1000);
   }
 
   /**
@@ -5172,6 +5256,10 @@ export class App {
     // the tab has one drill: the source switch takes the drill list's place
     document.querySelector<HTMLElement>('#secDrill .drill-row')!.style.display = on ? 'none' : '';
     const real = s.soloSource === 'real';
+    const licks = on && licksOn(s);
+    $('soloBox').classList.toggle('licks', licks);
+    $('licksBox').hidden = !licks;
+    if (licks) this.licks.show();
     $('soloInvented').hidden = real;
     $('soloReal').hidden = !real;
     if (!real) this.real.closePanels();

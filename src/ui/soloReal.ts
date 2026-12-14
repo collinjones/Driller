@@ -92,9 +92,10 @@ export interface RealOpts {
   stale?: number[];
   /**
    * The chart's own WJD solo instead of a stitched one (core/wjdSolos): its `soloKey`, and the solo's bar the chart
-   * starts on (a loop's first bar). Its bars as played, moved with the chart's key; nothing is searched.
+   * starts on (a loop's first bar). Its bars as played, moved with the chart's key; nothing is searched. A lick
+   * (`span`): its bars from `from`, again and again (all 12 keys), the chart's first bar `at` bars into them.
    */
-  solo?: { key: string; from: number };
+  solo?: { key: string; from: number; span?: { bars: number; at: number } };
 }
 
 export class RealBars {
@@ -215,7 +216,7 @@ export class RealBars {
     if (o.solo) {
       // the chart's own solo: its bars as played, never fitted
       const solo = findSolo(this.solos, o.solo.key);
-      const own = solo && soloPicks(bank, solo, chart, o.solo.from, o.choruses);
+      const own = solo && soloPicks(bank, solo, chart, o.solo.from, o.choruses, o.solo.span);
       if (!own) throw new Error(solo ? `These changes no longer match ${solo.performer}'s solo bar for bar: play a stitched solo, or open the solo again` : 'This solo isn\'t in the bars loaded');
       picks = own;
       style = { ...style, fit: 'regular' };
