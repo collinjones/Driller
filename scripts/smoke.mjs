@@ -406,7 +406,7 @@ try {
       return out;
     })()`);
     check(r.names === 'Piano,Tenor,Trumpet,Flute' && r.saved === 'tenor' && r.pressed === 'tenor' && r.lick, `melody voice: buttons, saved, one pressed, a lick in it: ${JSON.stringify(r)}`);
-    check(r.trumpet.heard >= 8 && r.trumpet.sampled >= 8 && /VSCO 2/.test(r.trumpet.credit), `trumpet: recorded, loaded before the pick's lick: ${JSON.stringify(r.trumpet)}`);
+    check(r.trumpet.heard >= 8 && r.trumpet.sampled >= 8 && /Bell & Bone/.test(r.trumpet.credit), `trumpet: recorded, loaded before the pick's lick: ${JSON.stringify(r.trumpet)}`);
     check(r.dry[0] === 0 && r.dry[1] === 0 && r.wet[0] === 0.5 && r.wet[1] > 0.4 && r.saved2 === 0.5, `melody reverb: the slider sets the send, saved: ${JSON.stringify(r)}`);
   });
 
@@ -2004,7 +2004,7 @@ try {
     check(r.escaped.pos === '' && r.escaped.cur === null && r.escaped.sug === 0, `stepper: Escape leaves it: ${JSON.stringify(r.escaped)}`);
     await evaluate(`document.getElementById('stepNext').click()`);
     await shot('stepper');
-    // Lines: a stop sounds the line's note alone, never a chord; Generate solo: nothing sounds, the score scrubs to the stop
+    // Lines: a stop sounds the line's note alone, never a chord; Solo: nothing sounds, the score scrubs to the stop
     const sc = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
@@ -2060,7 +2060,7 @@ try {
     await evaluate(`(() => { const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input')); };
       window.__driller.app.endStep(); set('preset', '251-long'); document.getElementById('lineTargets').click(); })()`);
     check(sc.staves.length === 1 && sc.heights.length === 1, `stepper: the score's window keeps its bars and height to the end (what comes round next fills it): ${JSON.stringify(sc)}`);
-    check(sc.moved && sc.lit && !sc.soloSound && sc.back, `stepper: Generate solo scrubs the score to each stop, its notes lit, nothing sounded; Escape back to the top: ${JSON.stringify(sc)}`);
+    check(sc.moved && sc.lit && !sc.soloSound && sc.back, `stepper: Solo scrubs the score to each stop, its notes lit, nothing sounded; Escape back to the top: ${JSON.stringify(sc)}`);
   });
 
   // Chords on any beat, meters per bar, the chart builder, and looping a section
@@ -3706,7 +3706,7 @@ try {
   });
 
   // Lines › Runs: the right hand's runs alone (Together's run drills), the left hand free below the split
-  // Hands together's sub-tabs: Targets, Runs and Generate solo for the right hand, over the left hand's voicings
+  // Hands together's sub-tabs: Targets, Runs and Solo for the right hand, over the left hand's voicings
   await section('togethersolo', async () => {
     const ui = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), S = window.__driller.app.settings;
@@ -3735,12 +3735,12 @@ try {
       return out;
     })()`);
     await shot('together-solo-idle');
-    check(ui.tabs, 'Together shows the Targets / Runs / Generate solo sub-tabs');
+    check(ui.tabs, 'Together shows the Targets / Runs / Solo sub-tabs');
     check(ui.targets.kind === 'targets' && ui.targets.mode === 'together' && ui.targets.drills.startsWith('guide-half') && !ui.targets.run && ui.targets.lh
       && ui.targets.hands && ui.targets.noTop && !ui.targets.split && ui.targets.lineKind === 'targets', `Together · Targets: ${JSON.stringify(ui.targets)}`);
     check(ui.runs.kind === 'runs' && ui.runs.drills.startsWith('run-scale') && ui.runs.run && !ui.runs.noTop, `Together · Runs: ${JSON.stringify(ui.runs)}`);
     check(ui.solo.kind === 'solo' && ui.solo.ex === 'solo-bebop' && ui.solo.box && ui.solo.lh && ui.solo.card && ui.solo.scoreIn === 'soloCard' && ui.solo.words === 'soloCard'
-      && ui.solo.fbName === 'Feedback' && !ui.solo.follow && !ui.solo.timing && ui.solo.stitches, `Together · Generate solo: the Solo card over Chord and Feedback: ${JSON.stringify(ui.solo)}`);
+      && ui.solo.fbName === 'Feedback' && !ui.solo.follow && !ui.solo.timing && ui.solo.stitches, `Together · Solo: the Solo card over Chord and Feedback: ${JSON.stringify(ui.solo)}`);
     check(ui.lines.kind === 'targets' && ui.lines.drills && ui.lines.card, `Lines keeps its own sub-tab: ${JSON.stringify(ui.lines)}`);
     check(ui.linesSolo.scoreIn && ui.linesSolo.follow && ui.linesSolo.fbName === 'Solo' && ui.linesSolo.card, `Lines' solo is the Feedback card again: ${JSON.stringify(ui.linesSolo)}`);
     check(ui.back.kind === 'solo' && ui.back.card && ui.back.scoreIn === 'soloCard', `back on Together, its own sub-tab: ${JSON.stringify(ui.back)}`);
@@ -3762,7 +3762,7 @@ try {
       $('autoPlay').click();
       return out;
     })()`);
-    check(play.started && play.mode === 'solo' && play.lh && play.lo >= play.split, `Together · Generate solo plays the solo above the split, the left hand graded beside it: ${JSON.stringify(play)}`);
+    check(play.started && play.mode === 'solo' && play.lh && play.lo >= play.split, `Together · Solo plays the solo above the split, the left hand graded beside it: ${JSON.stringify(play)}`);
     check(play.solo > 0 && play.voiced > 0 && play.fb !== '' && play.score > 0, `auto-played: solo notes and voicings right, the left hand's feedback, the staff drawn: ${JSON.stringify(play)}`);
 
     // Targets over the left hand: a line grader and a voicing grader, the left hand below the split
@@ -3944,13 +3944,13 @@ try {
       out.shown = $('soloBox').style.display !== 'none';
       out.listed = S.exercise === 'solo-bebop' && S.lineKind === 'solo' && $('lineSolo').getAttribute('aria-selected') === 'true'
         && document.querySelector('#secDrill .drill-row').style.display === 'none' && $('soloInvented').hidden && !$('soloReal').hidden;
-      // the sub-tabs: a target, a shoe, a light bulb; Generate solo; no Invented / Real bars switch
+      // the sub-tabs: a target, a shoe, a light bulb; Solo; no Invented / Real bars switch
       out.tabs = ['lineTargets', 'lineRuns', 'lineSolo'].map((id) => $(id).querySelector('[data-icon]')?.dataset.icon + ':' + $(id).textContent.trim()).join();
       out.noSwitch = !$('soloSourceSeg') && S.soloSource === 'real';
       return out;
     })()`);
     check(ui.hiddenOff && ui.shown && ui.listed, `the solo has its own Lines tab, its box shown only there: ${JSON.stringify(ui)}`);
-    check(ui.tabs === 'target:Targets,shoe:Runs,bulb:Generate solo' && ui.noSwitch, `Lines' tabs: target, shoe, bulb; the solo from real bars only: ${JSON.stringify(ui)}`);
+    check(ui.tabs === 'target:Targets,shoe:Runs,bulb:Solo' && ui.noSwitch, `Lines' tabs: target, shoe, bulb; the solo from real bars only: ${JSON.stringify(ui)}`);
     await shot('solo-box');
 
     const auto = await evaluate(`(async () => {
@@ -4261,7 +4261,7 @@ try {
   });
 
   // A real WJD solo, whole: Changes › Solos opens Milt Jackson's Bag's Groove as a chart that comes with its solo
-  // (the header's badge, the solo card with the WJD credit), at the record's tempo on Lines · Generate solo; the solo
+  // (the header's badge, the solo card with the WJD credit), at the record's tempo on Lines · Solo; the solo
   // is the record's bars note for note, one piece; Stitched makes a stitched one over the same chart and back
   await section('wjdsolo', async () => {
     if (SHOTS) {
@@ -4362,7 +4362,7 @@ try {
   });
 
   // Lines · Licks: the tab, the list by chord pattern and its filters; a lick opened is the chart, linked to its solo,
-  // its bars played as recorded; All 12 keys plays it round the cycle; heard as played from its row; back to Generate solo
+  // its bars played as recorded; All 12 keys plays it round the cycle; heard as played from its row; back to Solo
   await section('licks', async () => {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -4488,7 +4488,7 @@ try {
       out.lockedList = $('lickList').classList.contains('locked') && $('lineLicks').disabled;
       S.lickFilter = {}; S.lickCat = '251';
       A.stop(false);
-      // back to Generate solo: the stitch controls again
+      // back to Solo: the stitch controls again
       $('lineSolo').click();
       out.back = !S.soloLicks && $('licksBox').hidden && !$('soloBox').classList.contains('licks') && $('lineLicks').getAttribute('aria-selected') === 'false';
       // Hands together has no Licks
@@ -4514,7 +4514,7 @@ try {
       await shot('licks');
       await evaluate(`(() => { const A = window.__driller.app; A.storeProgressions(A.saved.filter((p) => !p.wjd)); })()`);
     }
-    check(ok, `licks: the tab, Minor ii-V-i listed with counts, Lands on and Must have filter it, a lick opens as the chart played as recorded, All 12 keys round the cycle, heard from its row, played, back to Generate solo: ${JSON.stringify(r)}`);
+    check(ok, `licks: the tab, Minor ii-V-i listed with counts, Lands on and Must have filter it, a lick opens as the chart played as recorded, All 12 keys round the cycle, heard from its row, played, back to Solo: ${JSON.stringify(r)}`);
   });
 
   // Changes › Solos sorted and filtered: the menus show only on Solos, a filter narrows the list (and its count), a sort
@@ -4848,7 +4848,7 @@ try {
     await evaluate(`document.getElementById('lineTargets').click()`);
   });
 
-  // Lines · Generate solo: lock pieces of the solo (the dice keeps them), or pick some to reroll (the dice rerolls only those)
+  // Lines · Solo: lock pieces of the solo (the dice keeps them), or pick some to reroll (the dice rerolls only those)
   await section('locks', async () => {
     const ui = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));

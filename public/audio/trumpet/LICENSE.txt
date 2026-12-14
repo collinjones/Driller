@@ -1,0 +1,6 @@
+Trumpet samples: Bell & Bone by Libre Wave (https://librewave.com), licensed CC BY-NC-SA 4.0
+(https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
+These files are single held notes rendered from the Bell & Bone trumpet (open, no mute) through Libre Wave's
+Rhapsody player, every other note from E3 to C6 at three dynamics: held notes struck gently and hard, and short notes (an eighth and a quarter long, with their recorded endings), made mono, trimmed so each reaches half its attack 10 ms in, and faded
+after 2 s. They are shared under the same licence: credit Libre Wave, non-commercial use only.

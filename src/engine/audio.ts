@@ -7,7 +7,7 @@ export type LeadVoice = 'piano' | 'tenor' | 'trumpet' | 'flute';
 export const LEAD_VOICES: { id: LeadVoice; name: string; tip: string }[] = [
   { id: 'piano', name: 'Piano', tip: 'The melody on the electric piano' },
   { id: 'tenor', name: 'Tenor', tip: 'Tenor sax: breathy, a scoop into each note, vibrato on the long ones' },
-  { id: 'trumpet', name: 'Trumpet', tip: 'Trumpet: a real one, recorded (VSCO 2 Community Edition, Versilian Studios, CC0)' },
+  { id: 'trumpet', name: 'Trumpet', tip: 'Trumpet: a real one, recorded (Bell & Bone by Libre Wave, CC BY-NC-SA 4.0)' },
   { id: 'flute', name: 'Flute', tip: 'Flute: airy and pure' },
 ];
 
@@ -165,29 +165,32 @@ async function loadRide(ctx: BaseAudioContext): Promise<AudioBuffer[] | null> {
 }
 
 /**
- * The sampled trumpet: VSCO 2 Community Edition's (Versilian Studios / Sam Gossner, CC0), made mono, trimmed to the
- * attack, at a few roots a 3rd or 4th apart (`public/audio/trumpet/`, listed in its `trumpet.json`): held notes, soft and
- * loud, and staccato, soft, medium and loud in two takes each. Loaded the first time the trumpet is wanted
- * (`preloadLead`); the synthesized trumpet plays until then.
+ * The sampled trumpet: Libre Wave's Bell & Bone (CC BY-NC-SA 4.0, a jazz trumpet), rendered note by note through its
+ * Rhapsody player, every other note E3–C6, soft, medium and loud (its mod wheel), mono, each trimmed to speak at the
+ * same moment (`public/audio/trumpet/`, listed in its `trumpet.json`, `LICENSE.txt`). Long notes: a held note, 2 s
+ * with a fade, struck gently (`sus`, velocity 60) or hard (`bite`, velocity 127: Bell & Bone's velocity is the tongue's
+ * attack), the hard one from `TRUMPET_BITE` up, let go at the note's end. Short notes (under `TRUMPET_SHORT`): a note
+ * played that short (`short`, an eighth's and a quarter's length at once), as a player ends it, Rhapsody's release
+ * recording and all, played whole: the start of a long note cut off sounds like a long note chopped. Loaded the first
+ * time the trumpet is wanted (`preloadLead`); the synthesized trumpet plays until then.
  */
 export const TRUMPET_DIR = 'audio/trumpet/';
-export type TrumpetArt = 'sus' | 'stac';
+export type TrumpetArt = 'sus' | 'bite' | 'short';
 /** A recording: [root MIDI, dynamic layer (1 soft … 3 loud), take, file]. */
 export type TrumpetEntry = [number, number, number, string];
-export interface TrumpetMap { credit: string; sus: TrumpetEntry[]; stac: TrumpetEntry[] }
-/** A note shorter than this (seconds) is tongued short: a staccato recording, played whole. */
-export const TRUMPET_STAC = 0.2;
-/** A median note's level (RMS over its first quarter second), matched to the synthesized horns'. */
-const TRUMPET_LEVEL = 0.09;
+/** Short notes held `len` seconds; `of[layer - 1]`: the long recordings played as they were, whose level they share. */
+export interface TrumpetShort { len: number; of: ('sus' | 'bite')[]; notes: TrumpetEntry[] }
+export interface TrumpetMap { credit: string; sus: TrumpetEntry[]; bite?: TrumpetEntry[]; short?: TrumpetShort[] }
+/** A note shorter than this (seconds) plays a short recording, the one nearest its length. */
+export const TRUMPET_SHORT = 0.4;
+/** From this dynamics (`hornDyn`) up, a long note is struck hard: its `bite` recording. */
+export const TRUMPET_BITE = 0.45;
+/** A median note's level (RMS of its body, `TRUMPET_BODY` seconds in, past the attack), matched to the synthesized horns'. */
+const TRUMPET_LEVEL = 0.1;
+const TRUMPET_BODY: [number, number] = [0.3, 0.75];
 
-/**
- * Which recording plays a note, and how: its articulation by length, its layer by dynamics (`hornDyn`: the layers
- * share 0–1 evenly), the nearest root (a tie pitched down), the takes in turn (`turn`). Pure.
- */
-export function trumpetPick(map: Pick<TrumpetMap, TrumpetArt>, midi: number, dur: number, d: number, turn: number):
-  { art: TrumpetArt; entry: TrumpetEntry; rate: number } | null {
-  const art: TrumpetArt = dur < TRUMPET_STAC ? 'stac' : 'sus';
-  const all = map[art];
+/** Of some recordings, the layer for dynamics `d` (the layers share 0–1 evenly), the nearest root (a tie pitched down), the takes in turn. */
+function pickFrom(all: TrumpetEntry[], midi: number, d: number, turn: number): TrumpetEntry | null {
   if (!all.length) return null;
   const layers = [...new Set(all.map((e) => e[1]))].sort((a, b) => a - b);
   const layer = layers[Math.min(layers.length - 1, Math.floor(Math.max(0, Math.min(1, d)) * layers.length))];
@@ -198,8 +201,27 @@ export function trumpetPick(map: Pick<TrumpetMap, TrumpetArt>, midi: number, dur
     if (by < 0 || (by === 0 && e[0] > root)) root = e[0];
   }
   const takes = inLayer.filter((e) => e[0] === root).sort((a, b) => a[2] - b[2]);
-  const entry = takes[((turn % takes.length) + takes.length) % takes.length];
-  return { art, entry, rate: Math.pow(2, (midi - root) / 12) };
+  return takes[((turn % takes.length) + takes.length) % takes.length];
+}
+
+/**
+ * Which recording plays a note, and how: a short note the short recording nearest its length (by ratio), a long one
+ * held, struck hard from `TRUMPET_BITE`; `level`: whose level evens it out (`${art}${layer}`). Pure.
+ */
+export function trumpetPick(map: Omit<TrumpetMap, 'credit'>, midi: number, dur: number, d: number, turn: number):
+  { art: TrumpetArt; entry: TrumpetEntry; rate: number; level: string } | null {
+  let art: TrumpetArt, entry: TrumpetEntry | null, level: (e: TrumpetEntry) => string;
+  if (dur < TRUMPET_SHORT && map.short?.length) {
+    const set = map.short.reduce((a, b) => (Math.abs(Math.log(b.len / dur)) < Math.abs(Math.log(a.len / dur)) ? b : a));
+    art = 'short'; entry = pickFrom(set.notes, midi, d, turn);
+    level = (e) => `${set.of[e[1] - 1] ?? 'sus'}${e[1]}`;
+  } else {
+    art = d >= TRUMPET_BITE && map.bite?.length ? 'bite' : 'sus';
+    entry = pickFrom(map[art] ?? [], midi, d, turn);
+    level = (e) => `${art}${e[1]}`;
+  }
+  if (!entry) return null;
+  return { art, entry, rate: Math.pow(2, (midi - entry[0]) / 12), level: level(entry) };
 }
 
 interface TrumpetBank { map: TrumpetMap; bufs: Map<string, AudioBuffer>; level: Map<string, number> }
@@ -210,21 +232,44 @@ async function loadTrumpet(ctx: BaseAudioContext): Promise<TrumpetBank | null> {
     if (!r.ok) return null;
     const map = await r.json() as TrumpetMap;
     const bufs = new Map<string, AudioBuffer>(), rms = new Map<string, number[]>();
-    await Promise.all((['sus', 'stac'] as TrumpetArt[]).flatMap((art) => map[art].map(async ([, layer, , file]) => {
+    const all: [string, TrumpetEntry][] = [...(['sus', 'bite'] as const).flatMap((art) => (map[art] ?? []).map((e) => [art, e] as [string, TrumpetEntry])),
+      ...(map.short ?? []).flatMap((s) => s.notes.map((e) => ['short', e] as [string, TrumpetEntry]))];
+    await Promise.all(all.map(async ([art, [, layer, , file]]) => {
       const f = await fetch(TRUMPET_DIR + file);
       if (!f.ok) throw new Error(file);
       const b = await ctx.decodeAudioData(await f.arrayBuffer());
       bufs.set(file, b);
-      const x = b.getChannelData(0), n = Math.min(x.length, Math.round(b.sampleRate / 4));
+      if (art === 'short') return; // levelled as the long recordings they were played as
+      // the body's level, not the attack's: evening out the attack would take the bite back off
+      const x = b.getChannelData(0), from = Math.round(b.sampleRate * TRUMPET_BODY[0]);
+      const n = Math.max(0, Math.min(x.length, Math.round(b.sampleRate * TRUMPET_BODY[1])) - from);
       let sum = 0;
-      for (let i = 0; i < n; i++) sum += x[i] * x[i];
+      for (let i = from; i < from + n; i++) sum += x[i] * x[i];
       const k = `${art}${layer}`;
       rms.set(k, [...(rms.get(k) ?? []), Math.sqrt(sum / Math.max(1, n))]);
-    })));
+    }));
     const level = new Map<string, number>();
     for (const [k, v] of rms) { v.sort((a, b) => a - b); level.set(k, v[v.length >> 1] || 1); }
     return { map, bufs, level };
   } catch { return null; }
+}
+
+/**
+ * A horn plays one note at a time: a note still sounding (or ringing out) when the next starts hands over to it, fading
+ * out over this from the moment it starts, as the new note speaks (~20 ms), so the line stays joined. Fading it out
+ * before the new note (as at first) left a hole at every note: a run hiccupped. Too short to hear as two notes.
+ */
+export const MONO_FADE = 0.025;
+/**
+ * One note at a time on one output: where a new note from `at` (sounding until `until`) cuts the notes already
+ * scheduled (`notes`, each sounding from `at` until `until`): every one started by `at` and still sounding stops at
+ * `at`; the new one stops where the first note scheduled after it starts. Pure.
+ */
+export function monoCuts(notes: readonly { at: number; until: number }[], at: number, until: number): { cuts: [number, number][]; until: number } {
+  const cuts: [number, number][] = [];
+  notes.forEach((n, i) => { if (n.at <= at && n.until > at) cuts.push([i, at]); });
+  for (const n of notes) if (n.at > at && n.at < until) until = n.at;
+  return { cuts, until };
 }
 
 /** A brush sweep's level through it: [share of the sweep, share of its peak] points, from the brush landing. */
@@ -254,6 +299,8 @@ export class AudioEngine {
   private trumpet: TrumpetBank | null = null;
   private trumpetLoad: Promise<boolean> | null = null;
   private trumpetTurn = 0;
+  /** The horn notes scheduled on each output, so a new one cuts what's sounding (`mono`). */
+  private monoNotes = new WeakMap<AudioNode, { at: number; until: number; cut: GainNode }[]>();
 
   constructor(volumes: Record<Bus, number>, leadReverb = 0) {
     this.volumes = { ...volumes };
@@ -468,6 +515,7 @@ export class AudioEngine {
     }
     const h = HORNS[voice], ctx = this.ctx, f0 = hz(midi), d = hornDyn(vel);
     const len = Math.max(dur, 0.06), end = t + len, stop = end + h.release + 0.1;
+    const out = this.mono(dest, t, stop); // one note at a time
     const attack = Math.min(h.attack * (1.3 - 0.6 * d), len * 0.45); // pushed harder, it speaks quicker
     // the source: two oscillators, scooped up into the note; vibrato only on a note long enough to sing
     const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), m2 = ctx.createGain();
@@ -513,7 +561,7 @@ export class AudioEngine {
     // held level here instead would jump on a short note, still easing down from its edge: a click)
     g.gain.setTargetAtTime(0.0001, end, h.release / 3);
     o1.connect(lp); o2.connect(m2).connect(lp);
-    hp.connect(g).connect(dest);
+    hp.connect(g).connect(out);
     // breath: a puff of band-passed noise on the attack, a little air under the held note
     const n = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
     n.buffer = this.noiseBuf; n.loop = true;
@@ -522,7 +570,7 @@ export class AudioEngine {
     ng.gain.linearRampToValueAtTime(h.breath * (0.3 + d), t + attack * 0.6); // a harder puff on a harder note
     ng.gain.setTargetAtTime(h.breathSus * (1.3 - 0.6 * d), t + attack, 0.05); // more air under a soft one
     ng.gain.setTargetAtTime(0.0001, end, h.release / 3);
-    n.connect(bp).connect(ng).connect(dest);
+    n.connect(bp).connect(ng).connect(out);
     o1.start(t); o2.start(t); n.start(t, Math.random() * 0.5);
     o1.stop(stop); o2.stop(stop); n.stop(stop);
   }
@@ -537,17 +585,43 @@ export class AudioEngine {
     const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = buf;
     src.playbackRate.value = pick.rate;
-    const level = TRUMPET_LEVEL * hornGain(d) / (bank.level.get(`${pick.art}${pick.entry[1]}`) ?? 1);
+    const level = TRUMPET_LEVEL * hornGain(d) / (bank.level.get(pick.level) ?? 1);
     const len = Math.max(dur, 0.06), ring = buf.duration / pick.rate;
-    // a held note is let go at its end; a staccato one rings as it was played, unless the next is due first
-    const end = pick.art === 'sus' ? t + len : t + Math.max(len, Math.min(ring, 0.25));
+    // a held note is let go at its end; a short one is played whole, its own ending; either way the next note cuts it (`mono`)
+    const end = pick.art === 'short' ? t + ring : t + len;
+    const stop = Math.min(t + ring, end + 0.25);
     g.gain.setValueAtTime(level, t);
     g.gain.setTargetAtTime(0.0001, end, 0.03);
-    src.connect(g).connect(dest);
+    src.connect(g).connect(this.mono(dest, t, stop));
     src.start(t);
-    src.stop(Math.min(t + ring, end + 0.25));
+    src.stop(stop);
     src.onended = () => g.disconnect();
     return true;
+  }
+
+  /**
+   * A horn's note goes out through here: a gain of its own into `dest`, which fades it out (`MONO_FADE`) as another
+   * note starts on the same output (`monoCuts`), so a horn never holds two notes at once, its release tail included.
+   */
+  private mono(dest: AudioNode, at: number, until: number): GainNode {
+    const ctx = this.ctx, cut = ctx.createGain();
+    cut.connect(dest);
+    const list = (this.monoNotes.get(dest) ?? []).filter((n) => n.until > ctx.currentTime - 0.1);
+    const stop = (n: { at: number; until: number; cut: GainNode }, c: number) => {
+      if (c >= n.until) return;
+      const from = Math.max(n.at, c);
+      n.cut.gain.cancelScheduledValues(from);
+      n.cut.gain.setValueAtTime(1, from);
+      n.cut.gain.linearRampToValueAtTime(0, from + MONO_FADE);
+      n.until = c;
+    };
+    const plan = monoCuts(list, at, until);
+    for (const [i, c] of plan.cuts) stop(list[i], c);
+    const me = { at, until, cut };
+    stop(me, plan.until);
+    list.push(me);
+    this.monoNotes.set(dest, list);
+    return cut;
   }
 
   private noise(t: number, o: { hp: number; bp?: number; peak: number; decay: number; dest: AudioNode }) {

@@ -103,7 +103,7 @@
   <div class="now-song" id="nowSong">
     <!-- the Monitor's key and scale, in the song's place (the Monitor has no song): always in view; a click opens Key Signature -->
     <button type="button" id="hdrMonKey" class="hs-mon" data-tip="The key and scale the Monitor hears in: click to change them"><span class="hs-ico" data-icon="keysig"></span><b id="hdrMonTonic"></b><span id="hdrMonMode"></span></button>
-    <button type="button" id="hdrSong" class="hs-song" aria-haspopup="dialog" aria-expanded="false" data-tip="The changes and their key: click to pick others, change the key or edit the chords"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-wjd" id="hdrWjd" hidden data-tip="This chart comes with its solo, transcribed by the Weimar Jazz Database: Lines · Generate solo plays it">solo</span><span class="hs-key" id="hdrKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
+    <button type="button" id="hdrSong" class="hs-song" aria-haspopup="dialog" aria-expanded="false" data-tip="The changes and their key: click to pick others, change the key or edit the chords"><span class="hs-ico" data-icon="bars"></span><b id="hdrSongName"></b><span class="hs-wjd" id="hdrWjd" hidden data-tip="This chart comes with its solo, transcribed by the Weimar Jazz Database: Lines · Solo plays it">solo</span><span class="hs-key" id="hdrKey"></span><span class="hs-caret" aria-hidden="true"></span></button>
     <div id="songPop" class="card popover song-pop" role="dialog" aria-label="Changes" hidden>
       <div class="sp-head"><span class="sp-ico" data-icon="bars"></span><h3>Changes</h3><span class="help">the chords you play over, and their key</span></div>
         <label class="row sp-keyrow" id="writtenRow" hidden title="The key the chords are written in"><span>Written in</span><select id="writtenKey"></select></label>
@@ -221,7 +221,7 @@
         <nav class="tabs subtabs" id="lineTabs" role="tablist" aria-label="Lines">
           <button id="lineTargets" class="tab" role="tab" data-kind="targets" title="Targets: guide tones and chord tones, on the beat"><span class="tab-ico" data-icon="target"></span>Targets</button>
           <button id="lineRuns" class="tab" role="tab" data-kind="runs" title="Runs: the right hand through each chord's scale: steps, 3rds, triads, 7ths"><span class="tab-ico" data-icon="shoe"></span>Runs</button>
-          <button id="lineSolo" class="tab" role="tab" data-kind="solo" title="Generate solo: a whole solo over the changes, built from real bars of jazz solos. Listen, then play it back"><span class="tab-ico" data-icon="bulb"></span>Generate solo</button>
+          <button id="lineSolo" class="tab" role="tab" data-kind="solo" title="Solo: a whole solo over the changes, built from real bars of jazz solos. Listen, then play it back"><span class="tab-ico" data-icon="bulb"></span>Solo</button>
           <button id="lineLicks" class="tab" role="tab" data-kind="solo" data-licks="1" title="Licks: real phrases from the Weimar Jazz Database, sorted by the chords under them (ii-V-I, minor ii-V-i, tritone sub…). Hear one, then play it in any key or all 12"><span class="tab-ico" data-icon="book"></span>Licks</button>
         </nav>
         <div class="seg walk-groups" id="walkGroups" role="group" aria-label="Kind of drill"></div>

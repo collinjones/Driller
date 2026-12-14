@@ -80,7 +80,7 @@ export interface SessionConfig {
    */
   together?: RunConfig & { lhDrill: string };
   /**
-   * Hands together · Targets and · Generate solo: the left hand voices the chords (`drill`, graded in `voicingRange`)
+   * Hands together · Targets and · Solo: the left hand voices the chords (`drill`, graded in `voicingRange`)
    * under the right hand's line or solo. Notes below `split` are the left hand's.
    */
   lh?: { drill: string; split: number };
@@ -203,7 +203,7 @@ export class PracticeSession {
       turn: r.turn, start: r.start, step: r.step, swing,
       tolerance: cfg.toleranceMs / 1000, choruses: cfg.choruses, startBeat: this.startBeat,
     });
-    // Hands together · Targets / · Generate solo: the left hand's voicings under the line
+    // Hands together · Targets / · Solo: the left hand's voicings under the line
     const lh = cfg.lh && !tg
       ? createVoicingGrader({ chart: cfg.chart, drillId: cfg.lh.drill, tempoMap: this.tempoMap, range: cfg.voicingRange, choruses: cfg.choruses, startBeat: this.startBeat })
       : undefined;

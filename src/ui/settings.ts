@@ -365,7 +365,7 @@ export const lineKindOf = (s: Settings): LineKind => (s.mode === 'together' ? s.
 /** Is the right hand running scales: Lines · Runs (the right hand alone), or Hands together · Runs? */
 export const runsOn = (s: Settings): boolean => (s.mode === 'together' || s.mode === 'lines') && lineKindOf(s) === 'runs';
 
-/** Is the generated solo open: Lines · Generate solo, or Hands together · Generate solo (over the left hand's voicings)? */
+/** Is the generated solo open: Lines · Solo, or Hands together · Solo (over the left hand's voicings)? */
 export const soloOn = (s: Settings): boolean => (s.mode === 'together' || s.mode === 'lines') && lineKindOf(s) === 'solo';
 
 /** Is Lines · Licks open (the solo tab's other face: real phrases sorted by their chords)? */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { hornDyn, hornGain, rideKeep, ridePick, trumpetPick, trustedStamp, type TrumpetMap } from './audio';
+import { hornDyn, hornGain, rideKeep, ridePick, trumpetPick, trustedStamp, TRUMPET_BITE, TRUMPET_SHORT, monoCuts, type TrumpetMap } from './audio';
 
 describe('trustedStamp', () => {
   it('trusts a timestamp on both clocks', () => {
@@ -66,26 +66,41 @@ describe('rideKeep', () => {
 describe('trumpetPick', () => {
   const map = JSON.parse(readFileSync('public/audio/trumpet/trumpet.json', 'utf8')) as TrumpetMap;
   it('every recording listed is there', () => {
-    for (const e of [...map.sus, ...map.stac]) expect(existsSync(`public/audio/trumpet/${e[3]}`)).toBe(true);
+    const all = [...map.sus, ...map.bite ?? [], ...(map.short ?? []).flatMap((s) => s.notes)];
+    expect(all.length).toBeGreaterThan(100);
+    for (const e of all) expect(existsSync(`public/audio/trumpet/${e[3]}`)).toBe(true);
   });
-  it('a held note: the nearest root, soft or loud by dynamics', () => {
-    const soft = trumpetPick(map, 61, 0.5, 0.2, 0)!;
-    expect(soft.art).toBe('sus');
-    expect(soft.entry[0]).toBe(60);
-    expect(soft.entry[1]).toBe(1);
-    expect(soft.rate).toBeCloseTo(Math.pow(2, 1 / 12));
-    expect(trumpetPick(map, 61, 0.5, 0.9, 0)!.entry[1]).toBe(3);
+  it('a long note: held, its layer by dynamics, struck hard from TRUMPET_BITE', () => {
+    const soft = trumpetPick(map, 61, 0.8, 0.2, 0)!;
+    expect([soft.art, soft.entry[1], soft.level]).toEqual(['sus', 1, 'sus1']);
+    expect(trumpetPick(map, 61, 0.8, TRUMPET_BITE - 0.01, 0)!.art).toBe('sus');
+    const hard = trumpetPick(map, 61, 0.8, 0.9, 0)!;
+    expect([hard.art, hard.entry[1], hard.level]).toEqual(['bite', 3, 'bite3']);
   });
-  it('a tie between roots is pitched down', () => {
-    // 65 lies between sustain roots 63 and 67
-    expect(trumpetPick(map, 65, 0.5, 0.9, 0)!.entry[0]).toBe(67);
+  it('a short note: played that short, the length nearest its own, levelled as the long note it was played as', () => {
+    const eighth = trumpetPick(map, 70, 0.15, 0.5, 0)!, quarter = trumpetPick(map, 70, 0.3, 0.5, 0)!;
+    expect([eighth.art, eighth.entry[3], eighth.level]).toEqual(['short', 'short13-70-v2-1.flac', 'bite2']);
+    expect(quarter.entry[3]).toBe('short27-70-v2-1.flac');
+    expect(trumpetPick(map, 70, 0.15, 0.1, 0)!.level).toBe('sus1');
+    expect(trumpetPick(map, 70, TRUMPET_SHORT, 0.5, 0)!.art).toBe('bite');
   });
-  it('a short note is staccato, its takes in turn', () => {
-    const a = trumpetPick(map, 70, 0.1, 0.5, 0)!, b = trumpetPick(map, 70, 0.1, 0.5, 1)!;
-    expect(a.art).toBe('stac');
-    expect(a.entry[1]).toBe(2);
-    expect(a.rate).toBe(1);
-    expect(a.entry[3]).not.toBe(b.entry[3]);
-    expect(trumpetPick(map, 70, 0.1, 0.5, 2)!.entry[3]).toBe(a.entry[3]);
+  it('a note between recordings is pitched down, never more than a half step', () => {
+    const p = trumpetPick(map, 61, 0.8, 0.5, 0)!;
+    expect(p.entry[0]).toBe(62);
+    expect(p.rate).toBeCloseTo(Math.pow(2, -1 / 12));
+    for (let m = 52; m <= 84; m++) for (const dur of [0.1, 0.3, 1]) expect(Math.abs(Math.log2(trumpetPick(map, m, dur, 0.5, 0)!.rate) * 12)).toBeLessThanOrEqual(1 + 1e-9);
+  });
+});
+
+describe('monoCuts', () => {
+  it('a new note stops whatever is still sounding, its release tail too', () => {
+    const notes = [{ at: 0, until: 0.6 }, { at: 0.5, until: 1.2 }, { at: 1.3, until: 2 }];
+    expect(monoCuts(notes, 1, 1.8)).toEqual({ cuts: [[1, 1]], until: 1.3 });
+  });
+  it('notes struck together: the last one alone sounds', () => {
+    expect(monoCuts([{ at: 1, until: 2 }], 1, 2).cuts).toEqual([[0, 1]]);
+  });
+  it('a note that has ended is left alone', () => {
+    expect(monoCuts([{ at: 0, until: 0.4 }], 0.5, 1)).toEqual({ cuts: [], until: 1 });
   });
 });

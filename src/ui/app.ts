@@ -540,7 +540,7 @@ export class App {
       if (g.lh && g.lh.stats.changes > 0) this.renderReport(g.lh.summary(), g.lh.drill, s);
     }
     if (g.mode === 'solo' && g.lh && g.lh.stats.changes > 0) {
-      // Hands together · Generate solo: the solo is followed; the left hand's voicings are what's summed up
+      // Hands together · Solo: the solo is followed; the left hand's voicings are what's summed up
       const sum = g.lh.summary();
       this.openSummary(voicingStatBlocks(sum), voicingSummaryParagraphs(sum));
       this.renderReport(sum, g.lh.drill, s);
@@ -1221,7 +1221,7 @@ export class App {
       return [root]; // a line, not a chord: its first note alone
     }
     if (soloOn(s) && isSoloDrill(s.exercise)) {
-      // Generate solo: the score scrubs to the stop and lights its notes (showStep); nothing sounds, no targets
+      // Solo: the score scrubs to the stop and lights its notes (showStep); nothing sounds, no targets
       return [];
     }
     if (s.mode === 'walking') {
@@ -1658,7 +1658,7 @@ export class App {
     return k && this.settings.soloTake === 'solo' ? k : null;
   }
 
-  /** The solo card on Lines · Generate solo, for a chart that comes with its WJD solo: whose, and The solo / Stitched. */
+  /** The solo card on Lines · Solo, for a chart that comes with its WJD solo: whose, and The solo / Stitched. */
   private showWjdTake(): void {
     if (!this.real) return; // not set up yet
     const k = this.savedSelected()?.wjd, s = this.settings;
@@ -1678,7 +1678,7 @@ export class App {
 
   /**
    * A WJD solo opened from the Changes card's Solos: its chart as one of the player's progressions, linked to it (the
-   * same solo again selects the one saved), at the record's tempo, on Lines · Generate solo playing it.
+   * same solo again selects the one saved), at the record's tempo, on Lines · Solo playing it.
    */
   private openWjdSolo(solo: WjdSolo): void {
     if (this.session) return;
@@ -1885,12 +1885,14 @@ export class App {
     }
     $<HTMLInputElement>('spSearch').placeholder = std ? 'Search title, composer, style' : solos ? 'Search player, title, instrument' : 'Search my sheets';
     let html = '';
-    $('spSoloOpts').hidden = !solos || !this.real.wjd().length;
+    // the list may be drawn before the solos' loader exists (the page opening on Solos): "Loading the solos…" till it loads
+    const wjd = this.real?.wjd() ?? [];
+    $('spSoloOpts').hidden = !solos || !wjd.length;
     if (solos) {
-      const all = this.real.wjd();
+      const all = wjd;
       if (!all.length) {
         html = none('Loading the solos…');
-        this.real.load().then(() => this.showSongList()).catch((e: Error) => { $('spList').innerHTML = none(e.message); });
+        this.real?.load().then(() => this.showSongList()).catch((e: Error) => { $('spList').innerHTML = none(e.message); }); // no loader yet: drawn again once there is
       } else {
         const cur = this.savedSelected()?.wjd;
         const ok = all.filter((x) => x.playable);
@@ -2463,6 +2465,7 @@ export class App {
     });
     this.licks.init();
     this.real.onLoad = () => { this.showWjdTake(); if (this.songSrc === 'solos') this.showSongList(); this.licks.show(); };
+    if (this.songSrc === 'solos') this.showSongList(); // the page opened on Solos: drawn before there was a loader, it starts loading now
     if (!s.soloGen) { s.soloGen = soloGenOf(s); saveSettings(s); }
     $('soloNew').addEventListener('click', () => {
       if (this.session) return;
@@ -3489,7 +3492,7 @@ export class App {
     $('lineLicks').hidden = together; // Lines only
     $('lineTargets').title = together ? 'Targets: guide tones and chord tones on the beat in the right hand, over the left hand\'s voicings' : 'Targets: guide tones and chord tones, on the beat';
     $('lineRuns').title = together ? 'Runs: the right hand through each chord\'s scale, over the left hand\'s voicings' : 'Runs: the right hand through each chord\'s scale: steps, 3rds, triads, 7ths';
-    $('lineSolo').title = together ? 'Generate solo: the right hand plays a solo built from real bars of jazz solos, over the left hand\'s voicings' : 'Generate solo: a whole solo over the changes, built from real bars of jazz solos. Listen, then play it back';
+    $('lineSolo').title = together ? 'Solo: the right hand plays a solo built from real bars of jazz solos, over the left hand\'s voicings' : 'Solo: a whole solo over the changes, built from real bars of jazz solos. Listen, then play it back';
     $('compLevelSeg').style.display = comping ? '' : 'none';
     $('runBox').style.display = runs ? '' : 'none';
     $('togetherBox').style.display = together ? '' : 'none';

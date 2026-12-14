@@ -762,7 +762,7 @@ body.follow .chordbox .chord-name, body.follow .chordbox #chordName { overflow-w
 .feedback .score-tab { position: absolute; top: 8px; right: 12px; }
 .feedback .score-tab[hidden] { display: none; }
 body.walk-score .feedback .score-words { right: 62px; }
-/* Hands together · Generate solo: the solo on a card of its own, over the Chord and Feedback cards (the left hand's) */
+/* Hands together · Solo: the solo on a card of its own, over the Chord and Feedback cards (the left hand's) */
 .solo-card[hidden] { display: none; }
 .solo-card .score-words { position: absolute; top: 8px; right: 12px; }
 body.monitor .solo-card { display: none; }
@@ -2493,7 +2493,7 @@ body.cards-moving .tip { display: none !important; } /* no hover help while a ca
   .card.has-grip > .card-grip { opacity: .7; }
 }
 
-/* A chart with its own WJD solo: the header's badge, and the solo's card on Lines · Generate solo */
+/* A chart with its own WJD solo: the header's badge, and the solo's card on Lines · Solo */
 .now-song .hs-wjd, header .hs-wjd { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #111; background: var(--accent); border-radius: 4px; padding: 1px 5px; }
 .hs-wjd[hidden] { display: none !important; }
 .wjd-take { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin-bottom: 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
