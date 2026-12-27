@@ -8,7 +8,7 @@ import type { Chord } from './chords';
 import { mod } from './notes';
 import type { TempoMap } from './tempoMap';
 import {
-  checkVoicing, getVoicingDrill, holdsOver, lookahead, LOOKAHEAD, movement, plannedVoicing, smoothest, startingVoicing,
+  checkVoicing, getVoicingDrill, holdsOver, lookahead, LOOKAHEAD, movement, plannedVoicing, repeatVoicing, smoothest, startingVoicing,
   type Bend, type Range, type VoicingCheck, type VoicingDrill,
 } from './voicings';
 
@@ -437,17 +437,50 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
       : smoothest(prev, ch.chord, drill, range, nextOf(c))?.voicings[0]) ?? [];
   }
 
+  /**
+   * Change c's voicing as the chart's shapes give it (`autoComp.suggestedVoicings`): what you played there, else its
+   * suggestion led from the change before's (followed back at most `depth` changes, then a fresh start).
+   */
+  function suggestedAt(c: number, suggest: Suggest, depth = 16): number[] {
+    const mine = played.get(c);
+    if (mine) return mine;
+    if (change(c).repeat) { const v = repeatAt(c, suggest, depth); if (v) return v; }
+    const before = c > firstC && depth > 0 ? suggestedAt(c - 1, suggest, depth - 1) : [];
+    return bestFor(c, before.length ? before : null, suggest);
+  }
+
+  /**
+   * A repeat change's voicing as `autoComp` waves it (`repeatVoicing`, from the run's first voicing: yours there, else
+   * its suggestion); null when the voicing before can't carry into it (an A/B pick), so it needs a fresh one.
+   */
+  function repeatAt(c: number, suggest: Suggest, depth = 16): number[] | null {
+    let run = c;
+    while (run > firstC && c - run < 32 && change(run).repeat) run--;
+    const home = suggestedAt(run, suggest, depth - 1);
+    if (!home.length || !holdsOver(home, change(c).chord, drill)) return null;
+    return repeatVoicing(home, change(c).chord, drill, range, nextOf(c), c - run);
+  }
+
   function upcomingFor(t: number, suggest: Suggest = 'smoothest'): VoicingHint {
     // the count-in (a session's hint time waits at the first downbeat till then): the first chord
     if (map.timeToBeat(t) <= change(firstC).startBeat + 1e-6) return hintFor(t, suggest);
     const beat = map.timeToBeat(t) + ANTICIPATE;
     const c = Math.max(firstC, changeAt(beat));
-    let k = c + 1;
-    while (inRange(k) && change(k).repeat) k++;
-    if (!inRange(k)) return { ...hintFor(t, suggest), last: true };
     // from your voicing on the chord now, else from what it suggests there
-    const now = refFor(k) ?? bestFor(c, refFor(c), suggest);
-    const prev = now.length ? now : null;
+    const now = played.get(c) ?? (change(c).repeat ? heldFrom(c) : null) ?? suggestedAt(c, suggest);
+    // a chord repeated over bars moves between nearby voicings (as the chart's shapes and Auto-play do): the next bar
+    // that re-voices it is next; bars that would only hold the voicing are passed over, on to the next chord
+    let k = c + 1;
+    for (; inRange(k) && change(k).repeat; k++) {
+      const v = repeatAt(k, suggest);
+      if (v && v.join() !== now.join()) {
+        const ch = change(k);
+        const next = nextOf(k);
+        return { chord: ch.chord, next, targets: targetsOf(ch.chord, next), best: v, fromPrev: true, ahead: true };
+      }
+    }
+    if (!inRange(k)) return { ...hintFor(t, suggest), last: true };
+    const prev = refFor(k) ?? (now.length ? now : null);
     const ch = change(k);
     const next = nextOf(k);
     return { chord: ch.chord, next, targets: targetsOf(ch.chord, next), best: bestFor(k, prev, suggest), fromPrev: !!prev, ahead: true };
