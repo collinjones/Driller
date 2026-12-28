@@ -194,7 +194,8 @@
     <div class="more-body" id="moreBody"></div>
   </div>
 </div>
-<div id="lessonBar" class="lesson-bar" hidden><button type="button" id="lessonBarTitle" class="lb-title" title="Open the routine"></button><span id="lessonBarTime" class="lb-time"></span><button type="button" id="lessonBarDone" class="lb-btn" title="Tick this block off in the routine">✓ Done</button><button type="button" id="lessonBarEnd" class="lb-btn" title="Stop the timer" aria-label="Stop the timer">✕</button></div>
+<div id="lessonBar" class="lesson-bar" hidden><div class="lb-row"><button type="button" id="lessonBarTitle" class="lb-title" title="Open this in Lessons"></button><span id="lessonBarTime" class="lb-time"></span><button type="button" id="lessonBarDone" class="lb-btn" title="Tick this block off in the routine">✓ Done</button><button type="button" id="lessonBarEnd" class="lb-btn" title="Stop the timer" aria-label="Stop the timer">✕</button></div>
+  <div id="lessonBarDo" class="lb-do" hidden><b id="lessonBarGoal"></b> <span id="lessonBarHow"></span><details class="ls-idea"><summary>The idea</summary><p id="lessonBarIdea"></p><button type="button" id="lessonBarMore" class="link">Read more, with examples to hear</button></details></div></div>
 
 <div class="layout">
   <aside>
@@ -476,6 +477,7 @@
       </div>
       <div class="piano-bar" id="pianoBar">
         <button type="button" class="shapes-btn" id="hintsBtn" aria-pressed="true" data-tip="Targets: light up the notes to aim for on the keyboard while you play">Targets</button>
+        <button type="button" class="shapes-btn" id="rootBtn" aria-pressed="true" data-tip="Root: an orange strip on every key that is the root of the current chord">Root</button>
         <input id="hints" type="checkbox" hidden aria-label="Targets"><span class="art" id="artHints" hidden></span>
       </div>
       <div class="inst-scroll" id="instScroll"><div class="kbd" id="kbd"></div><div class="fret" id="fret"></div></div>

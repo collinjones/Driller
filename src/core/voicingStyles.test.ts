@@ -1,6 +1,7 @@
 import { describe as suite, expect, it } from 'vitest';
 import { parseChartText } from './chart';
 import { parseChord } from './chords';
+import { getScale, recommendScale } from './scales';
 import { ConstantTempoMap } from './tempoMap';
 import { createVoicingGrader, type VoicingEvent } from './voicingGrader';
 import {
@@ -32,6 +33,9 @@ suite('every style covers every chord', () => {
         const allowed = new Set([...scale.tones, ...scale.odd, c.third, c.seventh, ...c.fifths, 0]);
         if (c.dominant) [1, 3, 6, 8].forEach((r) => allowed.add(r)); // altered colours on any dominant
         if (['wide-herbie', 'lh-neo-soul', 'wide-neo-soul'].includes(d.id) && c.dominant) allowed.add(5); // the sus option (Herbie, neo-soul's 13sus)
+        if (d.walk) for (const r of getScale(recommendScale(c)).rels) allowed.add(r); // the whole scale, its 4th too
+        // the diminished chord between, the diminished scale's four, and Monk's half steps go outside the chord's own scale
+        if (['wide-drop2-scale', 'wide-upper-thirds', 'lh-bite'].includes(d.id)) for (let r = 0; r < 12; r++) allowed.add(r);
         for (const r of [...d.required(c), ...d.colors(c)]) expect(allowed.has(r), `${d.id} ${sym} rel ${r}`).toBe(true);
       }
     });
@@ -415,7 +419,7 @@ suite('hint stripes', () => {
 
 suite('half-diminished: the 11 is its tension', () => {
   it('every style with colours holds the 11 on Bm7♭5, written or not; rootless A/B: D E F A, A D E F', () => {
-    for (const d of Object.values(VOICING_DRILLS).filter((x) => x.shapes && !x.id.startsWith('lh-shells'))) {
+    for (const d of Object.values(VOICING_DRILLS).filter((x) => x.shapes && !x.walk && !x.id.includes('-shells'))) {
       for (const sym of ['Bm7b5', 'Em7b5', 'F#m7b5']) {
         const shapes = d.shapes!(ch(sym));
         expect(shapes.length, `${d.id} ${sym}`).toBeGreaterThan(0);

@@ -134,7 +134,7 @@ suite('examples', () => {
       const r = drillRange(d, range);
       const ex = ruleExamples(d, r, iiVI);
       expect(ex.shapes.length, d.id).toBeGreaterThan(0);
-      expect(ex.moves.map((m) => m.sym), d.id).toEqual(['Dm7', 'G7', 'Cmaj7']);
+      expect(ex.moves.map((m) => m.sym), d.id).toEqual(d.walk ? Array(4).fill('Dm7') : ['Dm7', 'G7', 'Cmaj7']);
       for (const p of [...ex.shapes, ...ex.moves, ...ex.width, ...ex.mud, ...ex.dominants]) {
         const k = checkVoicing(p.notes, ch(p.sym), d, r, next(p.sym));
         expect(k.ok && k.inRange, `${d.id} ${p.sym} ${p.notes} ${p.tag}`).toBe(p.ok);

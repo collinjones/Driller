@@ -3,3 +3,5 @@ dist/
 .DS_Store
 *.log
 .cert/
+# books and scans: the player's own copies, never published
+*.pdf

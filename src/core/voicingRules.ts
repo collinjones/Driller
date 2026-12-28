@@ -5,7 +5,7 @@ import { describe, parseChord, type Chord } from './chords';
 import { mod } from './notes';
 import { upperTriad } from './voicingShapes';
 import {
-  candidateVoicings, checkVoicing, LOW_INTERVAL_LIMITS, MAX_STRETCH, movement, mustAlter, plannedVoicing, ruleException, shapeSpan, spanLimit, voicingSize,
+  candidateVoicings, checkVoicing, LOW_INTERVAL_LIMITS, MAX_STRETCH, movement, mustAlter, plannedVoicing, repeatVoicing, ruleException, shapeSpan, spanLimit, voicingSize,
   type Range, type RuleException, type VoicingDrill,
 } from './voicings';
 
@@ -50,6 +50,8 @@ export interface DrillRules {
   /** Low-interval limits: interval (semitones) -> lowest bottom note. */
   mud: Record<number, number>;
   leeway: number;
+  /** Each bar of a chord takes the next shape along, one step from the last. */
+  walk: boolean;
 }
 
 /** Where the root goes in the drill's voicings of one chord. */
@@ -141,6 +143,7 @@ export function drillRules(drill: VoicingDrill, range: Range): DrillRules {
     width: spanLimit(drill, range),
     mud: LOW_INTERVAL_LIMITS,
     leeway: drill.leeway,
+    walk: !!drill.walk,
   };
 }
 
@@ -209,7 +212,14 @@ export function ruleExamples(drill: VoicingDrill, range: Range, chartChords: Cho
   // moves: the plan, change by change
   const moves: Pic[] = [];
   let prev: number[] | null = null;
-  chords.forEach((c, i) => {
+  if (drill.walk && chords.length) { // a walk: the first chord's first four bars
+    const c = chords[0]!, home = plannedVoicing(null, [c], drill, range);
+    for (let r = 0; home && r < 4; r++) {
+      const v = repeatVoicing(home, c, drill, range, undefined, r);
+      moves.push({ sym: c.sym, notes: v, ok: true, from: prev ?? undefined, tag: prev ? `${movement(prev, v)?.moved ?? 0}` : undefined });
+      prev = v;
+    }
+  } else chords.forEach((c, i) => {
     const v = plannedVoicing(prev, chords.slice(i), drill, range);
     if (!v) return;
     moves.push({ sym: c.sym, notes: v, ok: true, from: prev ?? undefined, tag: prev ? `${movement(prev, v)?.moved ?? 0}` : undefined });

@@ -13,6 +13,8 @@ export interface Scale {
   rels: number[];
   /** Letter degree (1-based) of each step, for spelling (Db Dorian has a Cb, not a B). */
   degrees: number[];
+  /** Its whole name, when it isn't built on the chord's root (a pentatonic: "G major pentatonic" over Dm7). */
+  title?: string;
 }
 
 const S = (id: string, name: string, rels: number[], degrees = [1, 2, 3, 4, 5, 6, 7]): Scale => ({ id, name, rels, degrees });
@@ -87,13 +89,14 @@ export function scalesFor(c: Chord, suggested?: string): Scale[] {
   return ok;
 }
 
-export interface KeyContext { tonic: number; minor: boolean }
+/** `modal`: nothing but minor chords, no cadence anywhere (So What): its tonic is Dorian. */
+export interface KeyContext { tonic: number; minor: boolean; modal?: boolean }
 const MINOR = new Set(['m7', 'm6', 'mMaj7']);
 const isMinorish = (c: Chord) => MINOR.has(c.type) || c.type === 'm7b5' || c.type === 'dim7';
 
 /**
  * The scale to suggest for a chord: by its quality and tensions, where it resolves (`next`), and the key it's in.
- * - m7: Dorian; Phrygian as iii and Aeolian as vi of a major key or as a minor tonic, unless it's the ii of a ii–V.
+ * - m7: Dorian; Phrygian as iii and Aeolian as vi of a major key or as a minor tonic, unless it's the ii of a ii–V or the tune is modal.
  * - maj7 / 6: Ionian; Lydian as IV of a major key or bVI of a minor one, or with a #11.
  * - dominant: Mixolydian; into a minor chord, Phrygian dominant; down a half step (a tritone sub), Lydian dominant;
  *   b9 with a natural 13 half-whole; alt / #9 altered; #11 Lydian dominant; #5 whole tone.
@@ -126,15 +129,16 @@ function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string
       if (next?.dominant && mod(next.root.pc - c.root.pc, 12) === 5) return 'dorian';
       if (key && !key.minor && rel === 4) return 'phrygian';
       if (key && !key.minor && rel === 9) return 'aeolian';
-      if (key && key.minor && rel === 0) return 'aeolian';
+      if (key && key.minor && rel === 0 && !key.modal) return 'aeolian';
       return 'dorian';
     }
     case 'm7b5': return 'locrian';
     case 'dim7': return 'whole-half';
     case 'aug': case '7#5': return 'whole-tone';
     case '7': {
-      if (c.third === 5) return 'mixolydian'; // sus
+      if (c.third === 5) return f.b9 ? 'phrygian' : 'mixolydian'; // sus, or a Phrygian chord
       if (f.alt || (f.s9 && !f.b9)) return 'altered';
+      if (c.fifths.includes(8) && !f.b9) return 'whole-tone'; // 7#5
       if (f.s11) return 'lydian-dom';
       if (f.b9) return f.n13 ? 'half-whole' : 'phrygian-dom';
       if (f.b13) return 'mixolydian-b13';
@@ -161,7 +165,7 @@ export function localKey(chart: Chart, i: number): KeyContext {
     if (tonic && prev.dominant && mod(c.root.pc - prev.root.pc, 12) === 5) return { tonic: c.root.pc, minor: MINOR.has(c.type) };
   }
   const last = segs[n - 1].chord;
-  return { tonic: last.root.pc, minor: MINOR.has(last.type) };
+  return { tonic: last.root.pc, minor: MINOR.has(last.type), ...(segs.every((s) => MINOR.has(s.chord.type)) && { modal: true }) };
 }
 
 /** A segment's scale: the one in use, and the one suggested. */
@@ -201,6 +205,58 @@ export function chartScales(chart: Chart, picks: ScalePicks = {}): ScaleChoice[]
     const scale = getScale(own ?? suggested);
     return { scale, suggested, overridden: !!own, pcs: scalePcs(scale, seg.chord) };
   });
+}
+
+/**
+ * Where a chord scale's pentatonic starts, in semitones over the chord's root: the one on the 5th of its major key (G
+ * over all of Dm7 G7 Cmaj7), or on the 4th of its melodic minor key (the only one there). Scales not here (diminished,
+ * whole tone, harmonic minor's) hold no pentatonic.
+ */
+const PENTATONIC_AT: Record<string, number> = {
+  ionian: 7, dorian: 5, phrygian: 3, lydian: 2, mixolydian: 0, aeolian: 10, locrian: 8,
+  'melodic-minor': 5, 'lydian-aug': 2, 'lydian-dom': 0, 'mixolydian-b13': 10, 'locrian-2': 8, altered: 6,
+};
+
+/** A pentatonic's everyday name, for one the chord would spell oddly (C# over G7alt: Db). */
+const PLAIN = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+/** A chord's scale cut down to its pentatonic, from that pentatonic's own root; the whole scale when it holds none. */
+export function pentatonicOf(sc: ScaleChoice, chord: Chord): ScaleChoice {
+  const at = PENTATONIC_AT[sc.scale.id];
+  if (at === undefined) return sc;
+  const rels = [0, 2, 4, 7, 9].map((k) => mod(at + k, 12));
+  const degrees = rels.map((r) => sc.scale.degrees[sc.scale.rels.indexOf(r)]);
+  const scale: Scale = { id: 'pentatonic', name: 'pentatonic', rels, degrees };
+  const pc = mod(chord.root.pc + at, 12), name = scaleNames(scale, chord)[0]!;
+  scale.title = `${/^([A-G]|[DEGAB]b|F#)$/.test(name) ? name : PLAIN[pc]} major pentatonic`;
+  return { ...sc, scale, pcs: scalePcs(scale, chord) };
+}
+
+/**
+ * Where a chord scale's minor 6th chord sits (its root, in semitones over the chord's): the melodic minor key the chord is
+ * from (A♭ over G7alt, F over Dm7♭5); in a major key the one on its 2nd (D over Dm7 and G7), and on a major 7th the one
+ * on its 6th, for the ♯11. Whole tone holds none.
+ */
+const MINOR6_AT: Record<string, number> = {
+  ionian: 9, lydian: 9, dorian: 0, phrygian: 10, mixolydian: 7, aeolian: 5, locrian: 3,
+  'melodic-minor': 0, 'lydian-aug': 9, 'lydian-dom': 7, 'mixolydian-b13': 5, 'locrian-2': 3, altered: 1,
+  'harmonic-minor': 5, 'phrygian-dom': 1, 'half-whole': 0, 'whole-half': 2,
+};
+const DEGREE_OF = [1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7]; // a letter for each half step over the root
+
+/** A few notes `at` semitones over the chord's root, as a scale choice named by its own root. */
+function notesOver(sc: ScaleChoice, chord: Chord, id: string, name: string, at: number, steps: number[], title: string): ScaleChoice {
+  const rels = steps.map((k) => mod(at + k, 12));
+  const scale: Scale = { id, name, rels, degrees: rels.map((r) => chord.members.find((m) => m.semis === r)?.deg ?? DEGREE_OF[r]!), title: `${PLAIN[mod(chord.root.pc + at, 12)]} ${title}` };
+  return { ...sc, scale, pcs: scalePcs(scale, chord) };
+}
+
+/** The notes a run plays over a chord: its whole scale, or the smaller set the drill asks for. `tonic`: the first chord's root (the blues scale's). */
+export function runScale(kind: 'pentatonic' | 'minor6' | 'blues' | undefined, sc: ScaleChoice, chord: Chord, tonic: number): ScaleChoice {
+  if (kind === 'pentatonic') return pentatonicOf(sc, chord);
+  if (kind === 'blues') return notesOver(sc, chord, 'blues', 'blues', mod(tonic - chord.root.pc, 12), [0, 3, 5, 6, 7, 10], 'blues scale');
+  const at = MINOR6_AT[sc.scale.id];
+  return kind === 'minor6' && at !== undefined ? notesOver(sc, chord, 'minor6', 'minor 6th', at, [0, 3, 7, 9], 'minor 6th') : sc;
 }
 
 /** Set (or clear, when it's the suggestion) the player's pick for a chart position. Returns new picks. */

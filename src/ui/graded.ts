@@ -137,7 +137,7 @@ export function gradedRules(i: GradedInput): GradedRule[] {
     ...(i.mine ? { controls: [{ kind: 'action', action: 'editVoicing', label: 'Edit your voicing' }] } : {}),
   });
   if (r.colours.some((c) => c.labels.some((l) => l !== 'R'))) {
-    out.push({ id: 'colours', icon: 'palette', source: 'drill', tier: 'pref', sec: 'shapes', label: 'Colours', text: 'extras allowed', detail: `Notes a voicing may add beyond the chord: ${perFamily(r.colours.map((c) => ({ ...c, labels: c.labels.filter((l) => l !== 'R') })))}. A colour written in the symbol must be played.` });
+    out.push({ id: 'colours', icon: 'palette', source: 'drill', tier: 'pref', sec: 'shapes', label: 'Colours', text: 'extras allowed', detail: `Notes a voicing may add beyond the chord: ${perFamily(r.colours.map((c) => ({ ...c, labels: c.labels.filter((l) => l !== 'R') })))}. ${r.walk ? 'The scale\'s order picks them.' : 'A colour written in the symbol must be played.'}` });
   }
   if (r.dominants !== 'none') {
     const [text, detail, ico] = DOMINANT[r.dominants];
@@ -147,7 +147,8 @@ export function gradedRules(i: GradedInput): GradedRule[] {
     id: 'width', icon: 'width', source: 'drill', tier: 'style', sec: 'width', label: 'Width', text: `≤ ${r.width} semitones`,
     detail: `Bottom note to top note, at most ${r.width} semitones${r.handSpan !== undefined && r.handSpan < r.maxSpan ? ' (your hand span is narrower than the drill allows)' : ''}.`,
   });
-  out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: `within ${r.leeway} of the smoothest`, short: `±${r.leeway}`, detail: `From one chord to the next, your notes may move at most ${r.leeway} semitones more in all than the smoothest voicing would (or the best plan ahead).` });
+  if (r.walk) out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: 'one step a bar', short: '1 step', detail: 'Each bar of a chord takes the next shape along: every note moves one step, up or down. A new chord starts on its home shape.' });
+  else out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: `within ${r.leeway} of the smoothest`, short: `±${r.leeway}`, detail: `From one chord to the next, your notes may move at most ${r.leeway} semitones more in all than the smoothest voicing would (or the best plan ahead).` });
 
   // ---- the player's settings
   out.push({

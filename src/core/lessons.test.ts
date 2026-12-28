@@ -1,42 +1,141 @@
 import { describe, expect, it } from 'vitest';
+import { parseChartText } from './chart';
 import { EXERCISES } from './exercises';
 import {
-  getLesson, LESSON_LEVELS, LESSONS, lessonsAt, nextLesson, parseProgress, passedCount, recordResult, reviewLesson, scorePct, setPassed,
+  currentStage, getLesson, howTo, lessonNumber, LESSONS, lessonsAt, MODULES, modulesAt, nextLesson, NO_REHARM, parseChecks, parseProgress, passedCount, recordResult, reviewLesson,
+  scorePct, setPassed, STAGES, stageState, toggleCheck, whyNotCounted, type Lesson, type RunSetup,
 } from './lessons';
-import { PRESETS, CYCLE_KEYS } from './presets';
+import { PRESETS, CYCLE_KEYS, presetChartText } from './presets';
+import { reharm } from './reharm';
+import { LESSON_IDEAS } from './lessonIdeas';
 import { isRunDrill } from './runs';
 import { isSoloDrill } from './solo';
-import { getVoicingDrill, isVoicingDrill } from './voicings';
+import { candidateVoicings, drillRange, getVoicingDrill, isVoicingDrill, LH_RANGE, WIDE_RANGE } from './voicings';
+
+const chartOf = (l: Lesson) => {
+  const s = l.setup;
+  const c = parseChartText(presetChartText(s.preset, s.key === 'default' ? undefined : s.key));
+  return s.mode === 'comping' ? reharm(c, { ...NO_REHARM, ...s.reharm, loop: s.choruses !== '1' }) : c;
+};
 
 describe('lesson course', () => {
-  it('has unique ids, every level filled, in level order', () => {
+  it('has unique ids, every stage filled, in stage order', () => {
     expect(new Set(LESSONS.map((l) => l.id)).size).toBe(LESSONS.length);
-    for (const lv of LESSON_LEVELS) expect(lessonsAt(lv.level).length).toBeGreaterThan(0);
-    const levels = LESSONS.map((l) => l.level);
-    expect(levels).toEqual([...levels].sort((a, b) => a - b));
+    for (const s of STAGES) expect(lessonsAt(s.stage).some((l) => l.required), s.name).toBe(true);
+    const at = LESSONS.map((l) => l.stage);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect([...new Set(at)]).toEqual(STAGES.map((s) => s.stage));
+  });
+
+  it('groups every lesson in a module, in order, and numbers it stage.module.lesson', () => {
+    expect(MODULES.flatMap((m) => m.lessons)).toEqual(LESSONS.map((l) => l.id));
+    for (const s of STAGES) expect(modulesAt(s.stage).map((m) => m.id)).toEqual(modulesAt(s.stage).map((_, i) => `${s.stage}.${i + 1}`));
+    for (const m of MODULES) expect(m.lessons.some((id) => getLesson(id)!.required), m.id).toBe(true);
+    for (const m of MODULES) expect(m.lessons.every((id) => getLesson(id)!.stage === m.stage), m.id).toBe(true);
+    expect(['s6-so-what', 's6-so-three', 's6-so-scale', 's6-fourths'].map((id) => lessonNumber(getLesson(id)!))).toEqual(['6.1.1', '6.1.2', '6.1.3', '6.2.1']);
+  });
+
+  it('plays each stage\'s tune in one of its required lessons', () => {
+    for (const s of STAGES) {
+      expect(lessonsAt(s.stage).some((l) => l.required && l.setup.preset === s.tune), s.name).toBe(true);
+    }
+  });
+
+  it('gives every lesson its idea, short', () => {
+    expect(Object.keys(LESSON_IDEAS).sort()).toEqual(LESSONS.map((l) => l.id).sort());
+    for (const l of LESSONS) {
+      const words = l.idea.split(/\s+/).length;
+      expect(words, l.id).toBeGreaterThan(20);
+      expect(words, l.id).toBeLessThan(70);
+    }
   });
 
   it('points every lesson at a real drill, progression and key', () => {
     for (const l of LESSONS) {
       const s = l.setup;
-      if (s.mode === 'lines') expect(!!EXERCISES[s.drill] || isSoloDrill(s.drill), l.id).toBe(true);
-      if (s.mode === 'comping') expect(isVoicingDrill(s.drill) && getVoicingDrill(s.drill).reach === 'left', l.id).toBe(true);
-      if (s.mode === 'together') {
-        expect(isRunDrill(s.drill), l.id).toBe(true);
-        expect(isVoicingDrill(s.lh!) && getVoicingDrill(s.lh!).reach === 'left', l.id).toBe(true);
-      }
+      const line = !!EXERCISES[s.drill] || isRunDrill(s.drill);
+      if (s.mode === 'lines') expect(line || isSoloDrill(s.drill), l.id).toBe(true);
+      if (s.mode === 'comping') expect(isVoicingDrill(s.drill), l.id).toBe(true);
+      if (s.mode === 'together') expect(line && isVoicingDrill(s.lh!) && getVoicingDrill(s.lh!).reach === 'left', l.id).toBe(true);
+      if (s.reharm) expect(s.mode, l.id).toBe('comping');
       const p = PRESETS.find((x) => x.id === s.preset);
       expect(p, l.id).toBeDefined();
       if (p!.fixed) expect(s.key, l.id).toBe('default');
-      else expect(['all', 'default', ...CYCLE_KEYS], l.id).toContain(s.key);
+      else expect(['all', ...CYCLE_KEYS], l.id).toContain(s.key);
       expect(l.pass).toBeGreaterThan(0);
       expect(l.pass).toBeLessThanOrEqual(100);
     }
   });
 
-  it('gets slower-to-faster within the first level', () => {
-    const t = lessonsAt(1).map((l) => l.setup.tempo);
-    expect(t[0]).toBe(Math.min(...t));
+  it('has a voicing for every chord of every lesson, and its Reharm changes the chart', () => {
+    for (const l of LESSONS) {
+      const id = l.setup.mode === 'comping' ? l.setup.drill : l.setup.lh;
+      if (!id) continue;
+      const d = getVoicingDrill(id), range = drillRange(d, { ...LH_RANGE, reach: 14 }, WIDE_RANGE);
+      const segs = chartOf(l).segments;
+      segs.forEach((g, i) => expect(candidateVoicings(g.chord, d, range, segs[(i + 1) % segs.length]!.chord).length, `${l.id} ${g.chord.sym}`).toBeGreaterThan(0));
+      if (l.setup.reharm) expect(segs.some((g) => g.added), l.id).toBe(true);
+    }
+  });
+});
+
+describe('what counts for a lesson', () => {
+  const run = (l: Lesson, over: Partial<RunSetup> = {}): RunSetup => ({
+    ...l.setup, choruses: +l.setup.choruses, reharm: { ...NO_REHARM, ...l.setup.reharm }, feel: l.setup.feel ?? 'swing', loop: false, fromTop: true, stopGo: false, ...over,
+  });
+  it('a run with the lesson\'s own setup does, for every lesson', () => {
+    for (const l of LESSONS) expect(whyNotCounted(l, run(l)), l.id).toBeNull();
+  });
+  it('faster, longer or without the targets does too', () => {
+    const l = getLesson('s2-shells-keys')!;
+    expect(whyNotCounted(l, run(l, { tempo: 200, choruses: 4, hints: false }))).toBeNull();
+  });
+  it('an easier run does not, and says why', () => {
+    const l = getLesson('s2-shells-keys')!;
+    expect(whyNotCounted(l, run(l, { key: 'C' }))).toMatch(/key/);
+    expect(whyNotCounted(l, run(l, { tempo: 40 }))).toMatch(/40 bpm.*70/);
+    expect(whyNotCounted(l, run(l, { preset: 'blues' }))).toMatch(/changes/);
+    expect(whyNotCounted(l, run(l, { loop: true }))).toMatch(/changes/);
+    expect(whyNotCounted(l, run(l, { drill: 'lh-guide-pairs' }))).toMatch(/drill/);
+    expect(whyNotCounted(l, run(l, { stopGo: true }))).toMatch(/Stop/);
+    expect(whyNotCounted(l, run(l, { fromTop: false }))).toMatch(/top/);
+    const sub = getLesson('s3-tritone')!;
+    expect(whyNotCounted(sub, run(sub, { reharm: NO_REHARM }))).toMatch(/Reharm/);
+    const blind = getLesson('s8-blues')!;
+    expect(whyNotCounted(blind, run(blind, { hints: true }))).toMatch(/targets/);
+    expect(whyNotCounted(blind, run(blind, { choruses: 1 }))).toMatch(/short/);
+  });
+});
+
+describe('what the banner says to do', () => {
+  it('names the hands, the length, the tempo and the pass mark', () => {
+    expect(howTo(getLesson('s4-keys')!)).toMatch(/left hand through all 12 keys.*80 bpm or faster; 70%/);
+    expect(howTo(getLesson('s2-shells')!, true)).toMatch(/both hands for 2 choruses/);
+    expect(howTo(getLesson('s8-autumn-lines')!)).toMatch(/right hand once through.*targets are off/);
+  });
+});
+
+describe('stages', () => {
+  const pass = (ls: Lesson[]) => Object.fromEntries(ls.map((l) => [l.id, { best: 100, tries: 1, passed: true, last: '2026-12-01' }]));
+  it('are complete with the required lessons passed and the self-checks ticked', () => {
+    const s = STAGES[1]!, need = lessonsAt(2).filter((l) => l.required), ids = s.checks.map((c) => c.id);
+    expect(need.length).toBeLessThan(lessonsAt(2).length);
+    expect(stageState(s, pass(need), []).done).toBe(false);
+    expect(stageState(s, {}, ids).done).toBe(false);
+    expect(stageState(s, pass(need), ids)).toEqual({ passed: need.length, required: need.length, ticked: 1, done: true });
+    expect(currentStage({}, [])).toBe(STAGES[0]);
+    expect(currentStage(pass(LESSONS), STAGES.flatMap((x) => x.checks.map((c) => c.id)))).toBeNull();
+  });
+  it('Up next leaves the optional lessons for last', () => {
+    const next = nextLesson(pass(LESSONS.filter((l) => l.required)))!;
+    expect(next).toBe(LESSONS.find((l) => !l.required));
+  });
+  it('ticks and stores self-checks, dropping junk', () => {
+    const id = STAGES[0]!.checks[0]!.id;
+    expect(toggleCheck([], id)).toEqual([id]);
+    expect(toggleCheck([id], id)).toEqual([]);
+    expect(parseChecks([id, 'ghost', 3])).toEqual([id]);
+    expect(parseChecks({})).toEqual([]);
   });
 });
 

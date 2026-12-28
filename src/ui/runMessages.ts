@@ -9,7 +9,7 @@ import { noteLbl, pretty, signedMs } from './format';
 import type { Message, StatBlock } from './messages';
 
 /** "D Dorian", "G Altered". */
-export const scaleTitle = (chord: Chord, sc: ScaleChoice): string => `${noteLbl(chord.root.name)} ${sc.scale.name}`;
+export const scaleTitle = (chord: Chord, sc: ScaleChoice): string => sc.scale.title ? pretty(sc.scale.title) : `${noteLbl(chord.root.name)} ${sc.scale.name}`;
 
 /** The scale's notes, spelled from the chord: "D E F G A B C". */
 export const scaleSpelling = (chord: Chord, sc: ScaleChoice): string => scaleNames(sc.scale, chord).map(noteLbl).join(' ');

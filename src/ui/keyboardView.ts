@@ -166,6 +166,11 @@ export class KeyboardView implements InstrumentView {
     }
   }
 
+  /** The current chord's root: a strip along the front of every key with it (null: none). Kept apart from the hints, which come and go. */
+  markRoot(pc: number | null): void {
+    for (const [m, k] of this.keys) k.classList.toggle('root', pc !== null && m % 12 === pc);
+  }
+
   /** Lines: a marker at the split point (0 = none). */
   markSplit(split: number): void {
     for (const [m, k] of this.keys) k.classList.toggle('split', m === split);

@@ -136,7 +136,7 @@ describe('written colours are played', () => {
     for (const [sym, next, want] of [['B7#9', 'Em7', [3]], ['Bb7#9', 'Ebmaj7', [3]], ['G13b9', 'Cmaj7', [1, 9]], ['G7#9b13', 'Cm7', [3, 8]], ['G7#9#11', 'Cmaj7', [3, 6]]] as const) {
       const c = parseChord(sym), n = parseChord(next);
       for (const d of Object.values(VOICING_DRILLS)) {
-        if (!tensionMatters(d)) continue;
+        if (!tensionMatters(d) || d.walk || d.id === 'lh-bite') continue; // (a walk plays its shapes in order, colours or not; Monk's three notes are three fixed ones)
         const v = startingVoicing(c, d, drillRange(d, LH_RANGE), n)!;
         const rels = v.map((m) => mod(m - c.root.pc, 12));
         // every written colour the style has room for (three notes in 4ths hold one besides the tritone)
@@ -161,7 +161,7 @@ describe('a written 9 is played', () => {
     for (const [sym, want] of [['Am11', 5], ['Cmaj7#11', 6], ['Am13', 9]] as const) {
       const c = parseChord(sym);
       for (const d of Object.values(VOICING_DRILLS)) {
-        if (!tensionMatters(d)) continue;
+        if (!tensionMatters(d) || d.walk || d.id === 'lh-bite') continue; // (a walk plays its shapes in order, colours or not; Monk's three notes are three fixed ones)
         const v = startingVoicing(c, d, drillRange(d, LH_RANGE))!;
         expect(v.map((m) => mod(m - c.root.pc, 12)), `${d.id} ${sym}`).toContain(want);
       }
@@ -173,7 +173,7 @@ describe('a written 9 is played', () => {
     for (const sym of ['Am9', 'Cmaj9', 'Ebm9']) {
       const c = parseChord(sym);
       for (const d of Object.values(VOICING_DRILLS)) {
-        if (!tensionMatters(d)) continue;
+        if (!tensionMatters(d) || d.walk || d.id === 'lh-bite') continue; // (a walk plays its shapes in order, colours or not; Monk's three notes are three fixed ones)
         const v = startingVoicing(c, d, drillRange(d, LH_RANGE))!;
         expect(v.map((m) => mod(m - c.root.pc, 12)), `${d.id} ${sym}`).toContain(2);
       }

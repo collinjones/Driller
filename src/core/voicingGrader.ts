@@ -8,7 +8,7 @@ import type { Chord } from './chords';
 import { mod } from './notes';
 import type { TempoMap } from './tempoMap';
 import {
-  checkVoicing, getVoicingDrill, holdsOver, lookahead, LOOKAHEAD, movement, plannedVoicing, repeatVoicing, smoothest, startingVoicing,
+  checkVoicing, getVoicingDrill, holdsOver, isWalkHome, isWalkStep, lookahead, LOOKAHEAD, movement, plannedVoicing, repeatVoicing, smoothest, startingVoicing,
   type Bend, type Range, type VoicingCheck, type VoicingDrill,
 } from './voicings';
 
@@ -57,6 +57,11 @@ export interface VoiceMove {
    * total movement over the next few changes (the closest move would have forced a jump later).
    */
   planned: boolean;
+  /**
+   * A walking drill: within a chord, `ok` when it's one step along, up (1) or down (-1); 0 for a new chord, `ok` in
+   * its home shape (any octave).
+   */
+  step?: 1 | 0 | -1;
 }
 
 export type VoicingVerdict = 'good' | 'wrong' | 'vl' | 'range';
@@ -231,7 +236,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     const lc = local[mod(c, perChorus)];
     const off = chorus * chart.totalBeats;
     // the first change of a later chorus repeats the last one if the form loops onto the same chord
-    const repeat = lc.repeat || (c > 0 && mod(c, perChorus) === 0 && local[perChorus - 1].seg.sym === lc.seg.sym);
+    const repeat = lc.repeat || (!drill.walk && c > 0 && mod(c, perChorus) === 0 && local[perChorus - 1].seg.sym === lc.seg.sym);
     return { c, chorus, startBeat: off + lc.start, endBeat: off + lc.end, chartBeat: lc.start, seg: lc.seg, chord: lc.seg.chord, repeat };
   }
   /** Global change index sounding at a global beat. */
@@ -320,7 +325,17 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
         check = checkVoicing(notes, ch.chord, strict, range, nextOf(c)); // didn't pay: as the drill as written sees it
       }
     }
-    if (prev && check.ok && !bend?.ok) {
+    if (drill.walk) {
+      // a walk: a new chord starts on its home shape, each bar after is one step from the last
+      const m = prev && check.ok && ch.repeat ? movement(prev, notes) : null;
+      if (m) {
+        const to = repeatAt(c, 'plan') ?? notes;
+        move = { prev: prev!, prevChord: ch.chord, moved: m.moved, best: movement(prev!, to)?.moved ?? 0, bestVoicing: to, common: m.common, ok: isWalkStep(prev!, notes, ch.chord, drill, range), planned: false, sameChord: false, step: notes[0]! >= prev![0]! ? 1 : -1 };
+      } else if (check.ok && !ch.repeat) {
+        const home = startingVoicing(ch.chord, drill, range) ?? notes, ok = isWalkHome(notes, ch.chord, drill);
+        move = { prev: notes, prevChord: ch.chord, moved: ok ? 0 : movement(notes, home)?.moved ?? 1, best: 0, bestVoicing: home, common: 0, ok, planned: false, sameChord: false, step: 0 };
+      }
+    } else if (prev && check.ok && !bend?.ok) {
       const m = movement(prev, notes);
       const best = smoothest(prev, ch.chord, strict, range, nextOf(c));
       if (m && best && ch.repeat) {
@@ -388,7 +403,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
       stats.changes++;
       if (!played.has(c)) {
         const ch = change(c);
-        const heldNotes = ch.repeat ? heldFrom(c) : null;
+        const heldNotes = ch.repeat && !drill.walk ? heldFrom(c) : null;
         if (heldNotes && holdsOver(heldNotes, ch.chord, drill)) { // a bar picked in the other form must be re-voiced
           stats.held++;
           const ev: VoicingEvent = { kind: 'voicingHeld', change: ch, notes: heldNotes };
@@ -410,11 +425,11 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     let c = Math.max(firstC, changeAt(map.timeToBeat(t) + ANTICIPATE));
     // Once this chord is voiced (played here, or held from its first bar), look ahead to the next chord:
     // past the rest of a chord held for several bars, which needs nothing new.
-    const voiced = (opts.stopGo && !voicedOk.has(c) ? undefined : played.get(c)) ?? (change(c).repeat ? heldFrom(c) : null);
+    const voiced = (opts.stopGo && !voicedOk.has(c) ? undefined : played.get(c)) ?? (change(c).repeat && !drill.walk ? heldFrom(c) : null);
     let ahead = false;
     if (voiced) {
       let k = c + 1;
-      while (inRange(k) && change(k).repeat) k++;
+      while (inRange(k) && change(k).repeat && !drill.walk) k++; // (a walk moves on every bar)
       if (!inRange(k)) { // nothing after it: keep what you played
         const ch = change(c);
         return { chord: ch.chord, targets: targetsOf(ch.chord), best: voiced, fromPrev: true };
@@ -426,13 +441,13 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     const next = nextOf(c);
     const targets = targetsOf(ch.chord, next);
     const prev = refFor(c);
-    return { chord: ch.chord, next, targets, best: bestFor(c, prev, suggest), fromPrev: !!prev, ahead };
+    return { chord: ch.chord, next, targets, best: (drill.walk && ch.repeat ? repeatAt(c, suggest) : null) ?? bestFor(c, prev, suggest), fromPrev: !!prev, ahead };
   }
 
   /** The voicing suggested for change c from `prev` (none: a starting voicing). */
   function bestFor(c: number, prev: number[] | null, suggest: Suggest): number[] {
     const ch = change(c);
-    return (!prev ? startingVoicing(ch.chord, drill, range, nextOf(c))
+    return (!prev || drill.walk ? startingVoicing(ch.chord, drill, range, nextOf(c))
       : suggest === 'plan' ? plannedVoicing(prev, [ch.chord, ...aheadOf(c)], drill, range)
       : smoothest(prev, ch.chord, drill, range, nextOf(c))?.voicings[0]) ?? [];
   }
@@ -458,7 +473,9 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     while (run > firstC && c - run < 32 && change(run).repeat) run--;
     const home = suggestedAt(run, suggest, depth - 1);
     if (!home.length || !holdsOver(home, change(c).chord, drill)) return null;
-    return repeatVoicing(home, change(c).chord, drill, range, nextOf(c), c - run);
+    // a walk goes on from the voicing before, wherever that got to
+    const before = drill.walk && depth > 0 ? suggestedAt(c - 1, suggest, depth - 1) : undefined;
+    return repeatVoicing(home, change(c).chord, drill, range, nextOf(c), c - run, before);
   }
 
   function upcomingFor(t: number, suggest: Suggest = 'smoothest'): VoicingHint {
@@ -467,7 +484,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     const beat = map.timeToBeat(t) + ANTICIPATE;
     const c = Math.max(firstC, changeAt(beat));
     // from your voicing on the chord now, else from what it suggests there
-    const now = played.get(c) ?? (change(c).repeat ? heldFrom(c) : null) ?? suggestedAt(c, suggest);
+    const now = played.get(c) ?? (change(c).repeat && !drill.walk ? heldFrom(c) : null) ?? suggestedAt(c, suggest);
     // a chord repeated over bars moves between nearby voicings (as the chart's shapes and Auto-play do): the next bar
     // that re-voices it is next; bars that would only hold the voicing are passed over, on to the next chord
     let k = c + 1;
@@ -499,7 +516,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   function nextStop(c: number | null): Change | null {
     const from = c === null ? firstC : c + 1;
     // a chart of one chord, looping, never changes: look no further than a chorus ahead
-    for (let k = from; inRange(k) && k <= from + perChorus; k++) if (!change(k).repeat) return change(k);
+    for (let k = from; inRange(k) && k <= from + perChorus; k++) if (!change(k).repeat || drill.walk) return change(k);
     return null;
   }
 

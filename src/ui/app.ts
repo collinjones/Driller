@@ -20,7 +20,7 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { chartScales, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice } from '../core/scales';
+import { chartScales, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod, simpleName } from '../core/notes';
 import { explainSuggestion, suggestedVoicings } from '../core/autoComp';
@@ -69,7 +69,7 @@ import { keyScale } from '../core/keyScales';
 import { initPhoneMenu, PHONE } from './phoneMenu';
 import { ChordMonitor, degreeStrip } from './monitor';
 import { LessonsPanel } from './lessons';
-import { scorePct, type Lesson } from '../core/lessons';
+import { NO_REHARM, scorePct, whyNotCounted, type Lesson, type RunSetup } from '../core/lessons';
 import { fillIcons, icon, type IconName } from './icons';
 import { getInstrument, INSTRUMENTS, toolFor, type InstrumentId } from '../core/instrument';
 import { initTips, setTipExtra } from './tips';
@@ -133,7 +133,11 @@ export class App {
   session: PracticeSession | null = null;
   /** Lessons and the practice routine (the header's Lessons button and timer). */
   lessons!: LessonsPanel;
+  private strikes = 0;
+  private struck = new Map<number, number>();
   private sessionStartedAt = 0;
+  /** What the run was started with (its slowest tempo; targets on if they ever were), to hold against the lesson. */
+  private runSetup: RunSetup | null = null;
   /** Learned solo (local model server): on/off, the last one fetched (by request), and a fetch in flight. */
   /** Lines · Invented solo from real bars: its controls, the bars, the last solo built. */
   private real!: RealBars;
@@ -262,6 +266,13 @@ export class App {
     // the Targets pill drives the (hidden) checkbox lessons and settings use
     $('hintsBtn').addEventListener('click', () => $('hints').click());
     $('hints').addEventListener('change', () => $('hintsBtn').setAttribute('aria-pressed', String($<HTMLInputElement>('hints').checked)));
+    $('rootBtn').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.settings.showRoot = !this.settings.showRoot;
+      saveSettings(this.settings);
+      this.showRoot();
+    });
+    this.showRoot();
     $('scoreWords').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.scoreWords = !this.settings.scoreWords;
@@ -465,6 +476,7 @@ export class App {
     this.scoreNow = this.scoreSolo ? this.scoreSolo.indexAt(this.session.heardBeat() + 0.02) : -1;
     if (s.mode === 'walking') this.showWalkNeck();
     this.sessionStartedAt = performance.now();
+    this.runSetup = this.runSetupNow(startBeat);
     this.scoreHits.clear();
     this.scoreMarks.clear();
     this.scoreKey = '';
@@ -489,7 +501,7 @@ export class App {
   private runConfig(chart: Chart): RunConfig {
     const s = this.settings;
     return {
-      split: s.runSplit, top: s.runTop, scales: this.scaleChoices(chart), turn: s.runTurn,
+      split: s.runSplit, top: s.runTop, scales: this.runScales(chart), turn: s.runTurn,
       start: s.runStart === 'down' ? -1 : 1, step: s.runNotes === 'quarters' ? 1 : 0.5,
     };
   }
@@ -517,20 +529,25 @@ export class App {
     this.setPhase($('log').children.length ? 'done' : 'idle'); // results stay up until the settings change
     this.keyboard.clearHints();
     this.chartView.clearHighlight();
+    this.showRoot(null);
     $('targets').innerHTML = '';
     $('stepper').hidden = false;
     if (!s.autoUsed) this.lessons.addPractice(performance.now() - this.sessionStartedAt);
     const g = s.grading;
     if (!showSummary || s.autoUsed || g.mode === 'free') return; // auto-play is a demo, Play is free: nothing of yours to sum up
     $('sumReport').innerHTML = '';
-    // the lesson being Practiced: right drill, played to the end, scored as the summary's headline figure
+    // the lesson being Practiced: played as it asks, to the end, scored as the summary's headline figure
     const lesson = this.lessons.activeLesson;
-    if (lesson && this.isLessonSetup(lesson)) {
+    const off = lesson && this.runSetup ? whyNotCounted(lesson, this.runSetup) : null;
+    if (lesson && off !== 'was another drill') {
+      const lh = g.mode === 'line' ? g.lh?.stats : undefined; // Hands together · Targets: both hands count
       const [right, of] = g.mode === 'together' ? [g.run.stats.correct + g.voicing.stats.correct, g.run.stats.played + g.run.stats.missed + g.voicing.stats.played + g.voicing.stats.missed]
-        : [g.grader.stats.correct, g.grader.stats.played + g.grader.stats.missed];
+        : [g.grader.stats.correct + (lh?.correct ?? 0), g.grader.stats.played + g.grader.stats.missed + (lh ? lh.played + lh.missed : 0)];
       const pct = scorePct(right, of);
-      const note = pct === null ? '' : s.finished ? this.lessons.graded(pct)
-        : `<p class="lesson-result"><b>Lesson: ${lesson.title}</b> · play to the end for it to count.</p>`;
+      const note = pct === null ? '' : !s.finished ? `<p class="lesson-result"><b>Lesson: ${lesson.title}</b> · play to the end for it to count.</p>`
+        : off ? `<p class="lesson-result"><b>Lesson: ${lesson.title}</b> · not counted: this run ${off}.</p>`
+          : this.lessons.graded(pct);
+      if (note && g.mode === 'solo' && !g.lh) this.openSummary([], { paragraphs: [], worst: [] }); // the solo has no summary of its own
       if (note) queueMicrotask(() => { if ($<HTMLDialogElement>('summary').open) $('sumText').insertAdjacentHTML('afterbegin', note); });
     }
     if (g.mode === 'line' && g.grader.stats.slots > 0) {
@@ -1011,11 +1028,11 @@ export class App {
     const all = this.suggestions(chart, drill, range, mine);
     const ch = changes[i];
     const next = nextChordOf(changes, i);
-    const why = this.tipTab === 'why';
+    const why = this.tipTab === 'why' && !drill.walk; // a walk's voicing is simply the next step
     if (this.tipAt?.label !== label) this.tipMore = false;
     const tabs = `<div class="ct-tabs" role="tablist">`
       + `<button type="button" role="tab" data-tab="voicing" aria-selected="${!why}">${icon('keys')}<span>Voicing</span></button>`
-      + `<button type="button" role="tab" data-tab="why" aria-selected="${why}" data-tip="Why this voicing: how it ranks against the smoothest move and the others">${icon('dial')}<span>Why</span></button>`
+      + (drill.walk ? '' : `<button type="button" role="tab" data-tab="why" aria-selected="${why}" data-tip="Why this voicing: how it ranks against the smoothest move and the others">${icon('dial')}<span>Why</span></button>`)
       + `<button type="button" class="ct-x" data-close aria-label="Close" title="Close">×</button></div>`;
     let body: string;
     this.tipRows = [];
@@ -1200,7 +1217,7 @@ export class App {
       let rh = '';
       if (show) this.keyboard.showHints({ targets: [], notes: v, label, range: hintWindow(v, range), hand: together ? 'L:' : '' });
       if (together && runsOn(s)) {
-        const sc = this.scaleChoices(chart)[st.seg.index];
+        const sc = this.runScales(chart)[st.seg.index];
         if (sc) {
           if (show) this.keyboard.addHints({ targets: sc.pcs, notes: [], label, range: { lo: s.runSplit, hi: s.runTop }, hand: 'R:' });
           rh = ` · RH: <b>${scaleTitle(chord, sc)}</b> (${scaleSpelling(chord, sc)})`;
@@ -1211,9 +1228,10 @@ export class App {
     }
     if (runsOn(s)) {
       // Lines · Runs: the chord's scale over the run's range, from its root
-      const sc = this.scaleChoices(chart)[st.seg.index];
+      const sc = this.runScales(chart)[st.seg.index];
       if (!sc) return [];
-      const root = s.runSplit + mod(chord.root.pc - s.runSplit, 12);
+      let root = s.runSplit + mod(chord.root.pc - s.runSplit, 12);
+      while (!sc.pcs.includes(mod(root, 12))) root++; // a pentatonic without the root: its next note
       if (show) {
         this.keyboard.showHints({ targets: sc.pcs, notes: [root], label, range: { lo: s.runSplit, hi: s.runTop } });
         $('targets').innerHTML = `${pretty(chord.sym)}: <b>${scaleTitle(chord, sc)}</b> (${scaleSpelling(chord, sc)})`;
@@ -1272,12 +1290,23 @@ export class App {
     this.keyboard.clearHints();
     $('targets').innerHTML = '';
     this.chartView.clearHighlight();
+    this.showRoot(null);
     if (!this.session && (soloOn(this.settings) || this.settings.mode === 'walking')) this.updateScore(); // the score back to the top
     if (this.settings.mode === 'walking') this.showWalkNeck(); // nothing being played: the neck clears
   }
 
   // ---------------------------------------------------------------- now panel + hints
+  /** The root of the chord sounding or stepped to (null: none). */
+  private rootPc: number | null = null;
+  /** The Root pill, and the current chord's root marked on the piano. */
+  private showRoot(pc = this.rootPc): void {
+    this.rootPc = pc;
+    $('rootBtn').setAttribute('aria-pressed', String(this.settings.showRoot));
+    this.piano.markRoot(this.settings.showRoot ? pc : null);
+  }
+
   private showChord(seg: Segment, next: Segment | null): void {
+    this.showRoot(seg.chord.nc ? null : seg.chord.root.pc);
     $('nowChord').textContent = pretty(seg.sym);
     $('nextChord').innerHTML = next && next !== seg ? `next: <b>${pretty(next.sym)}</b>` : '&nbsp;';
     // 13 → alt: what this half of the split dominant asks for
@@ -2185,6 +2214,12 @@ export class App {
     return chartScales(this.full, picks).slice(off, off + chart.segments.length);
   }
 
+  /** The scales a run goes through: the chart's, or on a run of fewer notes (pentatonic, minor 6th, blues) those. */
+  private runScales(chart: Chart): ScaleChoice[] {
+    const all = this.scaleChoices(chart), id = this.settings.exercise;
+    return runsOn(this.settings) && isRunDrill(id) && getRunDrill(id).notes ? all.map((c, i) => runScale(getRunDrill(id).notes, c, chart.segments[i]!.chord, (this.full ?? chart).segments[0]!.chord.root.pc)) : all;
+  }
+
   /** The scale picker under a chord: the scales that fit it, the suggested one marked. */
   private openScalePick(i: number, anchor: HTMLElement): void {
     const chart = this.chart;
@@ -2584,7 +2619,7 @@ export class App {
     this.initRhythmEditor();
     this.initVoicer();
     this.initSections();
-    this.lessons = new LessonsPanel({ apply: (l) => this.applyLesson(l), beforeOpen: () => { $('mixPanel').hidden = true; this.stop(false); } });
+    this.lessons = new LessonsPanel({ apply: (l) => this.applyLesson(l), beforeOpen: () => { $('mixPanel').hidden = true; this.stop(false); }, sound: (notes, ms) => this.playNotes(notes, ms) });
     $<HTMLSelectElement>('midiInput').addEventListener('change', (e) => { this.midi.selected = (e.target as HTMLSelectElement).value; this.showMidiPill(); });
     $<HTMLSelectElement>('midiOutput').addEventListener('change', (e) => {
       s.midiOut = (e.target as HTMLSelectElement).value;
@@ -3005,11 +3040,15 @@ export class App {
     this.showSegs();
   }
 
-  /** Is the sidebar set up for this lesson's drill (the tab, the drill, and Together's left hand)? */
-  private isLessonSetup(l: Lesson): boolean {
-    const s = this.settings, u = l.setup;
-    return s.mode === u.mode && s.exercise === u.drill && (u.mode !== 'together' || s.togetherLh === u.lh)
-      && (u.mode !== 'comping' || s.compHands === 'left');
+  /** The settings a run starts with, as a lesson asks for them. */
+  private runSetupNow(startBeat: number): RunSetup | null {
+    const s = this.settings;
+    if (s.mode !== 'lines' && s.mode !== 'comping' && s.mode !== 'together') return null;
+    return {
+      mode: s.mode, drill: s.exercise, lh: s.togetherLh, preset: s.preset, key: s.key, tempo: s.tempo, choruses: chorusCount(s), hints: s.hints,
+      reharm: { sus: s.sus, tension: s.tension, secondary: s.secondary, minorIv: s.minorIv, domSub: s.domSub, approach: s.approach },
+      feel: s.feel, loop: this.activeLoop() !== null, fromTop: startBeat === 0, stopGo: s.mode === 'comping' && s.stopGo,
+    };
   }
 
   /** Set the sidebar up for a lesson, through its own controls, then wait for Start. */
@@ -3020,8 +3059,9 @@ export class App {
     $({ lines: 'tabLines', comping: 'tabComping', together: 'tabTogether' }[u.mode]).click();
     if (u.mode === 'lines' || u.mode === 'together') $(isRunDrill(u.drill) ? 'lineRuns' : isSoloDrill(u.drill) ? 'lineSolo' : 'lineTargets').click();
     if (u.mode === 'comping') {
-      $('handLeft').click();
-      set('compLevel', getVoicingDrill(u.drill).level);
+      const d = getVoicingDrill(u.drill);
+      $(d.reach === 'wide' ? 'handWide' : 'handLeft').click();
+      set('compLevel', d.level);
     }
     set('exercise', u.drill);
     if (u.mode === 'together' && u.lh) { set('lhLevel', getVoicingDrill(u.lh).level); set('togetherLh', u.lh); }
@@ -3029,8 +3069,17 @@ export class App {
     set('key', u.key);
     set('tempo', String(u.tempo));
     set('choruses', u.choruses);
-    const hints = $<HTMLInputElement>('hints');
-    if (hints.checked !== u.hints) { hints.checked = u.hints; hints.dispatchEvent(new Event('change')); }
+    set('feel', u.feel ?? 'swing');
+    const tick = (id: string, on: boolean) => { const el = $<HTMLInputElement>(id); if (el.checked !== on) { el.checked = on; el.dispatchEvent(new Event('change')); } };
+    tick('hints', u.hints);
+    tick('autoPlay', false); // the player plays it (Auto-play is never graded)
+    if (u.mode === 'comping') {
+      tick('stopGo', false);
+      const r = { ...NO_REHARM, ...u.reharm }; // what the lesson asks for, and nothing left over from before
+      for (const id of ['sus', 'tension', 'secondary', 'minorIv'] as const) tick(id, r[id]);
+      set('domSub', r.domSub);
+      set('approach', r.approach);
+    }
     this.setLoop(null);
     this.finishSetup();
     this.setFeedback({ tone: 'miss', main: l.title, sub: l.goal + ' Press Start or Space when you are ready.', log: '' });
@@ -3584,11 +3633,13 @@ export class App {
     $('fretPosName').dataset.tip = `Position ${at.i + 1} of ${at.boxes.length} up the neck`;
   }
 
-  /** Sound a chord briefly (the Monitor's history), where the player's own notes go. */
-  private playNotes(notes: number[]): void {
+  /** Sound a chord briefly (the Monitor's history, a concept page's examples), where the player's own notes go. A note struck again is let go by its own strike, not the one before. */
+  private playNotes(notes: number[], ms = 900): void {
+    const strike = ++this.strikes;
+    for (const m of notes) this.struck.set(m, strike);
     this.audio.ensure();
     for (const m of notes) if (this.sendMine()) this.midiOut.noteOn(m, 80); else this.audio.monitorOn(m, 80);
-    setTimeout(() => { for (const m of notes) { if (this.sendMine()) this.midiOut.noteOff(m); this.audio.monitorOff(m); } }, 900);
+    setTimeout(() => { for (const m of notes) { if (this.struck.get(m) !== strike) continue; if (this.sendMine()) this.midiOut.noteOff(m); this.audio.monitorOff(m); } }, ms);
   }
 
   /**
@@ -5122,7 +5173,7 @@ export class App {
     const ro = new ResizeObserver(fit);
     // the cards above it too: one shrinking or hiding (the piano roll, in Play) moves the chart up without main resizing
     const main = document.querySelector('main')!;
-    for (const el of [document.querySelector('header')!, main, ...main.children, ...main.querySelector(':scope > .now')!.children]) ro.observe(el);
+    for (const el of [document.querySelector('header')!, $('lessonBar'), main, ...main.children, ...main.querySelector(':scope > .now')!.children]) ro.observe(el);
     fit();
   }
 
@@ -5312,6 +5363,8 @@ export class App {
     if (id === 'soloStyle') this.settings.soloMix = { ...getSoloStyle(this.settings.soloStyle).mix }; // the player's vocabulary
     if (id === 'soloStyle') saveSettings(this.settings);
     if (id === 'soloMix' || id === 'soloSeed' || id === 'soloStyle' || id === 'soloSource') this.showSolo();
+    if (this.runSetup && this.session && id === 'tempo') this.runSetup.tempo = Math.min(this.runSetup.tempo, this.settings.tempo);
+    if (this.runSetup && this.session && id === 'hints' && this.settings.hints) this.runSetup.hints = true;
     if (id === 'tempo') this.session?.setTempo(this.settings.tempo); // heard from the next beat not yet scheduled
     if (id === 'runSplit') { this.keyboard.markSplit(this.settings.runSplit); this.showRange(); }
     if (id === 'runTop') this.showRange();

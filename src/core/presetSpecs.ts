@@ -6,7 +6,7 @@ import { cleanSpec, defaultSpec, type Tone, type Need, type VoicingSpec } from '
 import { VOICING_DRILLS } from './voicings';
 
 /** The rules the builder doesn't have yet, by what a preset leans on. */
-export type MissingRule = 'quality' | 'stack' | 'triad' | 'register' | 'handTones';
+export type MissingRule = 'quality' | 'stack' | 'triad' | 'register' | 'handTones' | 'walk';
 
 export const MISSING_WORDS: Record<MissingRule, string> = {
   quality: 'a choice between tone sets on one chord type',
@@ -14,6 +14,7 @@ export const MISSING_WORDS: Record<MissingRule, string> = {
   triad: 'a triad in the right hand',
   register: 'where in the range it sits',
   handTones: 'a hand playing one of a few tone pairs',
+  walk: 'a shape that moves one step every bar',
 };
 
 export interface PresetSpec {
@@ -123,9 +124,29 @@ export const PRESET_SPECS: Record<string, PresetSpec> = {
     missing: ['register'],
     differs: STACK_DIFFERS,
   },
+  'lh-fourths-scale': {
+    spec: { hands: 1, notes: 3, root: 'any', tones: t('yyyyyy'), kinds: STACK_KINDS, guides: 0, stacks: [[5, 5], [6, 5], [5, 6]], maxSpan: 12, noTopHalf: false, forms: 'built', dominants: 'free' },
+    missing: ['walk'],
+  },
+  'lh-bite': {
+    spec: { hands: 1, notes: 3, root: 'any', tones: t('yyyyyy'), guides: 0, stacks: [[1, 4], [1, 3]], maxSpan: 11, noTopHalf: false, forms: 'built', dominants: 'free' },
+    missing: ['quality'],
+  },
   'wide-so-what': {
     spec: { hands: 2, notes: 5, root: 'any', tones: t('yyyyyy'), kinds: STACK_KINDS, guides: 1, stacks: [[5, 5, 5, 4], [6, 5, 5, 5], [6, 5, 5, 4]], maxSpan: 22, lhNotes: 2, handGap: 6, noTopHalf: false, forms: 'built', dominants: 'free', leeway: 3 },
     missing: [],
+  },
+  'wide-so-what-scale': {
+    spec: { hands: 2, notes: 5, root: 'any', tones: t('yyyyyy'), kinds: STACK_KINDS, guides: 1, stacks: [[5, 5, 5, 4], [5, 5, 5, 3], [6, 5, 5, 3], [5, 5, 6, 3], [5, 6, 5, 3], [6, 5, 5, 5]], maxSpan: 22, lhNotes: 2, handGap: 6, noTopHalf: false, forms: 'built', dominants: 'free', leeway: 3 },
+    missing: ['walk'],
+  },
+  'wide-so-what-inv': {
+    spec: { hands: 2, notes: 5, root: 'any', tones: t('yyyyyy'), kinds: STACK_KINDS, guides: 1, stacks: [[5, 5, 5, 4], [4, 5, 5, 5], [5, 4, 5, 5], [5, 5, 4, 5], [5, 5, 5, 5], [6, 5, 5, 5]], maxSpan: 22, lhNotes: 2, handGap: 6, noTopHalf: false, forms: 'built', dominants: 'free', leeway: 3 },
+    missing: ['walk'],
+  },
+  'wide-fourths-scale': {
+    spec: { hands: 2, notes: 5, root: 'any', tones: t('yyyyyy'), kinds: STACK_KINDS, guides: 0, stacks: [[5, 5, 5, 5], [6, 5, 5, 5], [5, 6, 5, 5], [5, 5, 6, 5], [5, 5, 5, 6]], maxSpan: 24, lhNotes: 2, handGap: 6, noTopHalf: false, forms: 'built', dominants: 'free' },
+    missing: ['walk'],
   },
   'wide-herbie': {
     spec: { hands: 2, notes: 4, root: 'any', tones: t('yyyyyy'), kinds: STACK_KINDS, guides: 1, stacks: [[5, 5, 4], [6, 5, 5], [6, 5, 4], [4, 5, 5]], maxSpan: 17, lhNotes: 0, noTopHalf: false, forms: 'built', dominants: 'free', sus: true },
@@ -145,6 +166,14 @@ export const PRESET_SPECS: Record<string, PresetSpec> = {
     missing: ['register'],
     differs: DROP2_DIFFERS,
   },
+  'wide-drop2-inv': {
+    spec: { hands: 2, notes: 4, root: 'any', tones: t('mmmnnn'), drops: ['drop2'], maxSpan: 19, lhNotes: 1, oneEach: true, noTopHalf: false, noMinor9: false, forms: 'built', dominants: 'natural' },
+    missing: ['walk'],
+  },
+  'wide-drop2-scale': {
+    spec: { hands: 2, notes: 4, root: 'any', tones: t('mmmnnn'), drops: ['drop2'], maxSpan: 19, lhNotes: 1, oneEach: true, noTopHalf: false, noMinor9: false, forms: 'built', dominants: 'natural' },
+    missing: ['walk'],
+  },
   'wide-basie': {
     spec: { hands: 2, notes: 3, root: 'none', tones: t('mymywy'), kinds: BASIE_KINDS, steps: LH_STEPS, maxSpan: 11, lhNotes: 0, noTopHalf: false, oneEach: true, forms: 'built', dominants: 'natural' },
     missing: ['register'],
@@ -154,6 +183,10 @@ export const PRESET_SPECS: Record<string, PresetSpec> = {
     spec: { hands: 2, notes: 4, root: 'none', tones: t('mymmwy'), kinds: ROOTLESS_KINDS, drops: ['drop2', 'drop3'], maxSpan: 20, lhNotes: 0, oneEach: true, noTopHalf: false, noMinor9: false, forms: 'built', dominants: 'free' },
     missing: [],
     differs: ROOTLESS_DIFFERS,
+  },
+  'wide-shells': {
+    spec: { hands: 2, notes: 3, root: 'bottom', tones: t('mnmnnn'), maxSpan: 28, lhNotes: 1, handGap: 24, noTopHalf: false, forms: 'built', dominants: 'natural' },
+    missing: ['register'],
   },
   'wide-spread': {
     spec: { hands: 2, notes: 5, root: 'bottom', tones: t('mymmyy'), maxSpan: 28, lhNotes: 2, handGap: 7, dominants: 'natural', leeway: 3 },
@@ -173,6 +206,10 @@ export const PRESET_SPECS: Record<string, PresetSpec> = {
   'wide-upper': {
     spec: { hands: 2, notes: 5, root: 'none', tones: t('mymyyy'), maxSpan: 24, lhNotes: 2, lh: ['3', '7'], handGap: 9, dominants: 'free', leeway: 3 },
     missing: ['triad', 'quality'],
+  },
+  'wide-upper-thirds': {
+    spec: { hands: 2, notes: 5, root: 'any', tones: t('yyyyyy'), kinds: { dominant: { stacks: [[6, 3, 5, 3]] } }, guides: 0, stacks: [[5, 5, 5, 4]], maxSpan: 24, lhNotes: 2, handGap: 6, noTopHalf: false, forms: 'built', dominants: 'free' },
+    missing: ['walk', 'triad'],
   },
   'wide-neo-soul': {
     spec: { hands: 2, notes: 6, root: 'bottom', tones: t('mymmyy'), kinds: { half: { 9: 'never', 11: 'must', top: ['3', '5', '7', '11'] } }, maxSpan: 30, lhNotes: 2, lh: ['7'], handGap: 7, dominants: 'free', leeway: 4 },

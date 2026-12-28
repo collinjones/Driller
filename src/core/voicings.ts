@@ -2,10 +2,10 @@
 // which valid voicing to suggest. Intervals are "rels": semitones above the chord root (0..11).
 import { bassRel, parseChord, type Chord } from './chords';
 import { mod } from './notes';
+import { getScale, recommendScale } from './scales';
 import {
-  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, neoSoulShapes, neoSoulWideShapes, QUARTAL_3, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
-  closeShapes, plainDominant, resolvesTo, upperTriad, type Shape,
-} from './voicingShapes';
+  bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, neoSoulShapes, neoSoulWideShapes, QUARTAL_3, scaleStacks, stackInversions, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
+  closeShapes, plainDominant, resolvesTo, upperTriad, type Shape, biteShapes, drop2Inversions, drop2Scale, scaleFourths, upperThirds } from './voicingShapes';
 
 export { rootlessColors, rootlessShapes, type Shape } from './voicingShapes';
 
@@ -99,6 +99,12 @@ export interface VoicingDrill {
   bendKinds?: Bend[];
   /** The player freed the A/B form: a chord's picked form doesn't bind. */
   formFree?: boolean;
+  /**
+   * A drill that walks its shapes (So What up the scale): a new chord starts at home, the first of its shapes, and each
+   * bar it goes on takes the next shape up or down (walkVoicing), never the same one held. The scale's order picks the notes:
+   * a colour written in the symbol isn't asked for. The shapes in an octave.
+   */
+  walk?: (chord: Chord) => number;
 }
 
 /** Where the voicings must sit (MIDI, inclusive), and how far the hand can stretch. */
@@ -260,6 +266,16 @@ function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'ta
   return { ...d, shapes, leeway: d.leeway ?? 2, taste: { ...DEFAULT_TASTE, ...d.taste }, ...fromShapes(shapes) };
 }
 
+/** A drill that walks its shapes (five notes in two hands, unless it says), one a bar (see VoicingDrill.walk). */
+function walkDrill(d: Pick<VoicingDrill, 'id' | 'name' | 'description' | 'shapeWord'> & Partial<Pick<VoicingDrill, 'reach' | 'size' | 'maxSpan' | 'level' | 'taste'>>
+  & { shapes: (c: Chord, scale: number[]) => Shape[] }): VoicingDrill {
+  const shapes = (c: Chord): Shape[] => d.shapes(c, getScale(recommendScale(c)).rels);
+  return {
+    level: 'beyond', reach: 'wide', size: 5, maxSpan: 26, taste: { ...DEFAULT_TASTE, centre: 62 }, ...d, shapes, leeway: 0,
+    ...fromShapes(shapes), walk: (c) => shapes(c).length,
+  };
+}
+
 /** A shape drill's required tones (what every shape holds) and colours (the rest), read off its shapes. */
 function fromShapes(shapes: (c: Chord, next?: Chord) => Shape[]): Pick<VoicingDrill, 'required' | 'colors'> {
   const required = (c: Chord, next?: Chord) => {
@@ -369,6 +385,28 @@ const DRILL_LIST: VoicingDrill[] = [
     shapeWord: 'a stack of 4ths',
     taste: { centre: 58, top: 0.4 },
   }),
+  walkDrill({
+    id: 'lh-fourths-scale',
+    name: 'Fourths up the scale · left hand',
+    description: 'Three notes in 4ths moved step by step through the chord\'s scale, a chord a bar: on Dm7, D G C, then E A D, F B E and on up the octave, then back. One 4th in the scale is a tritone, so some of the chords darken. Minor chords start on the root, others on the 3rd.',
+    reach: 'left',
+    size: 3,
+    maxSpan: 12,
+    shapes: (c, scale) => scaleFourths(c, scale, 3),
+    shapeWord: 'three 4ths on this scale',
+  }),
+  shapeDrill({
+    id: 'lh-bite',
+    name: 'Half-step voicings · Thelonious Monk',
+    level: 'beyond',
+    description: 'Three notes with a half step at the bottom and a 3rd over it: small, sharp-edged and never muddy. Cmaj7: B C E. Dm7: E F A. G7: E F A too, now its 13, 7th and 9th. G7alt: B♭ B E♭. Bm7♭5: E F A again. G7♭9: E F A♭ or G A♭ B.',
+    reach: 'left',
+    size: 3,
+    shapes: biteShapes,
+    maxSpan: 11,
+    shapeWord: 'a half step with a 3rd on top',
+    taste: { centre: 60, rough: 0.2 },
+  }),
   shapeDrill({
     id: 'wide-so-what',
     name: '"So What" voicings · Bill Evans, McCoy Tyner',
@@ -381,6 +419,27 @@ const DRILL_LIST: VoicingDrill[] = [
     shapeWord: 'a So What stack',
     leeway: 3,
     taste: { centre: 62 },
+  }),
+  walkDrill({
+    id: 'wide-so-what-scale',
+    name: 'So What up the scale',
+    description: 'The So What shape moved step by step through the chord\'s scale, a chord a bar: on Dm7, D G C F A, then E A D G B, F B E A C and on up the octave, then back down. Every note moves to the next note of the scale, so some 4ths become tritones and some chords bite. Left hand two notes, right hand three. Made for a chord that lasts: try it on 16 bars of minor, major or lydian.',
+    shapes: scaleStacks,
+    shapeWord: 'a So What stack on this scale',
+  }),
+  walkDrill({
+    id: 'wide-so-what-inv',
+    name: 'So What inversions',
+    description: 'One So What chord turned over, a bar at a time: every note moves up to the next of the chord\'s own five notes (Dm7: D G C F A, F A D G C, G C F A D…), up the octave and back. Same five notes, five sounds. Two hands.',
+    shapes: stackInversions,
+    shapeWord: 'an inversion of the So What chord',
+  }),
+  walkDrill({
+    id: 'wide-fourths-scale',
+    name: 'Fourths up the scale · two hands',
+    description: 'Five notes, all in 4ths, moved step by step through the chord\'s scale, a chord a bar: on Cmaj7, E A D G C, then F B E A D and on up the octave, then back. Home is on the chord\'s 3rd: a 6/9 chord. Look for where the tritone falls in each. Left hand two notes, right hand three.',
+    shapes: (c, scale) => scaleFourths(c, scale, 5),
+    shapeWord: 'five notes in 4ths on this scale',
   }),
   shapeDrill({
     id: 'wide-herbie',
@@ -430,6 +489,24 @@ const DRILL_LIST: VoicingDrill[] = [
     shapeWord: 'a drop-2 voicing',
     taste: { centre: 62, top: 0.8 },
   }),
+  walkDrill({
+    id: 'wide-drop2-inv',
+    name: 'Drop 2 inversions',
+    description: 'One chord in drop 2 with each of its notes on top in turn, a bar at a time: the root on top, then the 3rd, the 5th, the 7th (or 6th), and back down. One note in the left hand, three in the right.',
+    size: 4,
+    maxSpan: 19,
+    shapes: drop2Inversions,
+    shapeWord: 'this chord in drop 2',
+  }),
+  walkDrill({
+    id: 'wide-drop2-scale',
+    name: 'Drop 2 up the scale, with diminished',
+    description: 'Block chords under a scale, a chord a bar: the chord itself under its own notes, a diminished 7th under the notes between. On C6 the top goes C D E F G A♭ A B, and the chords are C6 and B°7 by turns. The diminished chord is the V in disguise, so it keeps leaning home. A major 7th plays its 6th.',
+    size: 4,
+    maxSpan: 19,
+    shapes: drop2Scale,
+    shapeWord: 'the chord or its passing diminished in drop 2',
+  }),
   shapeDrill({
     id: 'wide-basie',
     name: 'Stabs · Count Basie',
@@ -453,6 +530,18 @@ const DRILL_LIST: VoicingDrill[] = [
     maxSpan: 20, // drop 3 on a dominant (3 up to 13 over two octaves) is 20 wide
     shapeWord: 'a drop-2 or drop-3 voicing',
     taste: { centre: 62 },
+  }),
+  shapeDrill({
+    id: 'wide-shells',
+    name: 'Shells, 3 notes · two hands',
+    level: 'fundamentals',
+    description: 'Three notes across two hands: the root low in the left hand, the 3rd and 7th in the right, either one on top. At each change the right hand goes to the closest 3rd and 7th: on a ii–V–I one note holds and the other falls a half step.',
+    reach: 'wide',
+    size: 3,
+    shapes: shellShapes,
+    maxSpan: 28,
+    shapeWord: 'the root under the 3rd and 7th',
+    taste: { centre: 58, top: 0.6 },
   }),
   shapeDrill({
     id: 'wide-spread',
@@ -505,6 +594,13 @@ const DRILL_LIST: VoicingDrill[] = [
     shapeWord: 'an upper structure (a pair + a triad)',
     leeway: 3,
     taste: { centre: 62 },
+  }),
+  walkDrill({
+    id: 'wide-upper-thirds',
+    name: 'Upper structures in minor 3rds',
+    description: 'A ♭9 dominant with the 13 comes from the diminished scale, where everything repeats every minor 3rd. So one upper structure gives you four: play it, then move both hands up a minor 3rd, a bar at a time (C13♭9: E B♭ | D♭ G♭ A, then G D♭ | E A C). It is the same chord all the way up.',
+    shapes: upperThirds,
+    shapeWord: 'the upper structure, a minor 3rd along',
   }),
   shapeDrill({
     id: 'wide-neo-soul',
@@ -636,7 +732,7 @@ const RULE_CHORDS_AB = ['Dm7', 'G7', 'Cmaj7'];
 /** The preference rules a drill has that can bend (or be kept, or freed). */
 export function bendableRules(id: string): Bend[] {
   const d = plainDrill(drillBaseId(id));
-  if (!d) return [];
+  if (!d || d.walk) return []; // a walk is its shapes in order: nothing to bend
   const mine = d.id.startsWith('my:');
   return BENDS.filter((k) => k === 'root' ? !mine && !!d.shapes
     : k === 'shape' ? !!d.looseShapes
@@ -1196,7 +1292,8 @@ export const REPEAT_TASTE = 4;
 export const REPEAT_WAVE: readonly number[] = [0, 1, 0, -1];
 export const REPEAT_WAVE_WIDE: readonly number[] = [0, 1, 2, 1, 0, -1, -2, -1];
 
-export function repeatVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: Range, next: Chord | undefined, r: number): number[] {
+export function repeatVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: Range, next: Chord | undefined, r: number, prev?: number[]): number[] {
+  if (drill.walk) return walkVoicing(home, chord, drill, range, r, prev);
   const all = candidates(chord, drill, range, next).filter((c) => !c.pen && c.v.length === home.length);
   if (!all.length) return home;
   const best = Math.min(...all.map((c) => c.cost));
@@ -1213,6 +1310,50 @@ export function repeatVoicing(home: number[], chord: Chord, drill: VoicingDrill,
   let i = at + step;
   if (i < 0 || i >= list.length) i = at - step; // off an end: the other way
   return list[Math.max(0, Math.min(list.length - 1, i))];
+}
+
+/** A walking drill's voicings of a chord in the range, bottom to top: each is one step from its neighbours. */
+export function walkPositions(chord: Chord, drill: VoicingDrill, range: Range): number[][] {
+  return [...candidateVoicings(chord, drill, range)].sort((a, b) => a[0]! - b[0]! || meanOf(a) - meanOf(b));
+}
+
+const indexIn = (list: number[][], v: number[] | undefined): number => (v ? list.findIndex((x) => x.join() === v.join()) : -1);
+
+/** Where a walk starts on a chord: its home shape, the lowest with a step to spare below it. */
+function walkHome(chord: Chord, drill: VoicingDrill, range: Range): number[] | null {
+  const list = walkPositions(chord, drill, range);
+  const at = list.flatMap((v, i) => (isWalkHome(v, chord, drill) ? [i] : []));
+  return list[at.find((i) => i > 0) ?? at[0] ?? 0] ?? null;
+}
+
+/** Whether a voicing is a walk's home shape on the chord, in any octave. */
+export const isWalkHome = (v: number[], chord: Chord, drill: VoicingDrill): boolean =>
+  drill.shapes!(chord)[0]!.rels.every((r, i) => v[i] !== undefined && relOf(v[i]!, chord) === r);
+
+/** Whether two voicings of a walk are one step apart. */
+export function isWalkStep(from: number[], to: number[], chord: Chord, drill: VoicingDrill, range: Range): boolean {
+  const list = walkPositions(chord, drill, range), a = indexIn(list, from), b = indexIn(list, to);
+  return a >= 0 && b >= 0 && Math.abs(a - b) === 1;
+}
+
+/**
+ * Bar `r` of a walk from `home`: up an octave, down to a step below home, and up again (16 bars round, over seven
+ * shapes), always one step a bar. Where the range ends sooner it turns there and goes further down instead. With the
+ * voicing before (`prev`) off that path, the step from it toward the path.
+ */
+function walkVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: Range, r: number, prev?: number[]): number[] {
+  const list = walkPositions(chord, drill, range);
+  let h = indexIn(list, home);
+  if (h < 0) h = indexIn(list, walkHome(chord, drill, range) ?? undefined);
+  if (h < 0 || list.length < 2) return home;
+  const top = Math.min(list.length - 1, h + drill.walk!(chord));
+  const bottom = Math.max(0, Math.min(h, top) - 1 - (h + drill.walk!(chord) - top));
+  const len = top - bottom;
+  const on = (k: number) => { const p = mod(h - bottom + k, 2 * len); return bottom + (p <= len ? p : 2 * len - p); };
+  const p = r > 0 ? indexIn(list, prev) : -1, want = on(r);
+  if (p < 0 || Math.abs(want - p) === 1) return list[want]!;
+  const step = Math.sign(want - p) || Math.sign(on(r + 1) - want);
+  return list[p + step] ?? list[p - step]!;
 }
 
 export interface Smoothest { moved: number; voicings: number[][] }
@@ -1239,6 +1380,7 @@ export function smoothest(prev: number[], chord: Chord, drill: VoicingDrill, ran
 
 /** A sensible first voicing with nothing to move from: good-sounding, centred where the style sits, compact. */
 export function startingVoicing(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): number[] | null {
+  if (drill.walk) return walkHome(chord, drill, range);
   const centre = centreIn(drill, range);
   let best: number[] | null = null;
   let score = Infinity;
@@ -1309,6 +1451,7 @@ export function lookahead(prev: number[], chord: Chord, ahead: Chord[], drill: V
 
 /** The voicing to suggest for `chords[0]`, planning through the rest of `chords`; a starting voicing if there's no `prev`. */
 export function plannedVoicing(prev: number[] | null, chords: Chord[], drill: VoicingDrill, range: Range): number[] | null {
+  if (drill.walk) return walkHome(chords[0]!, drill, range); // a new chord starts at home
   if (!chords.length) return null;
   if (!prev) return startingVoicing(chords[0], drill, range, nextDifferent(chords[0], chords.slice(1)));
   return lookahead(prev, chords[0], chords.slice(1), drill, range).suggestion;

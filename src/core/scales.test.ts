@@ -1,7 +1,7 @@
 import { describe as suite, expect, it } from 'vitest';
 import { parseChartText } from './chart';
 import { parseChord } from './chords';
-import { chartScales, fits, getScale, localKey, parsePicks, pickScale, quality, recommendScale, scaleLabels, scaleNames, scalesFor } from './scales';
+import { chartScales, fits, getScale, localKey, parsePicks, pentatonicOf, pickScale, quality, recommendScale, scaleLabels, scaleNames, scalesFor } from './scales';
 
 const rec = (text: string) => chartScales(parseChartText(text)).map((c) => c.scale.id);
 
@@ -76,5 +76,26 @@ suite('chord scales', () => {
     expect(parsePicks({ a: { 1: { q: 'm7', scale: 'aeolian' }, x: { q: 'm7', scale: 'aeolian' }, 2: { q: 'm7', scale: 'nope' } }, b: 3 }))
       .toEqual({ a: { 1: { q: 'm7', scale: 'aeolian' } } });
     expect(parsePicks(null)).toEqual({});
+  });
+});
+
+suite('modal charts and pentatonics', () => {
+  const ids = (t: string) => chartScales(parseChartText(t)).map((c) => c.scale.id);
+  it('a chart of minor chords alone is Dorian throughout; a minor key still ends Aeolian', () => {
+    expect(new Set(ids('| Dm7 | Dm7 | Ebm7 | Dm7 |'))).toEqual(new Set(['dorian']));
+    expect(ids('| Dm7b5 | G7b9 | Cm7 |')[2]).toBe('aeolian');
+    expect(ids('| Fm7 | Dbmaj7 | Fm7 |')[2]).toBe('aeolian');
+  });
+  const penta = (t: string) => { const c = parseChartText(t); return chartScales(c).map((x, i) => pentatonicOf(x, c.segments[i]!.chord)); };
+  it('one pentatonic, on the 5th of the key, over a whole ii-V-I', () => {
+    const p = penta('| Dm7 | G7 | Cmaj7 |');
+    for (const x of p) { expect([...x.pcs].sort((a, b) => a - b)).toEqual([2, 4, 7, 9, 11]); expect(x.scale.title).toBe('G major pentatonic'); }
+  });
+  it('stays inside every scale it is cut from, and leaves the rest whole', () => {
+    const c = parseChartText('| Dm7b5 | G7alt | Cm(maj7) | F7#11 | Bbmaj7#11 | G7b9 |');
+    const all = chartScales(c), cut = all.map((x, i) => pentatonicOf(x, c.segments[i]!.chord));
+    cut.forEach((x, i) => expect(all[i]!.pcs).toEqual(expect.arrayContaining(x.pcs)));
+    expect(cut.map((x) => x.pcs.length)).toEqual([5, 5, 5, 5, 5, 7]);
+    expect(cut[1]!.scale.title).toBe('Db major pentatonic');
   });
 });

@@ -11,7 +11,7 @@ import { parseFormPicks, type FormPicks } from '../core/formPicks';
 import { ALL_DEVICES, evenMix, mixOf, type Mix } from '../core/licks';
 import { getSoloStyle, isStyle, type StyleId } from '../core/soloStyles';
 import { isAltColour, isApproach, isDomSub, isSplitAt, isTensionWhich, type AltColour, type Approach, type DomSub, type SplitAt, type TensionWhich } from '../core/reharm';
-import { parseProgress, type LessonProgress } from '../core/lessons';
+import { parseChecks, parseProgress, type LessonProgress } from '../core/lessons';
 import { parseProgressions, type SavedProgression } from '../core/progressions';
 import { parseLog, parseRoutine, type PracticeLog, type Routine } from '../core/routine';
 import { isInstrument, toolFor, TOOLS, type InstrumentId, type Tool } from '../core/instrument';
@@ -104,6 +104,7 @@ export interface Settings {
   suggest: 'smoothest' | 'plan'; // Comping: the best-sounding plan a few chords ahead, or the smoothest move (what's graded)
   walking: boolean; // swing only
   stopGo: boolean; // Comping: the band waits at each new chord until you've voiced it
+  showRoot: boolean; // the piano: every key with the current chord's root marked
   chartShapes: boolean; // Comping and Together: each chord's suggested voicing drawn under it on the chart
   /** A phone: the main cards folded to their names (`data-fold` keys: prog, chord, feedback, inst, …). */
   foldedCards: string[];
@@ -180,7 +181,7 @@ export const TIMING_MS = 100;
 
 export const DEFAULTS: Settings = {
   instrument: 'piano', instTabs: {}, mode: 'play', exercise: 'guide-half', lineDrill: 'guide-half', lineRun: 'run-scale', lineKind: 'targets', walkDrill: 'walk-135a', walkMix: null, walkSeed: 1, walkSkip: 2, walkMixSkip: 'each', compDrill: 'lh-guide-pairs', wideDrill: 'wide-drop2', compHands: 'left', runDrill: 'run-scale', togetherLine: 'guide-half', togetherKind: 'runs', togetherLh: 'lh-guide-pairs', runTurn: 'change', runStart: 'up', runNotes: 'eighths', runSplit: 62, runTop: 86, soloMix: getSoloStyle('mix').mix, soloSeed: 1, soloStyle: 'mix', soloEach: 'same', soloSource: 'real', soloTake: 'solo', soloLicks: false, lickCat: '251', lickFilter: {}, lickSort: 'shared', lickProg: '', soloSwing: 1, soloSwingV: 2, soloTight: 0, soloReal: DEFAULT_STITCH_STYLE, soloGen: null, soloLocks: null, scalePicks: {}, formPicks: {}, preset: '251-long', key: 'all', customChart: '', customKey: '', customPlay: 'default', tempo: 100, choruses: '1', loop: null,
-  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: true, stopGo: false, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: true, autoLines: true, autoWalk: true, autoTogether: true, autoOctave: false, tempoSlide: false, autoRhythm: DEFAULT_RHYTHM, bandRhythm: 'mixed', feel: 'swing', drums: { swing: 'sticks', brazilian: 'bossa' }, drumSwing: 2 / 3, spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.5, vComp: 0.5, vDrums: 0.5, vMe: 0.5, vLead: 0.5, leadVoice: 'piano', vLeadVerb: 0.25,
+  cal: 0, split: 0, compLo: 46, compHi: 72, wideLo: 45, wideHi: 84, handSpan: 14, hints: true, suggest: 'plan', walking: true, stopGo: false, showRoot: true, chartShapes: true, chartBig: false, foldedCards: [], cardOrder: [], chartScales: true, chartStitches: true, scoreWords: true, scoreTab: false, ruleModes: {}, strictness: {}, tension: false, tensionOver: false, tensionAlt: 'alt', tensionAt: 'half', tensionWhich: 'resolving', approach: 'off', secondary: false, domSub: 'off', minorIv: false, sus: false, autoPlay: true, autoLines: true, autoWalk: true, autoTogether: true, autoOctave: false, tempoSlide: false, autoRhythm: DEFAULT_RHYTHM, bandRhythm: 'mixed', feel: 'swing', drums: { swing: 'sticks', brazilian: 'bossa' }, drumSwing: 2 / 3, spaceKey: 'pause', midiOut: '', midiOutMine: true, midiOutAuto: true, midiOutVel: 70, monKey: -1, monMode: 'major', monHold: true, monRootless: false, monCsSym: 'G7', audioIn: false, audioDevice: '', audioGate: -48, fretShow: 'box', fretPitch: 'snap', fretSame: 'all', walkSame: 'one', walkScale: 'off', walkNotes: 'all', walkAhead: false, fretWidth: 5, fretBox: -1, openSecs: ['monitor', 'drill'], sideFolded: false, vBass: 0.5, vComp: 0.5, vDrums: 0.5, vMe: 0.5, vLead: 0.5, leadVoice: 'piano', vLeadVerb: 0.25,
 };
 
 const KEY = 'driller-settings';
@@ -309,6 +310,7 @@ export function loadSettings(): Settings {
     s.monRootless = s.monRootless === true;
     if (typeof s.monCsSym !== 'string' || !s.monCsSym.trim()) s.monCsSym = DEFAULTS.monCsSym;
     s.chartScales = s.chartScales !== false;
+    s.showRoot = s.showRoot !== false;
     s.chartBig = s.chartBig === true;
     if (!LEAD_VOICES.some((v) => v.id === s.leadVoice)) s.leadVoice = 'piano';
     s.cardOrder = Array.isArray(s.cardOrder) ? s.cardOrder.filter((k): k is string => typeof k === 'string').slice(0, 20) : [];
@@ -441,6 +443,7 @@ export function saveVoicingSpecs(list: readonly VoicingSpec[]): void {
 
 // Lessons and the practice routine: kept apart from the settings, like the progressions, so a reset never loses them.
 const LESSON_KEY = 'driller-lessons';
+const CHECKS_KEY = 'driller-lesson-checks';
 const ROUTINE_KEY = 'driller-routine';
 const LOG_KEY = 'driller-practice-log';
 
@@ -450,6 +453,8 @@ const loadJson = <T>(key: string, parse: (raw: unknown) => T, fallback: unknown)
 
 export const loadLessonProgress = (): LessonProgress => loadJson(LESSON_KEY, parseProgress, {});
 export const saveLessonProgress = (p: LessonProgress): void => localStorage.setItem(LESSON_KEY, JSON.stringify(p));
+export const loadLessonChecks = (): string[] => loadJson(CHECKS_KEY, parseChecks, []);
+export const saveLessonChecks = (c: readonly string[]): void => localStorage.setItem(CHECKS_KEY, JSON.stringify(c));
 export const loadRoutine = (): Routine => loadJson(ROUTINE_KEY, parseRoutine, null);
 export const saveRoutine = (r: Routine): void => localStorage.setItem(ROUTINE_KEY, JSON.stringify(r));
 export const loadPracticeLog = (): PracticeLog => loadJson(LOG_KEY, parseLog, {});

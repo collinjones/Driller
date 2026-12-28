@@ -40,7 +40,7 @@ export interface AutoCompOptions {
 
 /** The suggestion for chords[0]: a starting voicing, or the planned (or smoothest) move from `from`. */
 function suggestion(from: number[] | null, chords: Chord[], next: Chord | undefined, drill: VoicingDrill, range: Range, suggest: Suggest): number[] {
-  return (!from ? startingVoicing(chords[0], drill, range, next)
+  return (!from || drill.walk ? startingVoicing(chords[0], drill, range, next)
     : suggest === 'plan' ? plannedVoicing(from, chords, drill, range)
     : smoothest(from, chords[0], drill, range, next)?.voicings[0]) ?? [];
 }
@@ -59,7 +59,7 @@ export function suggestedVoicings(chart: Chart, drill: VoicingDrill, range: Rang
   for (let k = 0; k < local.length; k++) {
     const c = changeContext(local, k, out, played, drill);
     if (!(k > 0 && local[k].repeat)) run = k;
-    if (c.held && k > run) out.push(repeatVoicing(played(run) ?? out[run], c.chords[0], drill, range, c.next, k - run));
+    if (c.held && k > run) out.push(repeatVoicing(played(run) ?? out[run], c.chords[0], drill, range, c.next, k - run, c.from!));
     else out.push(c.held ? c.from! : suggestion(c.from, c.chords, c.next, drill, range, suggest));
   }
   return out;
@@ -74,7 +74,7 @@ function changeContext(local: LocalChange[], k: number, out: number[][], played:
   const chordOf = (j: number): Chord => local[mod(j, per)].seg.chord;
   const before = k > 0 ? played(k - 1) ?? out[k - 1] : played(per - 1) ?? null;
   const from = before?.length ? before : null;
-  const repeat = k > 0 ? local[k].repeat : local[per - 1].seg.sym === local[0].seg.sym;
+  const repeat = k > 0 ? local[k].repeat : !drill.walk && local[per - 1].seg.sym === local[0].seg.sym;
   const held = !!(repeat && from && holdsOver(from, chordOf(k), drill));
   const chords = [chordOf(k)];
   for (let j = k + 1; j <= k + LOOKAHEAD; j++) chords.push(chordOf(j));
@@ -112,7 +112,7 @@ export function createAutoComper(o: AutoCompOptions): AutoComper {
   const inRange = (c: number) => c >= 0 && c < total;
   const chordOf = (c: number): Chord => local[mod(c, per)].seg.chord;
   const repeat = (c: number): boolean =>
-    c > 0 && (local[mod(c, per)].repeat || (mod(c, per) === 0 && local[per - 1].seg.sym === local[0].seg.sym));
+    c > 0 && (local[mod(c, per)].repeat || (mod(c, per) === 0 && !drill.walk && local[per - 1].seg.sym === local[0].seg.sym));
 
   const cache = new Map<number, number[]>();
   let done = -1; // every change up to here has its voicing
@@ -127,7 +127,7 @@ export function createAutoComper(o: AutoCompOptions): AutoComper {
       let v: number[];
       if (!repeat(k) || mod(k, per) === 0) run = k; // each chorus waves as the chart's shapes show it
       // a repeated chord moves between the good voicings near the run's first, as the chart's shapes show
-      if (repeat(k) && prev.length && holdsOver(prev, chordOf(k), drill)) v = repeatVoicing(cache.get(run) ?? prev, chordOf(k), drill, range, next, k - run);
+      if (repeat(k) && prev.length && holdsOver(prev, chordOf(k), drill)) v = repeatVoicing(cache.get(run) ?? prev, chordOf(k), drill, range, next, k - run, prev);
       else {
         const chords = [chordOf(k)];
         for (let j = k + 1; j <= k + LOOKAHEAD && inRange(j); j++) chords.push(chordOf(j));

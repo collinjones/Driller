@@ -1,14 +1,20 @@
 // Lessons dialog: the week's routine as a calendar (what to Practice, when, for how long; editable) and the course
-// (lessons from simple to harder, with progress). Picking a lesson sets the sidebar up for it (via the app's hook)
+// (eight stages from simple to harder, their modules as cards; a module's page explains its idea (core/concepts, ui/concepts), then lists its lessons). Picking a lesson sets the sidebar up for it (via the app's hook)
 // and starts a countdown in the header for the block's time. Practice time and graded results come back from the app.
-import { getLesson, LESSON_LEVELS, LESSONS, lessonsAt, nextLesson, passedCount, recordResult, reviewLesson, setPassed, type Lesson, type LessonProgress, type LessonSetup } from '../core/lessons';
+import {
+  currentStage, getLesson, howTo, lessonNumber, LESSONS, moduleOf, MODULES, modulesAt, nextLesson, passedCount, recordResult, reviewLesson, setPassed, STAGES, stageState, toggleCheck,
+  type Lesson, type LessonProgress, type LessonSetup, type Module,
+} from '../core/lessons';
+import { CONCEPTS } from '../core/concepts';
+import { conceptHtml, heardSteps } from './concepts';
+import { getVoicingDrill } from '../core/voicings';
 import { PRESETS } from '../core/presets';
 import {
   addBlock, addMinutes, blockLesson, blockTitle, copyDay, DAY_NAMES, dayMinutes, defaultRoutine, isDone, isoDate, markDone,
   moveBlock, removeBlock, schedule, setStart, streak, updateBlock, weekDates, weekMinutes, type Block, type PracticeLog, type Routine,
 } from '../core/routine';
 import { pretty } from './format';
-import { loadLessonProgress, loadPracticeLog, loadRoutine, saveLessonProgress, savePracticeLog, saveRoutine } from './settings';
+import { loadLessonChecks, loadLessonProgress, loadPracticeLog, loadRoutine, saveLessonChecks, saveLessonProgress, savePracticeLog, saveRoutine } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -24,34 +30,93 @@ const MODE_NAME = { lines: 'Lines', comping: 'Comping', together: 'Hands togethe
 export function setupLine(s: LessonSetup): string {
   const prog = PRESETS.find((p) => p.id === s.preset)?.name ?? s.preset;
   const key = s.key === 'all' ? 'all 12 keys' : s.key === 'default' ? '' : pretty(s.key);
-  return [MODE_NAME[s.mode], prog, key, `${s.tempo} bpm`, s.hints ? '' : 'targets off'].filter(Boolean).join(' · ');
+  return [MODE_NAME[s.mode], prog, key, `${s.tempo} bpm`, ...extras(s), s.hints ? '' : 'targets off'].filter(Boolean).join(' · ');
+}
+
+/** What else a lesson switches on, in words: Reharm, the feel, two hands. */
+function extras(s: LessonSetup): string[] {
+  const r = s.reharm ?? {};
+  return [
+    s.mode === 'comping' && getVoicingDrill(s.drill).reach === 'wide' && 'two hands',
+    r.sus && 'sus before the V', r.domSub === 'tritone' && 'tritone subs', r.domSub === 'backdoor' && 'backdoor V', r.secondary && 'secondary dominants',
+    r.minorIv && 'minor iv', r.tension && '13 → alt', r.approach && r.approach !== 'off' && 'approach chords', s.feel === 'brazilian' && 'Brazilian feel',
+  ].filter((x): x is string => !!x);
 }
 
 interface Active { lessonId: string | null; blockId: string | null; date: string; title: string; endsAt: number }
 
 export class LessonsPanel {
   progress: LessonProgress = loadLessonProgress();
+  /** Self-checks ticked. */
+  checks: string[] = loadLessonChecks();
   routine: Routine = loadRoutine();
   log: PracticeLog = loadPracticeLog();
   private view: 'week' | 'course' = 'week';
+  /** The module whose page is open in the course; null: the overview. */
+  private page: Module | null = null;
+  /** What's being played from a page. */
+  private hearing: number[] = [];
   private week = 0; // weeks from this one
   private editing = false;
   private active: Active | null = null;
   private timer = 0;
   private readonly dlg = $<HTMLDialogElement>('lessons');
 
-  constructor(private readonly hooks: { apply(lesson: Lesson): void; beforeOpen(): void }, private readonly now: () => Date = () => new Date()) {
+  constructor(private readonly hooks: { apply(lesson: Lesson): void; beforeOpen(): void; sound(notes: number[], ms: number): void }, private readonly now: () => Date = () => new Date()) {
     this.wire();
   }
 
   private today(): string { return isoDate(this.now()); }
 
-  open(view: 'week' | 'course' = this.view): void {
+  /** Open the dialog; with a module's id, on its page. */
+  open(view: 'week' | 'course' = this.view, module?: string): void {
     this.hooks.beforeOpen();
     this.view = view;
+    this.page = MODULES.find((m) => m.id === module) ?? null;
     this.week = 0;
     this.render();
-    this.dlg.showModal();
+    if (!this.dlg.open) this.dlg.showModal();
+    this.scrollTo();
+  }
+
+  /** The page of a lesson's module, at that lesson. */
+  showLesson(id: string): void {
+    const l = getLesson(id);
+    if (!l) return;
+    this.open('course', moduleOf(l).id);
+    $('lessonsBody').querySelector(`.lesson[data-lesson="${id}"]`)?.scrollIntoView({ block: 'center' });
+  }
+
+  private scrollTo(stage?: number): void {
+    if (stage) $(`course-st-${stage}`)?.scrollIntoView({ block: 'start' });
+    else $('lessonsBody').scrollTop = 0;
+  }
+
+  /** A module's page, or the overview (at a stage). */
+  private turnTo(module: string | null, stage?: number): void {
+    this.hush();
+    this.page = MODULES.find((m) => m.id === module) ?? null;
+    this.render();
+    this.scrollTo(stage);
+    $('lessonsBody').querySelector<HTMLElement>('.pg-title')?.focus({ preventScroll: true });
+  }
+
+  private hush(): void {
+    this.hearing.forEach((t) => clearTimeout(t));
+    this.hearing = [];
+    for (const b of $('lessonsBody').querySelectorAll('.cp-ex.on')) b.classList.remove('on');
+  }
+
+  /** Play a page's example, or all of a part's in a row, each lit while it sounds. */
+  private hear(module: string, part: number, ex: number | null): void {
+    this.hush();
+    const exs = CONCEPTS[module]?.parts[part]?.ex ?? [], from = ex ?? 0;
+    const cards = [...$('lessonsBody').querySelectorAll(`.cp-ex[data-part="${part}"]`)];
+    const steps = heardSteps(ex === null ? exs : exs.slice(ex, ex + 1));
+    const light = (k: number) => cards.forEach((c, i) => c.classList.toggle('on', i === k));
+    this.hearing = steps.map((s) => window.setTimeout(() => { light(from + s.ex); this.hooks.sound(s.notes, s.ms); }, s.at));
+    const last = steps[steps.length - 1];
+    if (last) this.hearing.push(window.setTimeout(() => light(-1), last.at + last.ms));
   }
 
   // ---------------------------------------------------------------- from the app
@@ -88,6 +153,7 @@ export class LessonsPanel {
     this.active = { lessonId: lesson?.id ?? null, blockId, date, title, endsAt: Date.now() + minutes * 60000 };
     this.dlg.close();
     if (lesson) this.hooks.apply(lesson);
+    this.showDo();
     this.startTimer();
   }
 
@@ -95,6 +161,17 @@ export class LessonsPanel {
     clearInterval(this.timer);
     this.timer = window.setInterval(() => this.renderBar(), 1000);
     this.renderBar();
+  }
+
+  /** Under the strip: what to do on this screen for the lesson, and its idea (folded). Free practice has neither. */
+  private showDo(): void {
+    const l = this.activeLesson;
+    $('lessonBarDo').hidden = !l;
+    if (!l) return;
+    $('lessonBarGoal').textContent = l.goal;
+    $('lessonBarHow').textContent = howTo(l, l.setup.mode === 'comping' && getVoicingDrill(l.setup.drill).reach === 'wide');
+    $('lessonBarIdea').textContent = l.idea;
+    $('lessonBarDo').querySelector('details')!.open = false;
   }
 
   /** The header strip: what's on and how long is left. */
@@ -107,7 +184,7 @@ export class LessonsPanel {
     const up = left === 0;
     bar.classList.toggle('up', up);
     $('lessonBarTitle').textContent = a.title;
-    $('lessonBarTitle').title = this.activeLesson?.goal ?? a.title;
+    $('lessonBarTitle').title = this.activeLesson ? `${this.activeLesson.goal}\n\n${this.activeLesson.idea}` : a.title;
     $('lessonBarTime').textContent = up ? "Time's up" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     $('lessonBarDone').hidden = !a.blockId;
   }
@@ -127,17 +204,19 @@ export class LessonsPanel {
   private wire(): void {
     $('lessonsBtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.open(); });
     $('lessonsClose').addEventListener('click', () => this.dlg.close());
+    this.dlg.addEventListener('close', () => this.hush());
     // A press on the backdrop (outside the dialog's box) closes it.
     this.dlg.addEventListener('pointerdown', (e) => {
       if (e.target !== this.dlg) return;
       const r = this.dlg.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.dlg.close();
     });
-    $('lessonBarTitle').addEventListener('click', () => this.open());
+    $('lessonBarTitle').addEventListener('click', () => { const l = this.activeLesson; if (l) this.showLesson(l.id); else this.open('week'); });
+    $('lessonBarMore').addEventListener('click', () => { const l = this.activeLesson; if (l) this.open('course', moduleOf(l).id); });
     $('lessonBarDone').addEventListener('click', () => this.endActive(true));
     $('lessonBarEnd').addEventListener('click', () => this.endActive(false));
     for (const b of this.dlg.querySelectorAll<HTMLElement>('[data-view]')) {
-      b.addEventListener('click', () => { b.blur(); this.view = b.dataset.view as 'week' | 'course'; this.editing = false; this.render(); });
+      b.addEventListener('click', () => { b.blur(); this.view = b.dataset.view as 'week' | 'course'; this.editing = false; this.turnTo(null); });
     }
     // one listener per kind of event: the content is redrawn after every change
     const body = $('lessonsBody');
@@ -160,7 +239,13 @@ export class LessonsPanel {
       case 'prev': this.week--; break;
       case 'next': this.week++; break;
       case 'thisweek': this.week = 0; break;
-      case 'level': $(`course-lv-${t.dataset.level}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+      case 'page': this.turnTo(id); return;
+      case 'course': this.turnTo(null); return;
+      case 'hear': this.hear(id, +t.dataset.part!, t.dataset.ex === undefined ? null : +t.dataset.ex); return;
+      case 'stage':
+        if (this.page) this.turnTo(null, +t.dataset.stage!);
+        else $(`course-st-${t.dataset.stage}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
       case 'edit': this.editing = !this.editing; break;
       case 'reset': if (confirm('Put the routine back to the default week? Your own blocks and times are replaced.')) { this.saveRoutine(defaultRoutine()); return; } break;
       case 'add': this.saveRoutine(addBlock(this.routine, day)); return;
@@ -194,6 +279,7 @@ export class LessonsPanel {
     const day = +(t.dataset.day ?? -1);
     const id = t.dataset.id ?? '';
     switch (t.dataset.act) {
+      case 'check': this.checks = toggleCheck(this.checks, id); saveLessonChecks(this.checks); break;
       case 'tick': this.log = markDone(this.log, t.dataset.date!, id, (t as HTMLInputElement).checked); savePracticeLog(this.log); break;
       case 'start': this.saveRoutine(setStart(this.routine, day, t.value)); return;
       case 'what': this.saveRoutine(updateBlock(this.routine, day, id, { what: t.value })); return;
@@ -212,7 +298,7 @@ export class LessonsPanel {
   // ---------------------------------------------------------------- drawing
   render(): void {
     for (const b of this.dlg.querySelectorAll<HTMLElement>('[data-view]')) b.setAttribute('aria-selected', String(b.dataset.view === this.view));
-    $('lessonsBody').innerHTML = this.view === 'week' ? this.weekHtml() : this.courseHtml();
+    $('lessonsBody').innerHTML = this.view === 'week' ? this.weekHtml() : this.page ? this.pageHtml(this.page) : this.courseHtml();
   }
 
   private weekHtml(): string {
@@ -267,7 +353,7 @@ export class LessonsPanel {
     const whatOpts = (v: string) => {
       const o = (val: string, label: string) => `<option value="${val}"${val === v ? ' selected' : ''}>${esc(label)}</option>`;
       return o('next', 'Next lesson') + o('review', 'Review') + o('free', 'Free practice')
-        + LESSON_LEVELS.map((lv) => `<optgroup label="${lv.level} · ${esc(lv.name)}">${lessonsAt(lv.level).map((l) => o(l.id, l.title)).join('')}</optgroup>`).join('');
+        + MODULES.map((m) => `<optgroup label="${m.id} ${esc(m.name)}">${m.lessons.map((id) => getLesson(id)!).map((l) => o(l.id, `${lessonNumber(l)} ${l.title}`)).join('')}</optgroup>`).join('');
     };
     const days = DAY_NAMES.map((n, j) => (j === i ? '' : `<option value="${j}">${n}</option>`)).join('');
     let h = `<div class="cal-day"><div class="cal-dh"><b>${DAY_NAMES[i]!.slice(0, 3)}</b></div>
@@ -290,63 +376,96 @@ export class LessonsPanel {
     return h;
   }
 
-  /** The course: a rail of levels to jump between, the lesson to play now, then every level's lessons as rows. */
+  /** The rail: overall progress, then each stage with its own; on a module's page, its stage's modules under it. */
+  private railHtml(page?: Module): string {
+    const p = this.progress, n = passedCount(p), current = currentStage(p, this.checks);
+    let rail = `<div class="cr-total"><div class="cr-total-n"><b>${n}</b> / ${LESSONS.length}</div><div class="help">lessons passed</div>
+      <div class="course-bar"><span style="width:${(100 * n) / LESSONS.length}%"></span></div></div><nav class="cr-levels" aria-label="Stages">`;
+    for (const st of STAGES) {
+      const { passed, required, ticked, done } = stageState(st, p, this.checks);
+      const left = st.checks.length - ticked;
+      rail += `<button type="button" class="cr-level ${done ? 'done' : st === current ? 'current' : ''}" data-act="stage" data-stage="${st.stage}">
+        <span class="lv-num">${done ? '✓' : st.stage}</span>
+        <span class="cr-name">${esc(st.name)}<span class="cr-sub">${passed}/${required}${passed === required && left ? ` · ${left} to tick` : ''}</span></span></button>`;
+      if (page?.stage === st.stage) rail += `<div class="cr-mods">${modulesAt(st.stage).map((m) => `<button type="button" class="cr-mod" data-act="page" data-id="${m.id}"${m === page ? ' aria-current="page"' : ''}><span class="md-num">${m.id}</span> ${esc(m.name)}</button>`).join('')}</div>`;
+    }
+    return rail + '</nav>';
+  }
+
+  /** The course: a rail of stages to jump between, the lesson to play now, then every stage's modules as cards (each opens its page) and its self-checks. */
   private courseHtml(): string {
     const p = this.progress;
-    const n = passedCount(p);
     const next = nextLesson(p);
     const review = reviewLesson(p);
-    const num = (l: Lesson) => `${l.level}.${lessonsAt(l.level).indexOf(l) + 1}`;
-    const levelName = (l: Lesson) => LESSON_LEVELS.find((lv) => lv.level === l.level)?.name ?? '';
-
-    // the rail: overall progress, then each level with its own
-    let rail = `<div class="cr-total"><div class="cr-total-n"><b>${n}</b> / ${LESSONS.length}</div><div class="help">lessons passed</div>
-      <div class="course-bar"><span style="width:${(100 * n) / LESSONS.length}%"></span></div></div><nav class="cr-levels" aria-label="Levels">`;
-    for (const lv of LESSON_LEVELS) {
-      const ls = lessonsAt(lv.level);
-      const done = ls.filter((l) => p[l.id]?.passed).length;
-      const state = done === ls.length ? 'done' : next?.level === lv.level ? 'current' : '';
-      rail += `<button type="button" class="cr-level ${state}" data-act="level" data-level="${lv.level}">
-        <span class="lv-num">${done === ls.length ? '✓' : lv.level}</span>
-        <span class="cr-name">${esc(lv.name)}<span class="cr-sub">${done}/${ls.length} passed</span></span></button>`;
-    }
-    rail += '</nav>';
 
     // what to play now
     const card = (kind: 'next' | 'review', l: Lesson, label: string) => `<div class="cr-pick ${kind}">
-      <div class="cr-pick-label">${label} <span>· ${num(l)} ${esc(levelName(l))}</span></div>
+      <div class="cr-pick-label">${label} <span>· ${lessonNumber(l)} ${esc(moduleOf(l).name)}</span></div>
       <div class="cr-pick-title">${esc(l.title)}</div>
       <div class="cr-pick-goal">${esc(l.goal)}</div>
+      ${kind === 'next' ? `<div class="cr-pick-idea"><b>The idea</b>${esc(l.idea)}</div>` : ''}
       <div class="cr-pick-foot">${setupChips(l)}<span class="spacer"></span>
+ <button type="button" data-act="page" data-id="${moduleOf(l).id}">Learn it</button>
         <button type="button" class="${kind === 'next' ? 'primary' : ''}" data-act="golesson" data-id="${l.id}">▶ Practice</button></div>
     </div>`;
     let main = '<div class="cr-picks">';
-    main += next ? card('next', next, 'Up next') : '<div class="cr-pick next"><div class="cr-pick-label">Course complete</div><div class="cr-pick-title">Every lesson passed</div><div class="cr-pick-goal">Keep them fresh with the review pick, or set your own blocks in the Routine.</div></div>';
+    main += next ? card('next', next, 'Up next') : '<div class="cr-pick next"><div class="cr-pick-label">Lessons complete</div><div class="cr-pick-title">Every lesson passed</div><div class="cr-pick-goal">Keep them fresh with the review pick, or set your own blocks in the Routine.</div></div>';
     if (review && review !== next) main += card('review', review, 'Review');
     main += '</div>';
 
-    // every level, in order
-    for (const lv of LESSON_LEVELS) {
-      const ls = lessonsAt(lv.level);
-      const done = ls.filter((l) => p[l.id]?.passed).length;
-      main += `<section class="course-level" id="course-lv-${lv.level}">
-        <header><span class="lv-num">${lv.level}</span><div><h3>${esc(lv.name)}</h3><p class="help">${esc(lv.blurb)}</p></div>
-          <span class="cl-count${done === ls.length ? ' done' : ''}">${done}/${ls.length}</span></header><ol class="course-list">`;
-      for (const l of ls) {
-        const r = p[l.id];
-        const state = r?.passed ? 'passed' : l === next ? 'next' : r ? 'tried' : '';
-        const status = r?.passed ? 'Passed' : l === next ? 'Up next' : r ? 'Not yet passed' : 'Not tried';
-        main += `<li class="lesson ${state}">
-          <span class="ls-mark" title="${status}" aria-label="${status}">${r?.passed ? '✓' : num(l)}</span>
-          <div class="ls-main"><b>${esc(l.title)}</b><div class="ls-goal">${esc(l.goal)}</div>${setupChips(l)}</div>
-          ${scoreHtml(l, r)}
-          <div class="ls-acts"><button type="button" class="${state === 'next' ? 'primary' : ''}" data-act="golesson" data-id="${l.id}">▶ Practice</button>
-            <button type="button" class="link" data-act="pass" data-id="${l.id}" title="${r?.passed ? 'Count it as not passed yet' : 'Already know this one? Count it as passed'}">${r?.passed ? 'Unmark' : 'Mark passed'}</button></div>
-        </li>`;
+    // every stage, in order
+    main += '<p class="help cr-open">Open a module to read its idea and hear it, then practice its lessons. Any order is fine.</p>';
+    for (const st of STAGES) {
+      const { passed, required, done } = stageState(st, p, this.checks);
+      main += `<section class="course-level" id="course-st-${st.stage}">
+        <div class="cl-head"><span class="lv-num">${st.stage}</span><div><h3>${esc(st.name)}</h3><p class="help">${esc(st.blurb)}</p></div>
+          <span class="cl-count${done ? ' done' : ''}">${passed}/${required}</span></div>`;
+      main += '<div class="md-grid">';
+      for (const m of modulesAt(st.stage)) {
+        const { got, need } = this.moduleCount(m), at = !!next && m.lessons.includes(next.id);
+        main += `<button type="button" class="md-card${at ? ' next' : ''}${got === need ? ' done' : ''}" data-act="page" data-id="${m.id}">
+          <span class="md-top"><span class="md-num">${m.id}</span><span class="md-count">${got === need ? '✓ ' : ''}${got}/${need}</span></span>
+          <b>${esc(m.name)}</b><span class="md-lead">${esc(CONCEPTS[m.id]!.lead)}</span>
+          <span class="md-foot">${m.lessons.length} lessons${at ? ' · <em>up next</em>' : ''}</span></button>`;
       }
-      main += '</ol></section>';
+      main += '</div>';
+      main += `<div class="st-checks"><b>Move on when this is true (tick it yourself: the app can’t hear it)</b>${st.checks.map((c) =>
+        `<label><input type="checkbox" data-act="check" data-id="${c.id}"${this.checks.includes(c.id) ? ' checked' : ''}> ${esc(c.text)}</label>`).join('')}</div></section>`;
     }
-    return `<div class="course"><aside class="cr-rail">${rail}</aside><div class="cr-main">${main}</div></div>`;
+    return `<div class="course"><div class="cr-rail">${this.railHtml()}</div><div class="cr-main">${main}</div></div>`;
+  }
+
+  /** Required lessons passed in a module, as the stage counts them. */
+  private moduleCount(m: Module): { got: number; need: number } {
+    const need = m.lessons.filter((id) => getLesson(id)!.required);
+    return { got: need.filter((id) => this.progress[id]?.passed).length, need: need.length };
+  }
+
+  /** One module: its idea explained, then its lessons. */
+  private pageHtml(m: Module): string {
+    const st = STAGES.find((x) => x.stage === m.stage)!, i = MODULES.indexOf(m), next = nextLesson(this.progress);
+    const step = (to: Module | undefined, cls: string, label: string) => to
+      ? `<button type="button" class="pg-step ${cls}" data-act="page" data-id="${to.id}"><span>${label}</span><b>${to.id} ${esc(to.name)}</b></button>` : '<span></span>';
+    return `<div class="course"><div class="cr-rail">${this.railHtml(m)}</div><article class="cr-main md-page">
+      <nav class="pg-crumb" aria-label="Where you are"><button type="button" class="link" data-act="course">All lessons</button> <span>›</span> <button type="button" class="link" data-act="stage" data-stage="${st.stage}">${st.stage} ${esc(st.name)}</button></nav>
+      <h3 class="pg-title" tabindex="-1"><span class="md-num">${m.id}</span> ${esc(m.name)}</h3>
+      ${conceptHtml(m.id, CONCEPTS[m.id]!)}
+      <section class="pg-lessons"><h4>Practice it</h4><ol class="course-list">${m.lessons.map((id) => this.lessonHtml(getLesson(id)!, next)).join('')}</ol></section>
+      <nav class="pg-steps" aria-label="Other modules">${step(MODULES[i - 1], 'prev', '← Before')}${step(MODULES[i + 1], 'next', 'After →')}</nav>
+    </article></div>`;
+  }
+
+  private lessonHtml(l: Lesson, next: Lesson | null): string {
+    const r = this.progress[l.id];
+    const state = r?.passed ? 'passed' : l === next ? 'next' : r ? 'tried' : '';
+    const status = r?.passed ? 'Passed' : l === next ? 'Up next' : r ? 'Not yet passed' : 'Not tried';
+    return `<li class="lesson ${state}" data-lesson="${l.id}">
+      <span class="ls-mark" title="${status}" aria-label="${status}">${r?.passed ? '✓' : lessonNumber(l)}</span>
+      <div class="ls-main"><b>${esc(l.title)}</b>${l.required ? '' : ' <span class="ls-opt">optional</span>'}<div class="ls-goal">${esc(l.goal)}</div>${setupChips(l)}<details class="ls-idea"><summary>The idea</summary><p>${esc(l.idea)}</p></details></div>
+      ${scoreHtml(l, r)}
+      <div class="ls-acts"><button type="button" class="${state === 'next' ? 'primary' : ''}" data-act="golesson" data-id="${l.id}">▶ Practice</button>
+        <button type="button" class="link" data-act="pass" data-id="${l.id}" title="${r?.passed ? 'Count it as not passed yet' : 'Already know this one? Count it as passed'}">${r?.passed ? 'Unmark' : 'Mark passed'}</button></div>
+    </li>`;
   }
 }
 
@@ -357,7 +476,7 @@ function setupChips(l: Lesson): string {
   const chip = (cls: string, label: string, v: string) => `<span class="ls-chip ${cls}" title="${label}">${esc(v)}</span>`;
   return `<div class="ls-chips">${chip(`m-${s.mode}`, 'Tab', MODE_NAME[s.mode])}${chip('', 'Changes', prog)}`
     + (s.key === 'default' ? '' : chip('', 'Key', s.key === 'all' ? 'All 12 keys' : `Key of ${pretty(s.key)}`))
-    + chip('', 'Tempo', `${s.tempo} bpm`) + chip('', 'Time to spend', `${l.minutes} min`)
+    + chip('', 'Tempo', `${s.tempo} bpm`) + extras(s).map((x) => chip('', 'Set up with', x)).join('') + chip('', 'Time to spend', `${l.minutes} min`)
     + (s.hints ? '' : chip('off', 'Show targets', 'Targets off')) + '</div>';
 }
 

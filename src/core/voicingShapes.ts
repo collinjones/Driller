@@ -206,6 +206,112 @@ export const SO_WHAT: Stack[] = [
   { name: 'tritone + 4ths + 3rd', steps: [6, 5, 5, 4] },
 ];
 
+/**
+ * So What moved along a scale: 4th, 4th, 4th, 3rd counted in scale steps, from each note of the chord's seven-note scale
+ * (up C major: D G C F A, E A D G B, F B E A C…; some 4ths come out a tritone, some top 3rds minor). `home` is where the
+ * plain shape (three perfect 4ths, a major 3rd) suits the chord: on a minor 7th's root, a major 7th's 3rd, a lydian
+ * chord's 7th. The first shape is home's, then up from there. No seven-note scale (diminished, whole tone): the
+ * five-note fallback, inverted.
+ */
+export function scaleStacks(c: Chord, scale: number[]): Shape[] {
+  if (scale.length !== 7) return stacksOn(fallbackShapes(c, 5)[0]!.rels, () => '');
+  const from = (i: number) => [0, 3, 6, 9, 11].map((k) => scale[(i + k) % 7]!);
+  const plain = (rels: number[]) => stackSteps(rels).join() === '5,5,5,4';
+  const starts = [...(c.flags.s11 ? [c.seventh] : []), 0, c.third, 7, c.seventh, ...scale];
+  const home = Math.max(0, scale.indexOf(starts.find((r) => scale.includes(r) && plain(from(scale.indexOf(r)))) ?? 0));
+  return scale.map((_, k) => {
+    const rels = from((home + k) % 7), steps = stackSteps(rels);
+    const name = plain(rels) ? 'So What' : `${steps.includes(6) ? 'tritone, ' : ''}${steps[3] === 4 ? 'major' : 'minor'} 3rd on top`;
+    return { name, rels, primary: k === 0, gaps: [0, 0, 0, 0] };
+  });
+}
+
+/** The home So What chord turned over: every note moves up to the next of its own five (D G C F A, F A D G C…). */
+export function stackInversions(c: Chord, scale: number[]): Shape[] {
+  return stacksOn(scaleStacks(c, scale)[0]!.rels, (k) => (k ? `inversion ${k}` : 'So What'));
+}
+
+/**
+ * Pure 4ths moved along a scale, counted in its steps (`size` notes, a 4th = three steps apart: up C major E A D G C, F B E
+ * A D…). Home is on the chord's 3rd, or its root for a small stack on a minor 7th (D G C). No seven-note scale: the
+ * fallback shape, inverted.
+ */
+export function scaleFourths(c: Chord, scale: number[], size: number): Shape[] {
+  if (scale.length !== 7) return stacksOn(fallbackShapes(c, size)[0]!.rels, () => '');
+  const home = Math.max(0, scale.indexOf(size === 3 && c.type === 'm7' ? 0 : c.third));
+  return scale.map((_, k) => {
+    const rels = Array.from({ length: size }, (_x, i) => scale[(home + k + 3 * i) % 7]!);
+    return { name: stackSteps(rels).includes(6) ? '4ths, one a tritone' : '4ths', rels, primary: k === 0, gaps: rels.slice(1).map(() => 0) };
+  });
+}
+
+/** A chord's four tones, for block chords: a major 7th plays its 6th; altered 5ths, the lower one. */
+const blockTones = (c: Chord): number[] => [0, c.third, Math.min(...c.fifths), c.type === 'maj7' && !c.fifths.includes(8) ? 9 : c.seventh];
+
+/** Drop 2 of the close four-note chord on step `k` of `set`, its notes `by` steps apart: the second from the top goes down an octave. */
+const drop2At = (set: number[], k: number, by: number): number[] => [2, 0, 1, 3].map((i) => set[(k + i * by) % set.length]!);
+
+/** The four inversions of a chord in drop 2, by the note on top: the root on top first, then the next tone up. */
+export function drop2Inversions(c: Chord): Shape[] {
+  const set = [0, c.third, c.fifths[0]!, c.seventh].sort((a, b) => a - b);
+  return set.map((_, k) => {
+    const rels = drop2At(set, (k + 1) % 4, 1);
+    return { name: k ? `drop 2, ${['', '3rd', '5th', c.isSixth ? '6th' : '7th'][k]} on top` : 'drop 2, root on top', rels, primary: k === 0, gaps: [0, 0, 0] };
+  });
+}
+
+/**
+ * Drop 2 up an eight-note scale: the chord under its own notes, and between them the diminished 7th that is its V7♭9
+ * without the root (C6 and B°7 by turns: C D E F G A♭ A B on top). Home has the root on top.
+ */
+export function drop2Scale(c: Chord): Shape[] {
+  const at = c.third === 5 ? 7 : 0; // a sus chord is its ii's minor 7th: G7sus, Dm7
+  const tones = at ? [0, 3, 7, 10] : blockTones(c);
+  const between = tones.includes(8) ? [2, 5, 9, 11] : [2, 5, 8, 11];
+  const set = tones.flatMap((r, i) => [r, between[i]!]).map((r) => mod(r + at, 12));
+  return set.map((_, k) => ({
+    name: k % 2 ? 'diminished, passing' : 'drop 2', rels: drop2At(set, (k + 2) % 8, 2), primary: k === 0, gaps: [0, 0, 0],
+  }));
+}
+
+/** An upper structure on a ♭9 dominant (♯iv minor: 3 ♭7 | ♭9 ♯11 13) moved up in minor 3rds: all four are the same chord. Others: their So What stack, inverted. */
+export function upperThirds(c: Chord, scale: number[]): Shape[] {
+  if (!c.dominant || c.third !== 4) return stackInversions(c, scale);
+  return [0, 3, 6, 9].map((k) => ({
+    name: k ? `up ${k / 3} minor 3rd${k > 3 ? 's' : ''}` : '♯iv minor triad', rels: [4, 10, 1, 6, 9].map((r) => (r + k) % 12), primary: k === 0, gaps: [0, 0, 0, 0],
+  }));
+}
+
+/**
+ * Thelonious Monk's three-note left hand: a half step at the bottom and a 3rd over it, no root on most chords. Major 7 R 3;
+ * minor 9 ♭3 5; dominant 13 ♭7 9; altered ♯9 3 ♭13; half-diminished 11 ♭5 ♭7; ♭9 dominant 13 ♭7 ♭9 or R ♭9 3.
+ */
+export function biteShapes(c: Chord): Shape[] {
+  const S = (...all: number[][]): Shape[] => all.map((rels, i) => ({ name: 'half step + 3rd', rels, primary: i === 0, gaps: [0, 0] }));
+  const f = c.flags;
+  switch (c.type) {
+    case 'maj7': case '6': return S([11, 0, 4]);
+    case 'm7': case 'm6': case 'mMaj7': return S([2, 3, 7]);
+    case 'm7b5': return S([5, 6, 10]);
+    case 'dim7': return S([2, 3, 6]);
+    case 'aug': case '7#5': return S([3, 4, 8]);
+    case '7':
+      if (c.third === 5) return S([9, 10, 2]);
+      if (f.alt || f.b13) return S([3, 4, 8]);
+      if (f.b9) return S([9, 10, 1], [0, 1, 4]);
+      if (f.s9) return S([3, 4, 7]);
+      return S([9, 10, 2]);
+  }
+}
+
+const stackSteps = (rels: number[]): number[] => rels.slice(1).map((r, i) => mod(r - rels[i]!, 12));
+
+/** A five-note stack and its inversions, each note moving up to the next of the five. */
+function stacksOn(rels: number[], name: (k: number) => string): Shape[] {
+  const set = [...rels].sort((a, b) => a - b);
+  return set.map((_, k) => ({ name: name(k), rels: rels.map((r) => set[(set.indexOf(r) + k) % set.length]!), primary: k === 0, gaps: rels.slice(1).map(() => 0) }));
+}
+
 /** Herbie Hancock: fourths with a 3rd on top, and tritone-plus-fourths on dominants. */
 export const HERBIE: Stack[] = [
   { name: '4ths + 3rd', steps: [5, 5, 4] },

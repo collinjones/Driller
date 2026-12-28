@@ -215,11 +215,11 @@ export interface AutoRunOptions {
 
 /** Hands together's right hand: the run from its suggested start (the chord root at the range's edge), as graded. */
 export function createAutoRun(o: AutoRunOptions): AutoLine {
-  const group = getRunDrill(o.drillId).group;
+  const { group, alternate } = getRunDrill(o.drillId);
   let st: RunState | null = null;
   return lazyLine(o.chart, o.step, o.choruses, o.swing, (prev, seg) => {
     st = !st || prev === null ? startRun(runStartNote(seg.chord.root.pc, o.start, o.lo, o.hi, group, o.scales[seg.index].pcs), o.start, seg.sym)
-      : nextRun(st, { pcs: o.scales[seg.index].pcs, sym: seg.sym, group, turn: o.turn, lo: o.lo, hi: o.hi });
+      : nextRun(st, { pcs: o.scales[seg.index].pcs, sym: seg.sym, group, alternate, turn: o.turn, lo: o.lo, hi: o.hi });
     return st.note;
   });
 }

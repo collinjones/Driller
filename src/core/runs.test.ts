@@ -84,3 +84,15 @@ suite('runs', () => {
     expect(line('run-sevenths', 60, [{ sym: 'C', pcs: C_MAJOR }], 8, { hi: 96 })).toEqual([60, 64, 67, 71, 62, 65, 69, 72]);
   });
 });
+
+suite('pentatonic runs', () => {
+  const G_PENTA = [7, 9, 11, 2, 4];
+  it('skip the gaps, on through the changes', () => {
+    expect(line('run-penta', 62, [{ sym: 'Dm7', pcs: G_PENTA }, { sym: 'G7', pcs: G_PENTA }], 4)).toEqual([62, 64, 67, 69, 71, 74, 76, 79]);
+    expect(line('run-penta-fours', 62, [{ sym: 'Dm7', pcs: G_PENTA }], 8)).toEqual([62, 64, 67, 69, 64, 67, 69, 71]);
+  });
+  it('start inside the scale when it lacks the root', () => {
+    expect(runStartNote(0, 1, 60, 84, [0], G_PENTA)).toBe(62);
+    expect(runStartNote(0, -1, 60, 84, [0], G_PENTA)).toBe(83);
+  });
+});

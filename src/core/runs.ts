@@ -11,6 +11,10 @@ export interface RunDrill {
   description: string;
   /** Scale steps of each note of a group above its first (going up; mirrored going down). Negative: below it. */
   group: number[];
+  /** Fewer notes than each chord's scale: a set picked out of it, or for the chord (core/scales `runScale`). */
+  notes?: 'pentatonic' | 'minor6' | 'blues';
+  /** Each group goes the other way from the last, starting a step on from its last note (up one mode, down the next). */
+  alternate?: boolean;
 }
 
 export const RUN_DRILLS: RunDrill[] = [
@@ -33,6 +37,34 @@ export const RUN_DRILLS: RunDrill[] = [
   {
     id: 'run-sevenths', name: 'Broken 7th chords', group: [0, 2, 4, 6],
     description: 'A 7th chord on every step of the scale, broken (C E G B, D F A C…), mirrored coming down. A new chord or the edge of your range starts the next one a step on from the last note.',
+  },
+  {
+    id: 'run-penta', name: 'Pentatonic', group: [0], notes: 'pentatonic',
+    description: 'Five notes of each chord\'s scale: the major pentatonic on the 5th of the key (G A B D E over all of Dm7 G7 Cmaj7), or the one inside a melodic minor chord\'s scale. A chord whose scale holds no pentatonic, like a ♭9 dominant, takes its whole scale.',
+  },
+  {
+    id: 'run-penta-fours', name: 'Pentatonic in fours', group: [0, 1, 2, 3], notes: 'pentatonic',
+    description: 'Four notes up the pentatonic from each of its steps (G A B D, A B D E…), coming down the same way. A new chord, or the edge of your range, starts the next four a step on from the last note.',
+  },
+  {
+    id: 'run-modes', name: 'Up one mode, down the next', group: [0, 1, 2, 3, 4, 5, 6, 7], alternate: true,
+    description: 'An octave up from one note of the scale, then an octave down from the next note, up from the one after (C up to C, D down to D, E up to E…). A bar of eighths each. Every note of the scale gets its turn at the start, the turn and the end. Made for a chord that lasts.',
+  },
+  {
+    id: 'run-fours', name: 'Scale in fours', group: [0, 1, 2, 3],
+    description: 'Four notes up from every step of the scale (C D E F, D E F G…), coming down the same way (C B A G, B A G F…).',
+  },
+  {
+    id: 'run-thirds-turn', name: 'Scale in 3rds, turning', group: [0, 2, 3, 1],
+    description: '3rds that go up, then down (C E F D, E G A F…): the same pairs as scales in 3rds, but every other one turned over, so the line curls.',
+  },
+  {
+    id: 'run-minor6', name: 'Minor 6th, four notes', group: [0], notes: 'minor6',
+    description: 'Just four notes: a minor chord and its 6th, the one that fits each chord. Over Dm7 and G7, D F A B. Over G7alt, A♭ C♭ E♭ F. Over a half-diminished chord, the one a minor 3rd up; over a major 7th, the one on its 6th (A C E F♯ on Cmaj7, a lydian color).',
+  },
+  {
+    id: 'run-blues', name: 'Blues scale', group: [0], notes: 'blues',
+    description: 'One blues scale for the whole form, built on the first chord\'s root (F A♭ B♭ B C E♭ on an F blues), whatever chord goes by. Some notes rub against some chords: that is the sound.',
   },
 ];
 
@@ -72,6 +104,8 @@ export interface RunState {
   sym: string;
   /** It turned at the range's edge during this chord: the next chord doesn't turn it back (no bounce). */
   turned: boolean;
+  /** An alternating run: which way each new group starts from the last note (default up). */
+  trend?: Dir;
 }
 
 export interface RunStep {
@@ -79,6 +113,7 @@ export interface RunStep {
   pcs: readonly number[];
   sym: string;
   group: readonly number[];
+  alternate?: boolean;
   turn: Turn;
   lo: number;
   hi: number;
@@ -100,6 +135,14 @@ export function nextRun(st: RunState, x: RunStep): RunState {
     }
     return { note: base, base, pos: 0, dir, sym: x.sym, turned };
   };
+  if (x.alternate) {
+    if (st.pos + 1 < x.group.length) return { ...st, sym: x.sym, pos: st.pos + 1, note: scaleStep(st.note, st.dir, x.pcs) };
+    const dir = -st.dir as Dir, trend = st.trend ?? 1;
+    const from = (t: Dir) => scaleStep(st.note, t, x.pcs);
+    // at the edge of the range the groups start working back the other way
+    const t = fits(from(trend), dir) || !fits(from(-trend as Dir), dir) ? trend : -trend as Dir;
+    return { ...st, sym: x.sym, dir, trend: t, pos: 0, note: from(t), base: from(t) };
+  }
   if (x.sym !== st.sym) return fresh(x.turn === 'change' && !st.turned ? (-st.dir as Dir) : st.dir, false);
   if (st.pos + 1 < x.group.length) {
     const pos = st.pos + 1;
@@ -122,5 +165,7 @@ export function startNote(rootPc: number, dir: Dir, lo: number, hi: number): num
  * reaches back past it (a triad from the top starts on the root triad's top note: G E C, not C A F).
  */
 export function runStartNote(rootPc: number, dir: Dir, lo: number, hi: number, group: readonly number[], pcs: readonly number[]): number {
-  return scaleOffset(startNote(rootPc, dir, lo, hi), -Math.min(0, ...group) * dir, pcs);
+  let first = startNote(rootPc, dir, lo, hi);
+  if (!pcs.includes(mod(first, 12))) first = scaleStep(first, dir, pcs); // a pentatonic without the root: its next note in
+  return scaleOffset(first, -Math.min(0, ...group) * dir, pcs);
 }

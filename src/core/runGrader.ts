@@ -141,7 +141,7 @@ export function createRunGrader(o: RunOptions): RunGrader {
 
   /** The note the run expects at slot `sl`, coming from `st` (null before it has started). */
   const expectAt = (st: RunState | null, sl: RunSlot): RunState | null =>
-    st && nextRun(st, { pcs: sl.scale.pcs, sym: sl.seg.sym, group: drill.group, turn: o.turn, lo: o.lo, hi: o.hi });
+    st && nextRun(st, { pcs: sl.scale.pcs, sym: sl.seg.sym, group: drill.group, alternate: drill.alternate, turn: o.turn, lo: o.lo, hi: o.hi });
 
   function nearestSlot(time: number): number {
     const beat = map.timeToBeat(time);
