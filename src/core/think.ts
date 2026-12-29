@@ -109,11 +109,14 @@ export const DIALS: { id: Dial; name: string }[] = [
 ];
 
 /** The scale to think of over a chord at a dial setting. The player's own pick stands, and so does a chord's written colour. */
-export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial): Scale {
+export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial, key?: KeyContext): Scale {
   if (dial === 'mine' || choice.overridden) return choice.scale;
   const major = c.type === 'maj7' || c.type === '6', altered = Object.values(c.flags).some(Boolean) || !c.fifths.includes(7);
   let id: string | undefined;
-  if (dial === 'inside') { if (choice.suggested === 'altered') id = 'phrygian-dom'; } // V of a minor key: that key's harmonic minor
+  if (dial === 'inside') {
+    if (choice.suggested === 'altered') id = 'phrygian-dom'; // V of a minor key: that key's harmonic minor
+    else if (c.type === 'm7' && choice.suggested === 'dorian' && key?.minor && !key.modal && key.tonic === c.root.pc) id = 'aeolian'; // its home chord: natural minor
+  }
   else if (major) id = dial === 'dark' && !altered ? 'lydian-aug' : 'lydian';
   else if (c.type === 'm7b5') id = 'locrian-2';
   else if (c.type === 'm7') id = 'dorian';

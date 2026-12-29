@@ -53,7 +53,7 @@ suite('chord scales', () => {
     expect(rec('| Dm7 | G7 | Cmaj7 | Cmaj7 |')).toEqual(['dorian', 'mixolydian', 'ionian', 'ionian']);
     // Autumn Leaves: Ebmaj7 is bVI of G minor; Gm7 the minor tonic
     expect(rec('| Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7 | Gm7 | Gm7 |'))
-      .toEqual(['dorian', 'mixolydian', 'ionian', 'lydian', 'locrian', 'altered', 'aeolian', 'aeolian']);
+      .toEqual(['dorian', 'mixolydian', 'ionian', 'lydian', 'locrian', 'altered', 'dorian', 'dorian']);
     expect(rec('| Cmaj7 | Fmaj7 | Em7 | Am7 | Dm7 G7 | Cmaj7 |')).toEqual(['ionian', 'lydian', 'phrygian', 'aeolian', 'dorian', 'mixolydian', 'ionian']);
     expect(localKey(parseChartText('| Dm7 G7 | Cmaj7 | Gm7 C7 | Fmaj7 |'), 3)).toEqual({ tonic: 5, minor: false });
   });
@@ -84,10 +84,12 @@ suite('chord scales', () => {
 
 suite('modal charts and pentatonics', () => {
   const ids = (t: string) => chartScales(parseChartText(t)).map((c) => c.scale.id);
-  it('a chart of minor chords alone is Dorian throughout; a minor key still ends Aeolian', () => {
+  it('a chart of minor chords alone is Dorian throughout; a minor key ends Dorian too: no b6 against the 5th', () => {
     expect(new Set(ids('| Dm7 | Dm7 | Ebm7 | Dm7 |'))).toEqual(new Set(['dorian']));
-    expect(ids('| Dm7b5 | G7b9 | Cm7 |')[2]).toBe('aeolian');
-    expect(ids('| Fm7 | Dbmaj7 | Fm7 |')[2]).toBe('aeolian');
+    expect(ids('| Dm7b5 | G7b9 | Cm7 |')[2]).toBe('dorian');
+    expect(ids('| Fm7 | Dbmaj7 | Fm7 |')[2]).toBe('dorian');
+    // held into a new key, it stays one chord
+    expect(ids('| Dm7b5 | G7 | Cm7 | Cm7 | Fm7 | Bb7 | Ebmaj7 |').slice(2, 4)).toEqual(['dorian', 'dorian']);
   });
   const penta = (t: string) => { const c = parseChartText(t); return chartScales(c).map((x, i) => pentatonicOf(x, c.segments[i]!.chord)); };
   it('one pentatonic, on the 5th of the key, over a whole ii-V-I', () => {

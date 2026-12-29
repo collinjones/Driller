@@ -24,7 +24,7 @@ export function thinkTag(t: Think, named: boolean, run?: KeyRun | null): { html:
   return {
     html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
       + (t.colour ? `<div class="th-colour">+ ${noteLbl(s11(t.colour))} <small>the ♯11<span class="tri">, in ${pretty(t.colour.sym)} triad</span></small></div>` : '') + (home && `<div class="th-scale">${home}</div>`),
-    title: 'Click for the notes',
+    title: 'Open the Think card: the notes, and the way into the next chord',
   };
 }
 
@@ -67,6 +67,24 @@ function waysHtml(w: WaysIn, next: Chord, play: boolean, piano: boolean): string
     + w.ways.map((x, k) => `<button type="button" class="th-way" data-way="${k}" aria-pressed="${k === 0}"><span>${play ? '▶ ' : ''}${x.notes.map((n, i) => (i === x.notes.length - 1 ? `<b>${noteLbl(n.name)}</b>` : noteLbl(n.name))).join(' ')}</span><small>${x.name}, ${x.from}</small></button>`).join('') + '</section>';
 }
 
+/**
+ * Where to read more, and what each has to do with Think. Think is the player's own system (soloing-system.md) on standard
+ * jazz theory, checked against Levine; the others are related, not its source, and the card says so.
+ */
+const READING: { title: string; by: string; url?: string; why: string }[] = [
+  { title: 'The Jazz Piano Book', by: 'Mark Levine (Sher Music)', why: 'The book we checked against: think key, not chord, and the triad a whole step up for the ♯11.' },
+  { title: 'Chord-Scale Theory', by: 'Open Music Theory', url: 'https://viva.pressbooks.pub/openmusictheory/chapter/chord-scale-theory/', why: 'Free chapter: chords and their parent scales, and what critics say.' },
+  { title: 'Glossary of terms', by: 'Berklee', url: 'https://college.berklee.edu/academics/undergraduate/core-music-curriculum/glossary-terms', why: 'Free: what Berklee means by a chord scale.' },
+  { title: 'Tension and Resolution', by: 'Ed Saindon, Berklee', url: 'https://www.berklee.edu/news/tension-and-resolution', why: 'Free article: building lines from tense notes and resolving them.' },
+  { title: 'The Berklee Book of Jazz Harmony', by: 'Mulholland & Hojnacki', url: 'https://berkleepress.com/theory-ear-training/the-berklee-book-of-jazz-harmony/', why: 'Book: harmony as Berklee teaches it, with notes to avoid.' },
+  { title: 'Lydian Chromatic Concept', by: 'George Russell', url: 'https://georgerussell.com/lydian-chromatic-concept', why: 'His official site. The dial borrows the idea of going from inside to outside; its settings are ours.' },
+];
+
+function readingHtml(): string {
+  return '<details class="th-read"><summary>Related reading</summary><p>Think is our own way of organising standard jazz theory. These cover the ideas near it.</p><ul>'
+    + READING.map((r) => `<li>${r.url ? `<a href="${r.url}" target="_blank" rel="noopener">${r.title}</a>` : `<b>${r.title}</b>`} <span>${r.by.replace('&', '&amp;')}</span><p>${r.why}</p></li>`).join('') + '</ul></details>';
+}
+
 /** The card: the shape on the keys, the chord's scale with the shape's notes and the tense ones coloured, and the way into the next chord. */
 export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: boolean, run?: KeyRun | null, ways?: WaysIn, play = true): string {
   const shape = new Set(t.shape.notes.map((n) => n.pc)), colour = new Set(t.colour?.notes.map((n) => n.pc)), tense = new Set(t.mode.notes.filter((n) => n.tense).map((n) => n.pc));
@@ -88,5 +106,5 @@ export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: bo
     + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)} triad</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section></div><div>`
     + (next && t.moves.length ? `<section><h5>Then, into ${pretty(next.sym)}</h5><div class="th-moves">${t.moves.map((m) =>
       `<span><b>${noteLbl(m.from.name)}</b> ${m.by === 0 ? 'stays' : `${m.by < 0 ? '↘' : '↗'} <b>${noteLbl(m.to.name)}</b>`} <i>${deg(m.to.label)}</i></span>`).join('')}</div></section>` : '')
-    + (next && ways ? waysHtml(ways, next, play, piano) : '') + '</div></div>';
+    + (next && ways ? waysHtml(ways, next, play, piano) : '') + '</div></div>' + readingHtml();
 }

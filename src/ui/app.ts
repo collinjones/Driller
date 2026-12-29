@@ -2211,7 +2211,7 @@ export class App {
     const thinks = choices?.map((_, i) => this.thinkAt(c, i, choices));
     const keys = thinks && keyRuns(c, thinks);
     // the chord's own mode is under it already (Modes), unless the dial says another
-    const think = thinks ? (i: number) => thinkTag(thinks[i]!, !!scale && dialScale(c.segments[i]!.chord, choices![i]!, this.settings.thinkDial) === choices![i]!.scale, keys?.[i]) : undefined;
+    const think = thinks ? (i: number) => thinkTag(thinks[i]!, !!scale && dialScale(c.segments[i]!.chord, choices![i]!, this.settings.thinkDial, localKey(c, i)) === choices![i]!.scale, keys?.[i]) : undefined;
     if (this.settings.mode === 'play') {
       this.chartView.render(c, () => false, scale, think, keys); // Play: no target beats, only the changes
     } else if (runs) {
@@ -2301,7 +2301,7 @@ export class App {
   /** What to think of over a chord of the chart, as far out as the dial is set. */
   private thinkAt(chart: Chart, i: number, choices: ScaleChoice[], next?: Chord): Think {
     const c = chart.segments[i]!.chord, dial = this.settings.thinkDial;
-    return thinkOf(c, dialScale(c, choices[i]!, dial), next, localKey(chart, i), dial);
+    return thinkOf(c, dialScale(c, choices[i]!, dial, localKey(chart, i)), next, localKey(chart, i), dial);
   }
 
   /** Think's card under a chord: the shape and scale to think of over it, and how each is reached. */
@@ -2312,7 +2312,7 @@ export class App {
     pop.setAttribute('aria-label', 'Think');
     const choices = this.scaleChoices(chart), run = keyRuns(chart, choices.map((_, k) => this.thinkAt(chart, k, choices)))[i];
     const to = next && !next.nc ? chart.segments.findIndex((s) => s.chord === next) : -1;
-    const ways = to < 0 ? undefined : waysInto(next!, dialScale(next!, choices[to]!, this.settings.thinkDial));
+    const ways = to < 0 ? undefined : waysInto(next!, dialScale(next!, choices[to]!, this.settings.thinkDial, localKey(chart, to)));
     this.stopWay();
     pop.innerHTML = thinkCard(this.thinkAt(chart, i, choices, next), seg.chord, next, getInstrument(this.settings.instrument).family === 'piano', run, ways, !this.session);
     pop.onclick = (e) => {
@@ -2326,6 +2326,12 @@ export class App {
     };
     pop.hidden = false;
     this.placePop(pop, anchor);
+    // the reading list makes the card taller: keep it on screen, and scroll to the list where the card can't show it all
+    const read = pop.querySelector<HTMLDetailsElement>('.th-read')!;
+    read.addEventListener('toggle', () => {
+      if (anchor.isConnected) this.placePop(pop, anchor);
+      if (read.open) pop.scrollTop += read.getBoundingClientRect().top - pop.getBoundingClientRect().top;
+    });
   }
 
   private closeScalePick(): void { $('scalePick').hidden = true; this.stopWay(); }

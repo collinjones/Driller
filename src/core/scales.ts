@@ -98,7 +98,7 @@ const isMinorish = (c: Chord) => MINOR.has(c.type) || c.type === 'm7b5' || c.typ
 
 /**
  * The scale to suggest for a chord: by its quality and tensions, where it resolves (`next`), and the key it's in.
- * - m7: Dorian; Phrygian as iii and Aeolian as vi of a major key or as a minor tonic, unless it's the ii of a ii–V or the tune is modal.
+ * - m7: Dorian; a minor key's home chord too (Aeolian's b6 is a half step over the 5th); Phrygian as iii and Aeolian as vi of a major key, unless it's the ii of a ii–V.
  * - maj7 / 6: Ionian; Lydian as IV of a major key or bVI of a minor one, or with a #11.
  * - dominant: Mixolydian; into a minor chord, altered (melodic minor a half step up: one scale for every altered V, and without the 4th, the note it resolves to); down a half step (a tritone sub), Lydian dominant;
  *   b9 altered too, with a natural 13 half-whole; alt / #9 altered; #11 Lydian dominant; #5 whole tone.
@@ -131,7 +131,6 @@ function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string
       if (next?.dominant && mod(next.root.pc - c.root.pc, 12) === 5) return 'dorian';
       if (key && !key.minor && rel === 4) return 'phrygian';
       if (key && !key.minor && rel === 9) return 'aeolian';
-      if (key && key.minor && rel === 0 && !key.modal) return 'aeolian';
       return 'dorian';
     }
     case 'm7b5': return 'locrian';
@@ -159,6 +158,8 @@ function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string
 export function localKey(chart: Chart, i: number): KeyContext {
   const segs = chart.segments;
   const n = segs.length;
+  // a minor 7th held over bars is one chord: its last bar isn't already in the key that comes next
+  while (i > 0 && segs[i]!.chord.type === 'm7' && segs[i - 1]!.sym === segs[i]!.sym) i--;
   for (let k = 0; k < Math.min(n, 24); k++) {
     const j = (i + k) % n;
     const c = segs[j].chord;

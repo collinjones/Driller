@@ -112,8 +112,8 @@ describe('think: a chord as a shape already known', () => {
   it('a ii-V-I is one parent, C major; in a minor key the V borrows melodic minor a half step up', () => {
     const parents = (text: string) => { const c = parseChartText(text), sc = chartScales(c); return c.segments.map((s, i) => { const t = thinkOf(s.chord, sc[i]!.scale, undefined, localKey(c, i)).scale; return `${t.step} ${t.short}`; }); };
     expect(parents('| Dm7 | G7 | Cmaj7 |')).toEqual(['II C major', 'V C major', 'I C major']);
-    expect(parents('| Dm7b5 | G7b9 | Cm7 |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'I C nat. min']);
-    expect(parents('| Dm7b5 | G7 | Cm7 |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'I C nat. min']);
+    expect(parents('| Dm7b5 | G7b9 | Cm7 |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'II Bb major']);
+    expect(parents('| Dm7b5 | G7 | Cm7 |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'II Bb major']);
     expect(parents('| Dm7b5 | G7alt | Cm(maj7) |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'I C mel. min']);
     expect(parents('| Dm7 | Dm7 | Ebm7 | Dm7 |')).toEqual(['II C major', 'II C major', 'II Db major', 'II C major']);
   });
@@ -126,7 +126,7 @@ describe('think: a chord as a shape already known', () => {
 
 const chartThinks = (text: string, dial: Dial = 'mine') => {
   const c = parseChartText(text), sc = chartScales(c);
-  return { c, ts: c.segments.map((s, i) => thinkOf(s.chord, dialScale(s.chord, sc[i]!, dial), undefined, localKey(c, i), dial)) };
+  return { c, ts: c.segments.map((s, i) => thinkOf(s.chord, dialScale(s.chord, sc[i]!, dial, localKey(c, i)), undefined, localKey(c, i), dial)) };
 };
 
 describe('think: the dial, from inside the key to dark', () => {
@@ -142,7 +142,7 @@ describe('think: the dial, from inside the key to dark', () => {
   });
   it('a minor ii-V-i', () => {
     const t = '| Dm7b5 | G7b9 | Cm7 |';
-    expect(plays(t, 'mine')).toEqual(['C nat. min', 'Ab mel. min', 'C nat. min']);
+    expect(plays(t, 'mine')).toEqual(['C nat. min', 'Ab mel. min', 'Bb major']);
     expect(plays(t, 'inside')).toEqual(['C nat. min', 'C harm. min', 'C nat. min']);
     expect(plays(t, 'colour')).toEqual(['F mel. min', 'Ab mel. min', 'Bb major']);
   });

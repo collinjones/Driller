@@ -6039,9 +6039,36 @@ try {
     await shot('think-s11');
     check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 3 && s11.star === 'C♯11' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
     check(r.minorV === 'A♭m triad from ♭9 / play A♭ mel. min' && r.minorFirst === 'A♭', `think: G7♭9 is A♭ minor, triad and scale: ${r.minorV}`);
-    check(s11.half === 'Cm triad from ♭3 / start on C', `think: Am7♭5, under G minor's bracket, starts on C: ${s11.half}`);
+    check(s11.half === 'Cm triad from ♭3 / play C Dorian (= G nat. min)', `think: Am7♭5 plays C Dorian, from its triad's root: ${s11.half}`);
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     await shot('think-half');
+    // what a click does shows before it: ▶ and the dashed box over the chord, neither over Think's tag, which lights instead
+    await evaluate(`document.getElementById('scalePick').hidden = true`);
+    const over = async (sel) => {
+      const at = await evaluate(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { x: r.left + 14, y: r.top + 9 }; })()`);
+      await hover(at.x, at.y); await sleep(250);
+      return evaluate(`(() => {
+        const vis = (e) => !!e && getComputedStyle(e).visibility === 'visible', sp = document.querySelector('#chart .chords span.hover'), th = document.querySelector('#chart button.think');
+        return { play: vis(document.querySelector('#chart .play-cue')), box: !!sp && getComputedStyle(sp).outlineColor !== 'rgba(0, 0, 0, 0)', tag: getComputedStyle(th).boxShadow !== 'none' };
+      })()`);
+    };
+    const cues = { chord: await over('#chart .chords span[data-beat]') };
+    await shot('think-cue-chord');
+    cues.think = await over('#chart button.think');
+    await shot('think-cue-tag');
+    await hover(2, 2);
+    check(cues.chord.play && cues.chord.box && !cues.chord.tag && !cues.think.play && !cues.think.box && cues.think.tag, `think: the chord says play, its tag says card: ${JSON.stringify(cues)}`);
+    await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
+    // the reading list, folded at the card's foot: opens in place, the card still on screen, links in a tab of their own
+    const reading = `(async () => {
+      const pop = document.getElementById('scalePick'), d = pop.querySelector('.th-read'), folded = !d.open;
+      d.querySelector('summary').click(); await new Promise((r) => setTimeout(r, 200));
+      const r = pop.getBoundingClientRect(), links = [...d.querySelectorAll('a')]; const li = d.querySelector('li').getBoundingClientRect();
+      return { folded, open: d.open && !pop.hidden, seen: li.top >= r.top && li.bottom <= r.bottom, on: r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, over: pop.scrollWidth - pop.clientWidth, items: d.querySelectorAll('li').length, links: links.length, safe: links.every((a) => a.href.startsWith('https://') && a.target === '_blank' && a.rel === 'noopener') };
+    })()`;
+    const read = await evaluate(reading), readOk = (x) => x.folded && x.open && x.seen && x.on && x.over <= 0 && x.items === 6 && x.links === 5 && x.safe;
+    await shot('think-reading');
+    check(readOk(read), `think: related reading opens in the card: ${JSON.stringify(read)}`);
     check(r.before.tags === 0 && r.before.shown, `think: off until asked for: ${JSON.stringify(r.before)}`);
     check(r.on.tags === 'F triad from ♭3 / start on F,Dm triad from 5 / start on D,Em triad from 3 / start on E' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: under the bracket each says its shape and where to start, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
     check(r.card.open && r.card.heads === 'D minor triad,C major,Land on E' && r.card.kbd === 6 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
@@ -6051,6 +6078,10 @@ try {
     await evaluate(`(() => { document.getElementById('scalePick').hidden = true; document.getElementById('chart').scrollIntoView(); })()`);
     await sleep(200);
     await shot('think-phone');
+    await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
+    const readPhone = await evaluate(reading);
+    await shot('think-reading-phone');
+    check(readOk(readPhone), `think: related reading on a phone: ${JSON.stringify(readPhone)}`);
     await resize();
     await evaluate(`(() => { document.getElementById('scalePick').hidden = true; document.getElementById('thinkBtn').click(); })()`);
   });
