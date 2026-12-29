@@ -20,7 +20,9 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { chartScales, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice, runScale } from '../core/scales';
+import { thinkOf } from '../core/think';
+import { thinkCard, thinkTag } from './think';
+import { chartScales, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod, simpleName } from '../core/notes';
 import { explainSuggestion, suggestedVoicings } from '../core/autoComp';
@@ -68,8 +70,10 @@ import { fretDiagram } from './fretDiagram';
 import { keyScale } from '../core/keyScales';
 import { initPhoneMenu, PHONE } from './phoneMenu';
 import { ChordMonitor, degreeStrip } from './monitor';
+import { SongPathPanel, type Song } from './songPath';
+import { songKey } from '../core/songPath';
 import { LessonsPanel } from './lessons';
-import { NO_REHARM, scorePct, whyNotCounted, type Lesson, type RunSetup } from '../core/lessons';
+import { DEFAULT_RUN, NO_REHARM, scorePct, whyNotCounted, type Lesson, type RunSetup } from '../core/lessons';
 import { fillIcons, icon, type IconName } from './icons';
 import { getInstrument, INSTRUMENTS, toolFor, type InstrumentId } from '../core/instrument';
 import { initTips, setTipExtra } from './tips';
@@ -194,6 +198,7 @@ export class App {
   private keyboard: InstrumentView = this.piano;
   /** The Monitor tab: names the chord held. */
   private monitor!: ChordMonitor;
+  private path!: SongPathPanel;
   private syncFold: () => void = () => {}; // the fold-all icon, set by initSections
   private markSecEnds: () => void = () => {}; // a phone's card tabs: one open, the strip's ends marked (initSections)
   private chartView = new ChartView($('chart'));
@@ -537,16 +542,16 @@ export class App {
     if (!showSummary || s.autoUsed || g.mode === 'free') return; // auto-play is a demo, Play is free: nothing of yours to sum up
     $('sumReport').innerHTML = '';
     // the lesson being Practiced: played as it asks, to the end, scored as the summary's headline figure
-    const lesson = this.lessons.activeLesson;
+    const step = this.path.activeLesson, lesson = step ?? this.lessons.activeLesson, kind = step ? 'Path' : 'Lesson';
     const off = lesson && this.runSetup ? whyNotCounted(lesson, this.runSetup) : null;
     if (lesson && off !== 'was another drill') {
       const lh = g.mode === 'line' ? g.lh?.stats : undefined; // Hands together · Targets: both hands count
       const [right, of] = g.mode === 'together' ? [g.run.stats.correct + g.voicing.stats.correct, g.run.stats.played + g.run.stats.missed + g.voicing.stats.played + g.voicing.stats.missed]
         : [g.grader.stats.correct + (lh?.correct ?? 0), g.grader.stats.played + g.grader.stats.missed + (lh ? lh.played + lh.missed : 0)];
       const pct = scorePct(right, of);
-      const note = pct === null ? '' : !s.finished ? `<p class="lesson-result"><b>Lesson: ${lesson.title}</b> · play to the end for it to count.</p>`
-        : off ? `<p class="lesson-result"><b>Lesson: ${lesson.title}</b> · not counted: this run ${off}.</p>`
-          : this.lessons.graded(pct);
+      const note = pct === null ? '' : !s.finished ? `<p class="lesson-result"><b>${kind}: ${lesson.title}</b> · play to the end for it to count.</p>`
+        : off ? `<p class="lesson-result"><b>${kind}: ${lesson.title}</b> · not counted: this run ${off}.</p>`
+          : step ? this.path.graded(pct, this.runSetup!.tempo) : this.lessons.graded(pct);
       if (note && g.mode === 'solo' && !g.lh) this.openSummary([], { paragraphs: [], worst: [] }); // the solo has no summary of its own
       if (note) queueMicrotask(() => { if ($<HTMLDialogElement>('summary').open) $('sumText').insertAdjacentHTML('afterbegin', note); });
     }
@@ -1579,17 +1584,19 @@ export class App {
     const p = (sym: string) => pretty(sym);
     const why = (n: TensionNote): [string, string] => {
       switch (n.why) {
-        case 'split': return [`${p(n.halves![0])} → ${p(n.halves![1])}`, `${p(n.halves![0])} for ${n.lengths![0]}, then ${p(n.halves![1])} for ${n.lengths![1]}`];
+        case 'split': return n.whole ? [p(n.whole), `${p(n.whole)} from its first beat`] : [`${p(n.halves![0])} → ${p(n.halves![1])}`, `${p(n.halves![0])} for ${n.lengths![0]}, then ${p(n.halves![1])} for ${n.lengths![1]}`];
         case 'noResolve': return [`doesn't resolve`, `Goes to ${p(n.next!)}, doesn't resolve${s.tensionWhich === 'resolving' ? ' (Every V splits it)' : ''}`];
+        case 'lydian': return [p(n.whole!), `Not going down a 5th, and no ii before it: ${p(n.whole!)} all through`];
         case 'end': return ['last chord', 'Resolves only when the chart repeats (2+ choruses)'];
         case 'short': return ['1 beat', 'One beat: no room to split'];
         case 'slash': return ['slash chord', 'Slash chord: left as written'];
         case 'sus': return ['sus', 'Sus: no 3rd, left as written'];
+        case 'altered': return ['as written', 'Written altered already: it stays so all through'];
         case 'written': return ['as written', 'Natural colours written: played as written (Override changes it)'];
       }
     };
     const split = notes.filter((n) => n.why === 'split').length;
-    const head = `<p class="tl-head">${split}/${notes.length} dominants ${s.tension ? 'split' : 'would split'}</p>`;
+    const head = `<p class="tl-head">${split}/${notes.length} dominants ${s.tension ? '' : 'would '}${s.tensionAt === 'whole' ? (s.tension ? 'altered' : 'be altered') : 'split'}</p>`;
     el.classList.toggle('off', !s.tension);
     el.innerHTML = head + '<ul>' + notes.map((n) => {
       const [text, tip] = why(n);
@@ -2150,11 +2157,29 @@ export class App {
 
   private refreshChart(): void {
     const c = this.readChart();
+    this.showPath();
     if (c) { this.chart = c; this.renderChart(c); }
     this.showLoop();
     this.showTension(); // the 13 → alt card lists this chart's dominants
     this.refreshStep(); // the chart redrew: light the stop again
     this.showRules(); // which of this chart's chords need an exception
+  }
+
+  // ---------------------------------------------------------------- the song's path
+  /** The song open, whole and as written, for its path: in the key it's played in (all 12 keys: the one it's written in). */
+  private pathSong(): Song | null {
+    const s = this.settings, p = PRESETS.find((x) => x.id === s.preset), k = this.customKeys();
+    let chart = this.full;
+    const all = k ? k.play === 'all' : !p!.fixed && s.key === 'all';
+    try { if (all) chart = parseChartText(k ? this.savedSelected()?.text ?? s.customChart : presetChartText(s.preset)); } catch { return null; }
+    return chart && { key: songKey(s.preset, s.customChart), preset: s.preset, chart, loop: chorusCount(s) > 1, picks: all ? undefined : s.scalePicks[s.preset] };
+  }
+
+  /** The Path card and its button, for the song open. */
+  private showPath(): void {
+    $('pathBtn').setAttribute('aria-pressed', String(this.settings.songPath));
+    this.path?.render();
+    this.fitChart();
   }
 
   /** Line drills mark their target beats; voicing drills mark each chord change. */
@@ -2177,18 +2202,23 @@ export class App {
         return { name: shortName(ch.scale.id), title, own: ch.overridden };
       };
     }
+    // the shape to think of over each chord, and where it starts: the Think switch
+    $('thinkBtn').hidden = this.settings.mode === 'monitor';
+    $('thinkBtn').setAttribute('aria-pressed', String(this.settings.chartThink));
+    const thinkScales = this.settings.chartThink ? this.scaleChoices(c) : null;
+    const think = thinkScales ? (i: number) => thinkTag(thinkOf(c.segments[i]!.chord, thinkScales[i]!.scale, undefined, localKey(c, i)), !!scale) : undefined;
     if (this.settings.mode === 'play') {
-      this.chartView.render(c, () => false, scale); // Play: no target beats, only the changes
+      this.chartView.render(c, () => false, scale, think); // Play: no target beats, only the changes
     } else if (runs) {
-      this.chartView.render(c, () => true, scale); // every beat carries run notes
+      this.chartView.render(c, () => true, scale, think); // every beat carries run notes
     } else if (isVoicingDrill(id)) {
       const starts = new Set(chartChanges(c).map((ch) => ch.start)); // every chord change and bar line
-      this.chartView.render(c, (b) => starts.has(b), scale);
+      this.chartView.render(c, (b) => starts.has(b), scale, think);
     } else if (isSoloDrill(id)) {
-      this.chartView.render(c, () => true, scale); // the solo has notes on any beat
+      this.chartView.render(c, () => true, scale, think); // the solo has notes on any beat
     } else {
       const step = getExercise(id).step;
-      this.chartView.render(c, (b) => (b - c.barAt(b).bar.startBeat) % step === 0, scale);
+      this.chartView.render(c, (b) => (b - c.barAt(b).bar.startBeat) % step === 0, scale, think);
     }
     this.showShapes();
   }
@@ -2261,6 +2291,18 @@ export class App {
       this.showDice(); // the solo would be made over the new scale: the dice lights (Regular)
       this.showStitches(); // Fit: the same bars, their chord tones moved into it at once
     };
+  }
+
+  /** Think's card under a chord: the shape and scale to think of over it, and how each is reached. */
+  private openThink(i: number, anchor: HTMLElement): void {
+    const chart = this.session?.cfg.chart ?? this.chart, pop = $('scalePick'), seg = chart?.segments[i];
+    if (!chart || !seg) return;
+    const next = nextChord(chart, i);
+    pop.setAttribute('aria-label', 'Think');
+    pop.innerHTML = thinkCard(thinkOf(seg.chord, this.scaleChoices(chart)[i]!.scale, next, localKey(chart, i)), seg.chord, next, getInstrument(this.settings.instrument).family === 'piano');
+    pop.onclick = null;
+    pop.hidden = false;
+    this.placePop(pop, anchor);
   }
 
   private closeScalePick(): void { $('scalePick').hidden = true; }
@@ -2401,9 +2443,10 @@ export class App {
     fill('runSplit', notes(RUN_SPLITS));
     fill('runTop', notes(RUN_TOPS));
     this.chartView.onScale = (i, el) => this.openScalePick(i, el);
+    this.chartView.onThink = (i, el) => this.openThink(i, el);
     this.chartView.onForm = (beat, el) => this.openFormPick(this.passOf(beat), el);
     document.addEventListener('pointerdown', (e) => {
-      if (!(e.target as HTMLElement).closest?.('#scalePick, button.sc, [data-ab]')) this.closeScalePick();
+      if (!(e.target as HTMLElement).closest?.('#scalePick, button.sc, button.think, [data-ab]')) this.closeScalePick();
     });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeScalePick(); });
     this.fillRhythms();
@@ -2619,7 +2662,19 @@ export class App {
     this.initRhythmEditor();
     this.initVoicer();
     this.initSections();
-    this.lessons = new LessonsPanel({ apply: (l) => this.applyLesson(l), beforeOpen: () => { $('mixPanel').hidden = true; this.stop(false); }, sound: (notes, ms) => this.playNotes(notes, ms) });
+    this.lessons = new LessonsPanel({ apply: (l) => { this.path.leave(); this.applyLesson(l); }, beforeOpen: () => { $('mixPanel').hidden = true; this.stop(false); }, sound: (notes, ms) => this.playNotes(notes, ms) });
+    this.path = new SongPathPanel({
+      shown: () => s.songPath && s.instrument === 'piano' && s.mode !== 'monitor', song: () => this.pathSong(),
+      apply: (l) => { this.lessons.leaveLesson(); this.applyLesson(l, true); }, learn: (m) => this.lessons.open('course', m),
+    });
+    $('pathBtn').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      s.songPath = !s.songPath;
+      if (s.songPath) s.foldedCards = s.foldedCards.filter((k) => k !== 'path'); // asked for: open, not folded
+      saveSettings(s);
+      this.initFoldsShow?.();
+      this.showPath();
+    });
     $<HTMLSelectElement>('midiInput').addEventListener('change', (e) => { this.midi.selected = (e.target as HTMLSelectElement).value; this.showMidiPill(); });
     $<HTMLSelectElement>('midiOutput').addEventListener('change', (e) => {
       s.midiOut = (e.target as HTMLSelectElement).value;
@@ -3047,12 +3102,13 @@ export class App {
     return {
       mode: s.mode, drill: s.exercise, lh: s.togetherLh, preset: s.preset, key: s.key, tempo: s.tempo, choruses: chorusCount(s), hints: s.hints,
       reharm: { sus: s.sus, tension: s.tension, secondary: s.secondary, minorIv: s.minorIv, domSub: s.domSub, approach: s.approach },
+      run: { notes: s.runNotes, turn: s.runTurn },
       feel: s.feel, loop: this.activeLoop() !== null, fromTop: startBeat === 0, stopGo: s.mode === 'comping' && s.stopGo,
     };
   }
 
-  /** Set the sidebar up for a lesson, through its own controls, then wait for Start. */
-  applyLesson(l: Lesson): void {
+  /** Set the sidebar up for a lesson, through its own controls, then wait for Start. `here`: over the song open, in its key. */
+  applyLesson(l: Lesson, here = false): void {
     this.stop(false);
     const u = l.setup;
     const set = (id: string, v: string) => { const el = $<HTMLSelectElement>(id); el.value = v; el.dispatchEvent(new Event('input')); };
@@ -3065,8 +3121,8 @@ export class App {
     }
     set('exercise', u.drill);
     if (u.mode === 'together' && u.lh) { set('lhLevel', getVoicingDrill(u.lh).level); set('togetherLh', u.lh); }
-    set('preset', u.preset);
-    set('key', u.key);
+    if (isRunDrill(u.drill)) { const r = u.run ?? DEFAULT_RUN; set('runNotes', r.notes); set('runTurn', r.turn); set('runStart', 'up'); }
+    if (!here) { set('preset', u.preset); set('key', u.key); }
     set('tempo', String(u.tempo));
     set('choruses', u.choruses);
     set('feel', u.feel ?? 'swing');
@@ -3079,6 +3135,7 @@ export class App {
       for (const id of ['sus', 'tension', 'secondary', 'minorIv'] as const) tick(id, r[id]);
       set('domSub', r.domSub);
       set('approach', r.approach);
+      if (r.tension) { set('tensionWhich', u.tensionWhich ?? 'resolving'); if (this.settings.tensionAt === 'whole') set('tensionAt', 'half'); } // natural, then altered
     }
     this.setLoop(null);
     this.finishSetup();
@@ -3578,7 +3635,7 @@ export class App {
       () => this.showSummaries(),
       () => this.setFeedback({ tone: 'miss', main: '', sub: 'You get one bar of count-in, then play along.', log: '' }),
       () => { if (mode === 'play') { this.endStep(); this.keyboard.clearHints(); } },
-      () => { if (mode === 'monitor') { this.endStep(); this.keyboard.markSplit(0); this.showMonitorScale(); } },
+      () => { if (mode === 'monitor') { this.endStep(); this.keyboard.markSplit(0); this.showMonitorScale(); this.monitor.renderStaff(); } },
     ];
     for (const step of steps) {
       try { step(); } catch (e) { console.error('setMode:', e); }
@@ -4132,6 +4189,14 @@ export class App {
     $('scalesBtn').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.chartScales = !this.settings.chartScales;
+      saveSettings(this.settings);
+      this.closeScalePick();
+      const chart = this.session?.cfg.chart ?? this.chart;
+      if (chart) { this.renderChart(chart); this.refreshStep(); }
+    });
+    $('thinkBtn').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.settings.chartThink = !this.settings.chartThink;
       saveSettings(this.settings);
       this.closeScalePick();
       const chart = this.session?.cfg.chart ?? this.chart;
@@ -4956,11 +5021,12 @@ export class App {
    * folded card opens it; the progression folds to its button row (a tap on the row, not its buttons). Kept in
    * `settings.foldedCards`, on every screen.
    */
+  private initFoldsShow?: () => void;
   private initFolds(): void {
     const main = document.querySelector('main')!;
     const card = (sel: string) => main.querySelector<HTMLElement>(sel);
-    const cards: [string, string][] = [['solo', '#soloCard'], ['chord', ':scope > .now > .chordbox'], ['feedback', ':scope > .now > .feedback'],
-      ['monChord', '#monitorPane'], ['inst', ':scope > .piano-card'], ['scales', '#csCard'], ['history', ':scope > .hist-card'],
+    const cards: [string, string][] = [['path', '#pathCard'], ['solo', '#soloCard'], ['chord', ':scope > .now > .chordbox'], ['feedback', ':scope > .now > .feedback'],
+      ['monChord', '#monitorPane'], ['monStaff', '#monStaffCard'], ['inst', ':scope > .piano-card'], ['finder', '#sfCard'], ['scales', '#csCard'], ['history', ':scope > .hist-card'],
       ['stats', ':scope > .bottom > .card:nth-child(1)'], ['log', ':scope > .bottom > .card:nth-child(2)']];
     const folds: [string, HTMLElement | null, HTMLElement | null][] = [
       ['prog', card(':scope > .pane-name'), card(':scope > .pane-name > .pn-title')],
@@ -5001,6 +5067,7 @@ export class App {
       if (key !== 'prog') box.addEventListener('click', () => { if (box.classList.contains('folded')) toggle(key); });
     }
     show();
+    this.initFoldsShow = show;
   }
 
   /**
@@ -5010,17 +5077,17 @@ export class App {
    * side, the pair moving as one. Stats and Log stay last; Settings › Card order resets it.
    */
   private initCardOrder(): void {
-    const DEFAULT = ['prog', 'solo', 'chord', 'feedback', 'monChord', 'inst', 'scales', 'history'];
+    const DEFAULT = ['prog', 'path', 'solo', 'chord', 'feedback', 'monChord', 'inst', 'finder', 'scales', 'history'];
     const narrow = matchMedia('(max-width: 560px)'), main = document.querySelector('main')!, now = main.querySelector<HTMLElement>(':scope > .now')!;
     const q = (sel: string) => main.querySelector<HTMLElement>(sel)!;
     // what each key lays out (order), and the card its grip sits on
     const parts: Record<string, HTMLElement[]> = {
       prog: [q(':scope > .pane-name'), $('gradedStrip'), $('chart'), $('chartTip'), $('scalePick')],
-      solo: [$('soloCard')], chord: [q(':scope > .now > .chordbox')], feedback: [q(':scope > .now > .feedback')],
-      monChord: [$('monTop')], inst: [q(':scope > .piano-card')], scales: [$('csCard')], history: [q(':scope > .hist-card')],
+      path: [$('pathCard')], solo: [$('soloCard')], chord: [q(':scope > .now > .chordbox')], feedback: [q(':scope > .now > .feedback')],
+      monChord: [$('monTop')], inst: [q(':scope > .piano-card')], finder: [$('sfCard')], scales: [$('csCard')], history: [q(':scope > .hist-card')],
     };
     const gripOn: Record<string, HTMLElement> = { ...Object.fromEntries(Object.entries(parts).map(([k, els]) => [k, els[0]])), monChord: $('monitorPane') };
-    const label: Record<string, string> = { prog: 'Progression', solo: 'Solo', chord: 'Chord', feedback: 'bass line or Feedback', monChord: 'Chord', inst: 'keyboard or neck', scales: 'Scales', history: 'History' };
+    const label: Record<string, string> = { prog: 'Progression', path: 'Path', solo: 'Solo', chord: 'Chord', feedback: 'bass line or Feedback', monChord: 'Chord', inst: 'keyboard or neck', finder: 'Scale Finder', scales: 'Scales', history: 'History' };
     const order = (): string[] => {
       const o = this.settings.cardOrder.filter((k) => DEFAULT.includes(k));
       for (const k of DEFAULT) if (!o.includes(k)) o.splice(Math.min(DEFAULT.indexOf(k), o.length), 0, k);

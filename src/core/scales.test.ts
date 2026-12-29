@@ -41,6 +41,7 @@ suite('chord scales', () => {
     expect(r('G7alt')).toBe('altered');
     expect(r('G13b9')).toBe('half-whole');
     expect(r('G7b9')).toBe('phrygian-dom');
+    expect(r('G7sus4b9')).toBe('phrygian');
     expect(r('Cm6')).toBe('melodic-minor');
     expect(r('C#dim7')).toBe('whole-half');
     expect(r('G7sus')).toBe('mixolydian');

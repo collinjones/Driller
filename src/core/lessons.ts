@@ -4,12 +4,18 @@
 // ops; storage lives in ui/settings.
 import type { Feel } from './backing';
 import { LESSON_IDEAS } from './lessonIdeas';
-import type { Approach, DomSub } from './reharm';
+import type { Approach, DomSub, TensionWhich } from './reharm';
+import type { Turn } from './runs';
 
 export type LessonMode = 'lines' | 'comping' | 'together';
 
 /** Comping's Reharm switches a lesson turns on; the rest are off. */
 export interface LessonReharm { sus?: boolean; tension?: boolean; secondary?: boolean; minorIv?: boolean; domSub?: DomSub; approach?: Approach }
+
+/** How a run lesson is played: its note length, and where it turns around. */
+export interface LessonRun { notes: 'eighths' | 'quarters'; turn: Turn }
+/** A run lesson that doesn't say: set up so, but not held to it. */
+export const DEFAULT_RUN: LessonRun = { notes: 'eighths', turn: 'change' };
 
 export interface LessonSetup {
   mode: LessonMode;
@@ -21,7 +27,9 @@ export interface LessonSetup {
   choruses: '1' | '2' | '4' | '8'; // the fewest it counts with
   hints: boolean; // Show targets
   reharm?: LessonReharm; // Comping only
+  tensionWhich?: TensionWhich; // with reharm.tension: which dominants (default resolving); a run isn't held to it
   feel?: Feel; // default swing
+  run?: LessonRun; // run drills only: what the lesson is about, so it counts only so
 }
 
 export interface Lesson {
@@ -36,12 +44,16 @@ export interface Lesson {
   setup: LessonSetup;
 }
 
+/** A run lesson's own way of playing, in words. */
+const runWords = (r: LessonRun): string =>
+  `${r.notes === 'quarters' ? 'One note a beat' : 'Eighth notes'}, from any note of the first scale, turning ${r.turn === 'edges' ? 'only at the top and bottom of your range' : 'at each new chord'}.`;
+
 /** What to do on the practice screen, after the goal: which hands, how much, how fast, what passes. */
 export function howTo(l: Lesson, wide = false): string {
   const u = l.setup;
   const hands = u.mode === 'together' ? 'both hands' : u.mode === 'comping' ? (wide ? 'both hands' : 'your left hand') : 'your right hand';
   const much = u.key === 'all' ? 'through all 12 keys' : u.choruses === '1' ? 'once through' : `for ${u.choruses} choruses`;
-  return `Press Start (or Space), wait for the count-in, then play with ${hands} ${much}, to the end. ${u.tempo} bpm or faster; ${l.pass}% right passes.`
+  return `Press Start (or Space), wait for the count-in, then play with ${hands} ${much}, to the end.${u.run ? ` ${runWords(u.run)}` : ''} ${u.tempo} bpm or faster; ${l.pass}% right passes.`
     + (u.hints ? '' : ' The targets are off: play it from the chart.');
 }
 
@@ -99,6 +111,7 @@ const both = (drill: string, lh: string, preset: string, key: string, tempo: num
   ({ ...lines(drill, preset, key, tempo, extra), mode: 'together', lh });
 const ONCE: Extra = { choruses: '1' };
 const BLIND: Extra = { choruses: '1', hints: false };
+const LINK: Extra = { choruses: '4', run: { notes: 'quarters', turn: 'edges' } }; // one line through the changes, a note a beat
 
 /** In order, stage by stage, module by module (MODULES): an id is its stage and a word. */
 export const LESSONS: Lesson[] = [
@@ -237,6 +250,10 @@ export const LESSONS: Lesson[] = [
   L('s5-sevenths', 'Broken 7th chords', 'A 7th chord on each step of the scale, one note at a time.', 20, 70,
     lines('run-sevenths', '251-long', 'C', 70), false),
   // 5.5 Making lines
+  L('s5-link', 'Link the scales', 'One note a beat, straight up. When the chord changes, don\'t go back to its root: play the next note up that belongs to the new scale. Turn only at the ends of your range.', 15, 75,
+    lines('run-scale', '25-25', 'Bb', 60, LINK)),
+  L('s5-link-both', 'Link the scales, both hands', 'The same line over rootless voicings: a chord in the left hand on each change while the right keeps walking.', 20, 70,
+    both('run-scale', 'lh-rootless-4', '25-25', 'Bb', 60, LINK), false),
   L('s5-together', 'Scales over pairs', 'Right hand runs each chord\'s scale; left hand plays guide-tone pairs.', 20, 70,
     both('run-scale', 'lh-guide-pairs', '251-long', 'C', 70)),
   L('s5-solo', 'Learn a solo', 'A solo made of real jazz bars, the same every chorus: play it back note for note until it\'s yours.', 20, 70,
@@ -389,7 +406,7 @@ export const MODULES: Module[] = [
   { id: '5.2', stage: 5, name: 'Melodic minor', lessons: ['s5-minor', 's5-half-dim', 's5-alt-cycle'] },
   { id: '5.3', stage: 5, name: 'Diminished and whole tone', lessons: ['s5-dim', 's5-dim-thirds', 's5-whole'] },
   { id: '5.4', stage: 5, name: 'Ways to practice a scale', lessons: ['s5-modes', 's5-modes-minor', 's5-thirds', 's5-turn', 's5-fours', 's5-sevenths'] },
-  { id: '5.5', stage: 5, name: 'Making lines', lessons: ['s5-together', 's5-solo', 's5-autumn'] },
+  { id: '5.5', stage: 5, name: 'Making lines', lessons: ['s5-link', 's5-link-both', 's5-together', 's5-solo', 's5-autumn'] },
   { id: '6.1', stage: 6, name: 'So What chords', lessons: ['s6-so-what', 's6-so-three', 's6-so-scale', 's6-so-major', 's6-so-lydian', 's6-so-keys', 's6-so-inv', 's6-modal'] },
   { id: '6.2', stage: 6, name: 'Chords in 4ths', lessons: ['s6-fourths', 's6-fourths-scale', 's6-fourths-wide', 's6-fourths-minor', 's6-sus', 's6-blues'] },
   { id: '6.3', stage: 6, name: 'Upper structures', lessons: ['s6-upper', 's6-upper-minor', 's6-upper-cycle', 's6-upper-thirds'] },
@@ -474,8 +491,9 @@ export function parseChecks(raw: unknown): string[] {
 }
 
 /** What a run was played with, to hold against a lesson's setup. */
-export interface RunSetup extends Omit<LessonSetup, 'choruses' | 'reharm' | 'feel'> {
+export interface RunSetup extends Omit<LessonSetup, 'choruses' | 'reharm' | 'feel' | 'run'> {
   choruses: number;
+  run: LessonRun;
   reharm: Required<LessonReharm>;
   feel: Feel;
   loop: boolean; // only a section of the changes
@@ -489,13 +507,16 @@ export const NO_REHARM: Required<LessonReharm> = { sus: false, tension: false, s
 export function whyNotCounted(l: Lesson, r: RunSetup): string | null {
   const u = l.setup;
   if (r.mode !== u.mode || r.drill !== u.drill || (u.mode === 'together' && r.lh !== u.lh)) return 'was another drill';
-  if (r.preset !== u.preset || r.loop) return 'was over other changes';
+  if (r.preset !== u.preset) return 'was over other changes';
+  if (r.loop) return 'was over only part of the changes';
   if (u.key !== 'default' && r.key !== u.key) return 'was in another key';
   if (u.mode === 'comping') {
     const want = { ...NO_REHARM, ...u.reharm };
     if ((Object.keys(want) as (keyof LessonReharm)[]).some((k) => r.reharm[k] !== want[k])) return 'had other Reharm settings';
   }
   if (r.feel !== (u.feel ?? 'swing')) return 'was in another feel';
+  if (u.run && r.run.turn !== u.run.turn) return u.run.turn === 'edges' ? 'turned around at each chord' : 'turned around only at the edges';
+  if (u.run?.notes === 'eighths' && r.run.notes === 'quarters') return 'was in quarter notes';
   if (r.stopGo) return 'had Stop & go on';
   if (r.tempo < u.tempo) return `was at ${r.tempo} bpm, and it counts from ${u.tempo}`;
   if (!r.fromTop) return 'didn\'t start from the top';

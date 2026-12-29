@@ -7,7 +7,7 @@ import { parseChartText } from './chart';
 import { parseChord } from './chords';
 import { mod } from './notes';
 import { CYCLE_KEYS, presetChartText } from './presets';
-import { getRunDrill } from './runs';
+import { getRunDrill, nextRun, startRun } from './runs';
 import { chartScales, recommendScale, runScale, scaleNames } from './scales';
 import { checkVoicing, getVoicingDrill, isWalkStep, LH_RANGE, WIDE_RANGE } from './voicings';
 
@@ -111,5 +111,20 @@ suite('scales for the course\'s chords', () => {
     expect(recommendScale(parseChord('G7sus4b9'))).toBe('phrygian');
     expect(recommendScale(parseChord('G7#5'))).toBe('whole-tone');
     expect(recommendScale(parseChord('G7alt'))).toBe('altered');
+  });
+});
+
+suite('linking scales', () => {
+  it('each chord carries on with the next note up of its own scale, from any first note', () => {
+    const c = chart('25-25'), sc = chartScales(c);
+    expect(c.segments.map((s) => s.sym)).toEqual(['Em7b5', 'A13b9', 'Cm7', 'F7']);
+    let st = startRun(69, 1, c.segments[0]!.sym); // A over E half-diminished
+    const out = [st.note];
+    for (let b = 1; b < 16; b++) {
+      const s = c.segAt(b);
+      st = nextRun(st, { pcs: sc[s.index]!.pcs, sym: s.sym, group: [0], turn: 'edges', lo: 60, hi: 96 });
+      out.push(st.note);
+    }
+    expect(out).toEqual([69, 70, 72, 74, 75, 76, 78, 79, 81, 82, 84, 86, 87, 89, 91, 93]);
   });
 });

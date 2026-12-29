@@ -108,10 +108,30 @@ describe('13 → alt options', () => {
     expect([2, 3, 4, 8].map((b) => splitPoint(b, 'last'))).toEqual([1, 2, 3, 7]);
     expect(layout(reharm(parseChartText('| Dm7 | G7 | Cmaj7 |'), { ...T, at: 'last' }))[1]).toBe('G13:3* G7alt:1*');
   });
+  it('alters the whole dominant when asked, from its first beat, a one-beat one too', () => {
+    const W = { ...T, at: 'whole' as const };
+    expect(splitPoint(4, 'whole')).toBe(0);
+    expect(layout(reharm(parseChartText('| Dm7 | G7 | Cmaj7 |'), W))).toEqual(['Dm7:4', 'G7alt:4*', 'Cmaj7:4']);
+    expect(layout(reharm(parseChartText('| Dm7 / / G7 | Cmaj7 |'), W))[0]).toBe('Dm7:3 G7alt:1*');
+    expect(layout(reharm(parseChartText('| Bm7b5 | E7#9 | Am7 |'), W))[1]).toBe('E7#9:4'); // altered already
+    expect(layout(reharm(parseChartText('| Bm7b5 | E7#9 | Am7 |'), { ...W, override: true }))[1]).toBe('E7alt:4*');
+    expect(layout(reharm(parseChartText('| G7 | Db7 | Cmaj7 |'), { ...W, which: 'role' }))[1]).toBe('Db7#11:4*');
+    const [g, e] = tensionReport(parseChartText('| G7 | Cmaj7 | E7#9 | Am7 |'), { at: 'whole', loop: false });
+    expect(g).toMatchObject({ why: 'split', whole: 'G7alt' });
+    expect(g.halves).toBeUndefined();
+    expect(e.why).toBe('altered');
+  });
   it('splits every dominant when asked, not only those that resolve', () => {
     const blues = '| C7 | F7 | C7 | C7 |';
     expect(layout(reharm(parseChartText(blues), T))).toEqual(['C7:4', 'F7:4', 'C7:4', 'C7:4'].map((x, i) => (i === 0 ? 'C13:2* C7alt:2*' : x)));
     expect(layout(reharm(parseChartText(blues), { ...T, which: 'all' }))).toEqual(['C13:2* C7alt:2*', 'F13:2* F7alt:2*', 'C13:4*', 'C7alt:4*']);
+  });
+  it('by role: a V going down a 5th or after its ii splits, any other turns lydian', () => {
+    const R: ReharmOptions = { ...T, which: 'role' };
+    expect(layout(reharm(parseChartText('| Fm7 | Bb7 | Am7b5 | Db7 | Cmaj7 |'), R))).toEqual(['Fm7:4', 'Bb13:2* Bb7alt:2*', 'Am7b5:4', 'Db7#11:4*', 'Cmaj7:4']);
+    expect(layout(reharm(parseChartText('| C7 | F7 | C7 | C7 |'), R))).toEqual(['C13:2* C7alt:2*', 'F7#11:4*', 'C7:4', 'C7:4']); // the last has nowhere to go
+    expect(layout(reharm(parseChartText('| G7 | Cmaj7 | Dm7 |'), { ...R, loop: true }))[0]).toBe('G13:2* G7alt:2*'); // its ii is round the corner
+    expect(tensionReport(parseChartText('| Db7 | C | F13 | C |'), { which: 'role', loop: false })).toMatchObject([{ why: 'lydian', whole: 'Db7#11' }, { why: 'written' }]);
   });
   it('reports every dominant and why it was or wasn’t split', () => {
     const r = tensionReport(parseChartText('| Dm7 G7 | Cmaj7 | A7 | Bb7sus | G7/B | E7#9 | Am7 | G13 | C7 |'), { loop: false });

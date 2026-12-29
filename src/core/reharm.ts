@@ -57,18 +57,22 @@ export function autoAltColour(next?: Chord): Exclude<AltColour, 'auto'> {
   return next.third === 3 ? 'b9b13' : next.third === 4 ? 's9b13' : 'alt';
 }
 
-/** Where the altered half starts: halfway through the dominant, or on its last two beats or last beat. */
-export type SplitAt = 'half' | 'last2' | 'last';
+/** Where the altered part starts: halfway through the dominant, on its last two beats or last beat, or from its first beat (no natural part). */
+export type SplitAt = 'whole' | 'half' | 'last2' | 'last';
 export const SPLIT_ATS: { id: SplitAt; name: string; tip: string }[] = [
+  { id: 'whole', name: 'Whole', tip: 'Altered from its first beat, for as long as the dominant lasts: no natural part.' },
   { id: 'half', name: 'Half', tip: 'Natural for the first half of the dominant, altered for the second.' },
   { id: 'last2', name: 'Last 2', tip: 'Altered on the last two beats only (the last beat of a two-beat dominant).' },
   { id: 'last', name: 'Last 1', tip: 'Altered on the last beat only: the tension right before it resolves.' },
 ];
 export const isSplitAt = (x: unknown): x is SplitAt => SPLIT_ATS.some((a) => a.id === x);
 
-/** Which dominants split: those that resolve (down a 5th, or a half step), or every one. */
-export type TensionWhich = 'resolving' | 'all';
-export const isTensionWhich = (x: unknown): x is TensionWhich => x === 'resolving' || x === 'all';
+/**
+ * Which dominants split: those that resolve (down a 5th, or a half step), every one, or each by its role: one going down
+ * a 5th or coming after its ii splits, and any other plain one turns lydian dominant (7#11), all through.
+ */
+export type TensionWhich = 'resolving' | 'all' | 'role';
+export const isTensionWhich = (x: unknown): x is TensionWhich => x === 'resolving' || x === 'all' || x === 'role';
 
 /** Why a chord is in the chart: written there, or put there by a practice option (`sub`: in a written chord's place). */
 export type Added = 'tension' | 'approach' | 'sub';
@@ -95,7 +99,7 @@ export interface SubOptions {
 }
 
 export interface ReharmOptions extends SubOptions {
-  /** Split resolving dominants: natural, then altered. */
+  /** Split resolving dominants: natural, then altered (or altered all through, `at: 'whole'`). */
   tension: boolean;
   /** What a plain dominant's altered half is called (default 7alt). */
   alt?: AltColour;
@@ -146,6 +150,8 @@ function splitRun(cells: Cell[], run: Run, at: number, after: (c: Cell) => Cell)
 
 /** Each run's next chord: the run after it, or (looping) the first. */
 const nextRun = (rs: Run[], i: number, loop: boolean): Run | undefined => rs[i + 1] ?? (loop && rs.length > 1 ? rs[0] : undefined);
+/** The one before it, or (looping) the last. */
+const prevRun = (rs: Run[], i: number, loop: boolean): Run | undefined => rs[i - 1] ?? (loop && rs.length > 1 ? rs[rs.length - 1] : undefined);
 
 /**
  * A dominant written altered (b9, #9, b5, #5/b13, alt): E7#9, G7b9b13, G7alt, G7#5 / G+7 (the #5 is the b13:
@@ -161,10 +167,16 @@ function writtenAltered(c: Chord): boolean {
 }
 
 /** Why a dominant was split or left alone (see tensionReport). */
-export type TensionWhy = 'split' | 'noResolve' | 'end' | 'short' | 'slash' | 'sus' | 'written';
+export type TensionWhy = 'split' | 'noResolve' | 'end' | 'short' | 'slash' | 'sus' | 'written' | 'altered' | 'lydian';
 
-/** Whether (and how) a dominant splits; `why` says what stopped it. Non-dominants give null. */
-function tensionVerdict(sym: string, beats: number, next: string | undefined, o: Pick<ReharmOptions, 'alt' | 'which' | 'override'>): { why: TensionWhy; halves?: [string, string] } | null {
+/** By role: whether a dominant is a cadence's V, going down a 5th or coming after its ii (Fm7 B♭7, wherever it goes). */
+function cadential(c: Chord, next?: Chord, prev?: Chord): boolean {
+  const fourthUp = (a: Chord, b: Chord) => mod(b.root.pc - a.root.pc, 12) === 5;
+  return (!!next && fourthUp(c, next)) || (!!prev && (prev.type === 'm7' || prev.type === 'm7b5') && fourthUp(prev, c));
+}
+
+/** Whether (and how) a dominant splits, or changes all through (`whole`: altered from its first beat, or lydian); `why` says what stopped it. Non-dominants give null. */
+function tensionVerdict(sym: string, beats: number, next: string | undefined, prev: string | undefined, o: Pick<ReharmOptions, 'alt' | 'which' | 'override' | 'at'>): { why: TensionWhy; halves?: [string, string]; whole?: string } | null {
   const c = parseChord(sym);
   if (!c.dominant) return null;
   const r = rootName(sym);
@@ -175,18 +187,23 @@ function tensionVerdict(sym: string, beats: number, next: string | undefined, o:
   const halves: [string, string] | null = plainDominant(c) || o.override ? [r + '13', r + ALT_COLOURS.find((a) => a.id === colour)!.suffix]
     : writtenAltered(c) ? [r + '13', sym] : null;
   if (!halves) return { why: 'written' };
-  if ((o.which ?? 'resolving') === 'resolving' && !resolvesTo(c, next ? parseChord(next) : undefined)) return { why: next ? 'noResolve' : 'end' };
+  if (o.which === 'role') {
+    if (!cadential(c, next ? parseChord(next) : undefined, prev ? parseChord(prev) : undefined))
+      return !next ? { why: 'end' } : plainDominant(c) ? { why: 'lydian', whole: r + '7#11' } : { why: 'noResolve' };
+  } else if ((o.which ?? 'resolving') === 'resolving' && !resolvesTo(c, next ? parseChord(next) : undefined)) return { why: next ? 'noResolve' : 'end' };
+  if (o.at === 'whole') return halves[1] === sym ? { why: 'altered' } : { why: 'split', whole: halves[1] };
   if (beats < 2) return { why: 'short' };
   return { why: 'split', halves };
 }
 
 /** The dominant that gets split, and what its halves are called: G13 then G7alt (or then E7#9, as written). */
 export function tensionSplit(sym: string, next?: Chord, o: Pick<ReharmOptions, 'alt' | 'which' | 'override'> = {}): [string, string] | null {
-  return tensionVerdict(sym, 2, next?.sym, o)?.halves ?? null;
+  return tensionVerdict(sym, 2, next?.sym, undefined, o)?.halves ?? null;
 }
 
 /** Beats into a dominant of `beats` where its altered half starts. */
 export function splitPoint(beats: number, at: SplitAt = 'half'): number {
+  if (at === 'whole') return 0;
   return at === 'half' ? Math.ceil(beats / 2) : Math.max(1, beats - (at === 'last2' ? 2 : 1));
 }
 
@@ -202,6 +219,8 @@ export interface TensionNote {
   /** Split: its two halves, and how many beats each gets. */
   halves?: [string, string];
   lengths?: [number, number];
+  /** Lydian, or altered from its first beat: what it becomes, all through. */
+  whole?: string;
 }
 
 /** Every dominant in the chart, and whether it was split (and if not, why not): what the 13 → alt card lists. */
@@ -212,10 +231,10 @@ export function tensionReport(chart: Chart, opts: Omit<ReharmOptions, 'tension' 
   const out: TensionNote[] = [];
   rs.forEach((r, i) => {
     const next = nextRun(rs, i, opts.loop)?.sym;
-    const v = tensionVerdict(r.sym, r.beats, next, opts);
+    const v = tensionVerdict(r.sym, r.beats, next, prevRun(rs, i, opts.loop)?.sym, opts);
     if (!v) return;
     const at = splitPoint(r.beats, opts.at);
-    out.push({ bar: rs[i].bar, sym: r.sym, beats: r.beats, ...(next && { next }), why: v.why,
+    out.push({ bar: rs[i].bar, sym: r.sym, beats: r.beats, ...(next && { next }), why: v.why, ...(v.whole && { whole: v.whole }),
       ...(v.halves && { halves: v.halves, lengths: [at, r.beats - at] as [number, number] }) });
   });
   return out;
@@ -227,12 +246,13 @@ export function tensionReport(chart: Chart, opts: Omit<ReharmOptions, 'tension' 
  */
 export function tensionCue(sym: string, added: Added | undefined, next?: string): string | null {
   if (added !== 'tension') return null;
+  if (sym === rootName(sym) + '7#11') return 'Lydian dominant: it isn\'t going down a 5th, so add the #11 and leave the 9 and 13 natural.';
   const natural = sym === rootName(sym) + '13';
   if (natural) {
     if (!next || rootName(next) !== rootName(sym)) return null;
     return `13 -> alt: natural now, ${next} next. Keep the shape; then ${moves(parseChord(next))}.`;
   }
-  return `13 -> alt: same shape, ${moves(parseChord(sym))}.`;
+  return `13 -> alt: from the natural shape, ${moves(parseChord(sym))}.`;
 }
 
 /** What the natural 9 and 13 move to on an altered half, from its symbol. */
@@ -271,10 +291,11 @@ export function reharm(chart: Chart, opts: ReharmOptions): Chart {
   if (hasSubs(opts)) cells = subCells(cells, opts);
   if (opts.tension) {
     // right to left, so splitting a run doesn't move the ones still to do
-    const rs = runs(cells);
+    const rs = runs(cells), prevs = rs.map((_, i) => prevRun(rs, i, opts.loop)?.sym);
     for (let i = rs.length - 1; i >= 0; i--) {
       const r = rs[i], next = nextRun(rs, i, opts.loop);
-      const v = r.added === 'approach' || r.added === 'tension' ? null : tensionVerdict(r.sym, r.beats, next?.sym, opts);
+      const v = r.added === 'approach' || r.added === 'tension' ? null : tensionVerdict(r.sym, r.beats, next?.sym, prevs[i], opts);
+      if (v?.whole) { cells = cells.map((c, k) => (k >= r.from && k < r.to ? { ...c, sym: v.whole!, added: 'tension' } : c)); continue; }
       if (v?.why !== 'split') continue;
       const split = v.halves!;
       cells = splitRun(cells, r, splitPoint(r.beats, opts.at), (c) => ({ ...c, sym: split[1], added: 'tension' }));

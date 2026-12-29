@@ -175,7 +175,7 @@ export function gradedRules(i: GradedInput): GradedRule[] {
     out.push({
       id: 'tension', icon: 'spark', source: 'chart', tier: 'pref', label: '13 → alt', text: !t.matters ? 'no colours to alter' : t.on ? `${s(t.split, 'dominant')} split` : 'off',
       short: t.on && t.matters ? 'alt' : undefined,
-      detail: 'Each resolving dominant split in two, natural then altered.',
+      detail: 'Resolving dominants altered: natural then altered, or all through (Reharm › 13 → alt).',
       controls: [{ kind: 'switch', setting: 'tension', label: 'Split', on: t.on, off: t.matters ? undefined : 'This drill has no colours: natural and altered sound the same.' }],
     });
   }

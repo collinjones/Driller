@@ -6,9 +6,12 @@ import { identifyChord, intervalName, keySpellings, noteName, scalePcs, tonicNam
 import { SCALE_FAMILIES, familyOf, keyScale, type FamilyId, type KeyScale } from '../core/keyScales';
 import { parseChord, type Chord } from '../core/chords';
 import { CHORD_QUALITIES, chordScales, ROOT_NAMES, scaleNotes, splitSymbol } from '../core/chordScales';
-import { mod } from '../core/notes';
+import { mod, parseNote, spell } from '../core/notes';
+import { addNote, identifyScale, type ScaleMatch, type Take } from '../core/scaleId';
 import { rootlessForm, type AbForm } from '../core/voicings';
 import { abBadge, pretty, noteLbl } from './format';
+import { grandStaff, signatureOf } from '../core/grandStaff';
+import { drawChordStaff, loadVexFlow } from './notation';
 import type { Settings } from './settings';
 import { modeWord } from './sections';
 
@@ -66,6 +69,11 @@ export class ChordMonitor {
   private fam: FamilyId = 'major';
   /** The chord-quality group Chord Scales shows (Major, Minor, Dominant): the chord's own, or the one browsed. */
   private qGroup = '';
+  /** The staff as last drawn (what it shows), so the same notes aren't engraved twice. */
+  private staffKey = '';
+  /** Scale Finder: whether it's listening, and the notes of the scale being played. */
+  private listening = false;
+  private take: Take = { notes: [], at: -Infinity };
   private browsing = false; // a group tab was just clicked: show it, not the chord's own
 
   constructor(
@@ -107,6 +115,10 @@ export class ChordMonitor {
       hooks.save();
       if (!this.held.size) this.read([]);
     });
+    const staff = $<HTMLInputElement>('monStaffOn');
+    staff.checked = s.monStaff;
+    staff.addEventListener('change', () => { s.monStaff = staff.checked; hooks.save(); this.renderStaff(); });
+    new ResizeObserver(() => this.renderStaff()).observe($('monStaff'));
     const rootless = $<HTMLInputElement>('monRootless');
     rootless.checked = s.monRootless;
     rootless.addEventListener('change', () => { s.monRootless = rootless.checked; this.changed(); });
@@ -126,8 +138,64 @@ export class ChordMonitor {
       if (!this.held.size) this.read(h.notes);
     });
     this.initRef();
+    this.initFinder();
     this.render();
     this.renderHistory();
+  }
+
+  // ---------------------------------------------------------------- Scale Finder
+  private initFinder(): void {
+    $('sfListen').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.listening = !this.listening;
+      if (this.listening) this.take = { notes: [], at: -Infinity };
+      this.renderFinder();
+    });
+    $('sfReset').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.take = { notes: [], at: -Infinity }; this.renderFinder(); });
+    $('sfOut').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-sf]');
+      if (!b) return;
+      const [tonic, id] = b.dataset.sf!.split(':');
+      this.s.monCsSym = ROOT_NAMES[+tonic] + splitSymbol(this.s.monCsSym)[1]; // Chord Scales follows the key, as when it's picked by hand
+      this.showKey(+tonic, id);
+    });
+    this.renderFinder();
+  }
+
+  /** What the notes played so far could be: the likeliest scale and its notes (those heard filled), what else fits, its modes. */
+  private renderFinder(): void {
+    const btn = $('sfListen'), out = $('sfOut'), r = identifyScale(this.take.notes);
+    btn.setAttribute('aria-pressed', String(this.listening));
+    btn.textContent = this.listening ? 'Listening' : 'Listen';
+    $('sfReset').hidden = !this.take.notes.length;
+    if (!r) {
+      const names = [...new Set(this.take.notes.map((n) => noteLbl(noteName(n, null))))];
+      out.innerHTML = `<p class="help">${names.length ? `<b>${esc(names.join(' '))}</b> · keep going` : this.listening ? 'Play a scale, one note at a time. Start on its root.' : 'Press Listen, then play a scale to find out what it could be.'}</p>`;
+      return;
+    }
+    const k = this.key(), b = r.best, key = { tonic: b.tonic, mode: b.scale.id };
+    const root = tonicName(key), notes = keySpellings(key).map(noteLbl);
+    const name = (m: ScaleMatch) => `${noteLbl(tonicName({ tonic: m.tonic, mode: m.scale.id }))} ${m.scale.name}`;
+    const on = (m: ScaleMatch) => !!k && k.tonic === m.tonic && k.mode === m.scale.id;
+    const chip = (m: ScaleMatch) => `<button type="button" class="mon-alt${on(m) ? ' on' : ''}" data-sf="${m.tonic}:${m.scale.id}" title="${esc(scaleTip(m.scale))}">${esc(name(m))}</button>`;
+    const cell = (i: number, text: string, cls = '') => `<i class="${cls}${b.missing.includes(i) ? ' miss' : ''}">${esc(text)}</i>`;
+    const state = b.extra.length ? `outside it: ${b.extra.map((p) => noteLbl(noteName(p, key))).join(' ')}` : b.missing.length ? '' : 'every note played';
+    const open = r.open.map((o) => o.semis.map((s) => noteLbl(spell(parseNote(root), o.degree, s))).join(' or ')).join(', ');
+    const row = (label: string, ms: ScaleMatch[]) => (ms.length ? `<div class="sf-row"><span class="mon-also">${label}</span>${ms.map(chip).join('')}</div>` : '');
+    out.innerHTML = `<div class="sf-best"><button type="button" class="sf-name${on(b) ? ' on' : ''}" data-sf="${b.tonic}:${b.scale.id}" title="${esc(scaleTip(b.scale))}">${esc(name(b))}</button>`
+      + `${state ? `<span class="mon-tag${b.extra.length ? ' out' : ''}">${esc(state)}</span>` : ''}</div>`
+      + `<div class="sf-strips"><span class="ms-strip">${b.scale.labels.map((l, i) => cell(i, pretty(l), degClass(l))).join('')}</span><span class="ms-strip note-strip">${notes.map((n, i) => cell(i, n)).join('')}</span></div>`
+      + (open ? `<p class="sf-open">To settle it, play <b>${esc(open)}</b></p>` : '')
+      + row('Could be', r.also) + row('Same notes', r.same);
+  }
+
+  /** A scale picked from a card becomes the key's: dotted on the piano, boxed on the neck from its root. */
+  private showKey(tonic: number, id: string): void {
+    this.s.monKey = tonic;
+    this.s.fretBox = -1;
+    $<HTMLSelectElement>('monKey').value = String(tonic);
+    this.setScale(id);
+    this.renderKeys();
   }
 
   // ---------------------------------------------------------------- the chord–scale reference
@@ -162,15 +230,8 @@ export class ChordMonitor {
     $('csList').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-cs]');
       if (!b) return;
-      // the scale becomes the key's: dotted on the piano, boxed on the neck from its root
       const c = this.refChord(), o = chordScales(c)[+b.dataset.cs!];
-      if (!o) return;
-      const pc = mod(c.root.pc + o.shift, 12);
-      this.s.monKey = pc;
-      this.s.fretBox = -1;
-      $<HTMLSelectElement>('monKey').value = String(pc);
-      this.setScale(o.base);
-      this.renderKeys();
+      if (o) this.showKey(mod(c.root.pc + o.shift, 12), o.base);
     });
     this.renderRef();
   }
@@ -233,6 +294,7 @@ export class ChordMonitor {
   noteOn(midi: number): void {
     clearTimeout(this.release);
     this.held.add(midi);
+    if (this.listening) { this.take = addNote(this.take, midi, performance.now()); this.renderFinder(); }
     this.read([...this.held]);
   }
 
@@ -313,6 +375,7 @@ export class ChordMonitor {
   private changed(): void {
     $('monScaleFoot').innerHTML = this.scaleFoot();
     this.renderRef();
+    this.renderFinder();
     this.hooks.save();
     this.hooks.keyChanged();
     this.read(this.shown);
@@ -340,7 +403,26 @@ export class ChordMonitor {
     this.renderHistory();
   }
 
+  /** The notes shown, on a grand staff (piano, while the Monitor is open), spelled as the reading on screen has them. */
+  renderStaff(): void {
+    const on = this.s.monStaff && this.s.instrument === 'piano';
+    $('monTop').classList.toggle('with-staff', on);
+    if (!on || this.s.mode !== 'monitor') return;
+    const k = this.key(), names = new Map(this.readings[this.pick]?.tones.map((t) => [t.midi, t.name]));
+    const g = grandStaff(this.shown.map((midi) => ({ midi, name: names.get(midi) ?? noteName(midi, k) })), signatureOf(k));
+    const el = $('monStaff'), width = el.clientWidth;
+    if (!width) { this.staffKey = ''; return; } // folded or hidden: drawn when it has room again (the observer)
+    const key = width + JSON.stringify(g);
+    if (key === this.staffKey) return;
+    this.staffKey = key;
+    void loadVexFlow().then((vf) => {
+      if (this.staffKey !== key) return; // newer notes since
+      try { drawChordStaff(vf, el, g, width); } catch (e) { console.error('staff:', e); }
+    }).catch((e) => { this.staffKey = ''; console.error('staff:', e); });
+  }
+
   private render(): void {
+    this.renderStaff();
     const k = this.key();
     const n = this.shown;
     const big = $('monChord'), sub = $('monSub'), tones = $('monTones'), alts = $('monAlts');

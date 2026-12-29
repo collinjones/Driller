@@ -34,6 +34,7 @@ export const PRESETS: Preset[] = [
   { id: 'phrygian-1', name: 'Phrygian to I', template: '| G7sus4b9 | G7sus4b9 | Cmaj7 | Cmaj7 |', defaultKey: 'C' },
   { id: 'whole-tone', name: 'Augmented V to I', template: '| G7#5 | G7#5 | Cmaj7 | Cmaj7 |', defaultKey: 'C' },
   { id: 'passing-dim', name: 'Passing diminished chords', template: '| Cmaj7 | C#dim7 | Dm7 | D#dim7 | Em7 | A7b9 | Dm7 | G7 |', defaultKey: 'C' },
+  { id: '25-25', name: 'Minor ii–V, then ii–V (4 bars)', template: '| F#m7b5 | B13b9 | Dm7 | G7 |', defaultKey: 'Bb' },
   { id: '251-tritone', name: 'ii–V a tritone away', template: '| Abm7 | Db7 | Cmaj7 | Cmaj7 |', defaultKey: 'C' },
   { id: '251-down', name: 'ii–V–I in three keys, down by whole steps', template: '| Dm7 | G7 | Cmaj7 | Cmaj7 | Cm7 | F7 | Bbmaj7 | Bbmaj7 | Bbm7 | Eb7 | Abmaj7 | Abmaj7 |', defaultKey: 'C' },
   { id: 'major-thirds', name: 'Keys a major 3rd apart', template: '| Cmaj7 Eb7 | Abmaj7 B7 | Emaj7 G7 | Cmaj7 |', defaultKey: 'C' },

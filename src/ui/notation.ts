@@ -3,6 +3,7 @@
 // per beat, triplets bracketed, ties (across a line break too), grace notes slashed. Each note's SVG carries its solo
 // index (`n<index>`), so the note being played and the ones played can be lit.
 import { beatGroups, type NotationBar, type Pitch, type WordSpan } from '../core/notation';
+import type { GrandStaff, StaffPart } from '../core/grandStaff';
 import { pretty } from './format';
 import { wordInk } from './wordInk';
 
@@ -365,4 +366,51 @@ function keyAccCount(k: string): number {
   const SIG: Record<string, number> = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, 'F#': 6, 'C#': 7, F: 1, Bb: 2, Eb: 3, Ab: 4, Db: 5, Gb: 6, Cb: 7,
     Am: 0, Em: 1, Bm: 2, 'F#m': 3, 'C#m': 4, 'G#m': 5, 'D#m': 6, Dm: 1, Gm: 2, Cm: 3, Fm: 4, Bbm: 5, Ebm: 6 };
   return SIG[k] ?? 0;
+}
+
+/** How tall a held chord's grand staff is drawn. */
+const CHORD_STAFF_H = 236;
+
+/** The notes held as one chord on a grand staff (core/grandStaff), no meter or rests, the chord in the middle of the open staff; each staff's chord carries its notes as classes (`m<midi>`). */
+export function drawChordStaff(vf: VF, el: HTMLElement, g: GrandStaff, width: number): void {
+  const { Renderer, Stave, StaveNote, Voice, Formatter, Accidental, GhostNote, StaveConnector } = vf;
+  el.innerHTML = '';
+  const renderer = new Renderer(el as HTMLDivElement, Renderer.Backends.SVG);
+  renderer.resize(width, CHORD_STAFF_H);
+  el.style.removeProperty('width'); // VexFlow sizes the container too: it stays the card's, so it can shrink
+  const ctx = renderer.getContext();
+  const w = width - BRACE - 8;
+  const staves = [new Stave(BRACE, 6, w).addClef('treble'), new Stave(BRACE, 6 + GRAND_GAP, w).addClef('bass')];
+  if (g.key) for (const s of staves) s.addKeySignature(g.key);
+  const x0 = Math.max(...staves.map((s) => s.getNoteStartX())), x = x0 + Math.max(0, (BRACE + w - x0) / 2 - 30);
+  for (const s of staves) { s.setNoteStartX(x); s.setContext(ctx).draw(); }
+  for (const type of [StaveConnector.type.BRACE, StaveConnector.type.SINGLE_LEFT, StaveConnector.type.SINGLE_RIGHT])
+    new StaveConnector(staves[0], staves[1]).setType(type).setContext(ctx).draw();
+  const make = (p: StaffPart, clef: 'treble' | 'bass') => {
+    if (!p.notes.length) return new GhostNote({ duration: 'w' });
+    const n = new StaveNote({ keys: p.notes.map(keyOf), duration: 'w', clef });
+    p.notes.forEach((t, i) => { if (t.show) n.addModifier(new Accidental(t.show), i); });
+    for (const t of p.notes) n.addClass(`m${t.midi}`);
+    return n;
+  };
+  const notes = [make(g.treble, 'treble'), make(g.bass, 'bass')];
+  const voices = notes.map((n, i) => new Voice({ numBeats: 4, beatValue: 4 }).setMode(Voice.Mode.SOFT).addTickables([n]).setStave(staves[i]));
+  const f = new Formatter();
+  for (const v of voices) f.joinVoices([v]);
+  f.format(voices, 40);
+  voices.forEach((v, i) => v.draw(ctx, staves[i]));
+  // 8va over the treble, 8vb under the bass (15 for two octaves)
+  const svg = el.querySelector('svg')!;
+  const mark = (p: StaffPart, i: number) => {
+    if (!p.shift) return;
+    const ys = (notes[i] as InstanceType<typeof StaveNote>).getYs();
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.setAttribute('class', 'ottava');
+    t.setAttribute('x', String(notes[i].getAbsoluteX()));
+    t.setAttribute('y', String(p.shift > 0 ? Math.min(...ys, staves[i].getYForLine(0)) - 10 : Math.max(...ys, staves[i].getYForLine(4)) + 20));
+    t.textContent = `${Math.abs(p.shift) === 1 ? '8' : '15'}${p.shift > 0 ? 'va' : 'vb'}`.replace('15va', '15ma').replace('15vb', '15mb');
+    svg.appendChild(t);
+  };
+  mark(g.treble, 0);
+  mark(g.bass, 1);
 }

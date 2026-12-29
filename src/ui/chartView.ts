@@ -70,6 +70,8 @@ export class ChartView {
   private touchPick: HTMLElement | null = null;
   /** Hands together: a chord's scale name was clicked (its segment index, and the name). */
   onScale: ((segIndex: number, el: HTMLElement) => void) | null = null;
+  /** A chord's Think tag clicked. */
+  onThink: ((segIndex: number, el: HTMLElement) => void) | null = null;
   /** The A/B badge on a chord's shape was clicked: the chord's chart-local beat. */
   onForm: ((chartBeat: number, el: HTMLElement) => void) | null = null;
   /**
@@ -189,7 +191,9 @@ export class ChartView {
       if (rib) { this.touchPick = null; if (!rib.classList.contains('rest')) this.onStitch?.(Number(rib.dataset.piece)); return; }
       if ((e.target as HTMLElement).closest('.stitches, .stwords')) { this.touchPick = null; return; }
       const sc = (e.target as HTMLElement).closest<HTMLElement>('button.sc');
-      if (sc) { this.onScale?.(Number(sc.dataset.seg), sc); return; }
+      if (sc) { this.touchPick = null; this.onScale?.(Number(sc.dataset.seg), sc); return; }
+      const th = (e.target as HTMLElement).closest<HTMLElement>('button.think');
+      if (th) { this.touchPick = null; this.onThink?.(Number(th.dataset.seg), th); return; }
       const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-ab]');
       const at = ab?.closest<HTMLElement>('span[data-beat]');
       if (ab && at) { this.onForm?.(Number(at.dataset.beat), ab); return; }
@@ -308,7 +312,7 @@ export class ChartView {
    * `isSlot(chartBeat)` says which beats get a mark (target beats, or chord changes).
    * A bar written as "%" joins the bar before it in one wider tile, so a held chord reads as one long bar.
    */
-  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }): void {
+  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }, think?: (segIndex: number) => { html: string; title: string }): void {
     this.chart = chart;
     this.curBar = this.curMark = null;
     this.hover(null);
@@ -384,17 +388,29 @@ export class ChartView {
           sp.classList.add('with-sc');
           sp.appendChild(b);
         }
+        if (think && !chart.segAt(l.start).chord.nc) { // the shape to think of over it; click for how it's reached
+          const seg = chart.segAt(l.start).index, t = think(seg);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'think';
+          b.dataset.seg = String(seg);
+          b.innerHTML = t.html;
+          b.title = t.title;
+          sp.classList.add('with-sc');
+          sp.appendChild(b);
+        }
         if (l.added) {
           sp.classList.add('added', l.added);
           sp.title = l.added === 'approach' ? 'Approach chord (added: Reharm › Embellish)'
-            : l.added === 'sub' ? 'Substituted for the chord written here (Reharm › Substitute, or sus)' : 'Natural, then altered (Reharm › 13 → alt)';
+            : l.added === 'sub' ? 'Substituted for the chord written here (Reharm › Substitute, or sus)' : l.sym.endsWith('7#11') ? 'Lydian dominant: not going down a 5th, so a ♯11 (Reharm › 13 → alt, By role)'
+              : group.labels.some((x) => x.added === 'tension' && x.sym.endsWith('13') && !x.sym.includes('b')) ? 'Natural, then altered (Reharm › 13 → alt)' : 'Altered (Reharm › 13 → alt)';
         }
         chords.appendChild(sp);
       }
       if (group.labels.some((l) => l.added === 'tension')) { // 13 → alt split this dominant
         const tag = document.createElement('em');
         tag.className = 'split-tag';
-        tag.textContent = '13→alt';
+        tag.textContent = group.labels.some((l) => l.added === 'tension' && !l.sym.endsWith('7#11')) ? '13→alt' : '♯11';
         chords.appendChild(tag);
       }
       const meterBefore = w0 > 0 ? page[w0 - 1].beats : 4;

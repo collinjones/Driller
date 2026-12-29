@@ -40,6 +40,7 @@ function extras(s: LessonSetup): string[] {
     s.mode === 'comping' && getVoicingDrill(s.drill).reach === 'wide' && 'two hands',
     r.sus && 'sus before the V', r.domSub === 'tritone' && 'tritone subs', r.domSub === 'backdoor' && 'backdoor V', r.secondary && 'secondary dominants',
     r.minorIv && 'minor iv', r.tension && '13 → alt', r.approach && r.approach !== 'off' && 'approach chords', s.feel === 'brazilian' && 'Brazilian feel',
+    s.run?.notes === 'quarters' && 'quarter notes', s.run?.turn === 'edges' && 'turn at the edges only',
   ].filter((x): x is string => !!x);
 }
 
@@ -125,6 +126,9 @@ export class LessonsPanel {
     return this.active?.lessonId ? getLesson(this.active.lessonId) ?? null : null;
   }
 
+  /** Something else is being practiced now: a lesson's strip goes (a routine block's timer runs on). */
+  leaveLesson(): void { if (this.active?.lessonId && !this.active.blockId) this.endActive(false); }
+
   /** Time spent in a session, logged against today. */
   addPractice(ms: number): void {
     if (ms < 5000) return; // a false start
@@ -204,7 +208,7 @@ export class LessonsPanel {
   private wire(): void {
     $('lessonsBtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); this.open(); });
     $('lessonsClose').addEventListener('click', () => this.dlg.close());
-    this.dlg.addEventListener('close', () => this.hush());
+    this.dlg.addEventListener('close', () => { if (!this.dlg.open) this.hush(); }); // the event comes late: it may be open again
     // A press on the backdrop (outside the dialog's box) closes it.
     this.dlg.addEventListener('pointerdown', (e) => {
       if (e.target !== this.dlg) return;

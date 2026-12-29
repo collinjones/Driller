@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseChartText } from './chart';
 import { EXERCISES } from './exercises';
 import {
-  currentStage, getLesson, howTo, lessonNumber, LESSONS, lessonsAt, MODULES, modulesAt, nextLesson, NO_REHARM, parseChecks, parseProgress, passedCount, recordResult, reviewLesson,
+  currentStage, DEFAULT_RUN, getLesson, howTo, lessonNumber, LESSONS, lessonsAt, MODULES, modulesAt, nextLesson, NO_REHARM, parseChecks, parseProgress, passedCount, recordResult, reviewLesson,
   scorePct, setPassed, STAGES, stageState, toggleCheck, whyNotCounted, type Lesson, type RunSetup,
 } from './lessons';
 import { PRESETS, CYCLE_KEYS, presetChartText } from './presets';
@@ -57,6 +57,7 @@ describe('lesson course', () => {
       if (s.mode === 'lines') expect(line || isSoloDrill(s.drill), l.id).toBe(true);
       if (s.mode === 'comping') expect(isVoicingDrill(s.drill), l.id).toBe(true);
       if (s.mode === 'together') expect(line && isVoicingDrill(s.lh!) && getVoicingDrill(s.lh!).reach === 'left', l.id).toBe(true);
+      if (s.run) expect(isRunDrill(s.drill), l.id).toBe(true);
       if (s.reharm) expect(s.mode, l.id).toBe('comping');
       const p = PRESETS.find((x) => x.id === s.preset);
       expect(p, l.id).toBeDefined();
@@ -81,7 +82,7 @@ describe('lesson course', () => {
 
 describe('what counts for a lesson', () => {
   const run = (l: Lesson, over: Partial<RunSetup> = {}): RunSetup => ({
-    ...l.setup, choruses: +l.setup.choruses, reharm: { ...NO_REHARM, ...l.setup.reharm }, feel: l.setup.feel ?? 'swing', loop: false, fromTop: true, stopGo: false, ...over,
+    ...l.setup, choruses: +l.setup.choruses, reharm: { ...NO_REHARM, ...l.setup.reharm }, feel: l.setup.feel ?? 'swing', run: l.setup.run ?? DEFAULT_RUN, loop: false, fromTop: true, stopGo: false, ...over,
   });
   it('a run with the lesson\'s own setup does, for every lesson', () => {
     for (const l of LESSONS) expect(whyNotCounted(l, run(l)), l.id).toBeNull();
@@ -99,6 +100,11 @@ describe('what counts for a lesson', () => {
     expect(whyNotCounted(l, run(l, { drill: 'lh-guide-pairs' }))).toMatch(/drill/);
     expect(whyNotCounted(l, run(l, { stopGo: true }))).toMatch(/Stop/);
     expect(whyNotCounted(l, run(l, { fromTop: false }))).toMatch(/top/);
+    const link = getLesson('s5-link')!;
+    expect(whyNotCounted(link, run(link, { run: { notes: 'quarters', turn: 'change' } }))).toMatch(/turned around at each chord/);
+    expect(whyNotCounted(link, run(link, { run: { notes: 'eighths', turn: 'edges' } }))).toBeNull(); // harder
+    const free = getLesson('s5-scale')!; // doesn't say: either way counts
+    expect(whyNotCounted(free, run(free, { run: { notes: 'quarters', turn: 'edges' } }))).toBeNull();
     const sub = getLesson('s3-tritone')!;
     expect(whyNotCounted(sub, run(sub, { reharm: NO_REHARM }))).toMatch(/Reharm/);
     const blind = getLesson('s8-blues')!;
@@ -112,6 +118,7 @@ describe('what the banner says to do', () => {
     expect(howTo(getLesson('s4-keys')!)).toMatch(/left hand through all 12 keys.*80 bpm or faster; 70%/);
     expect(howTo(getLesson('s2-shells')!, true)).toMatch(/both hands for 2 choruses/);
     expect(howTo(getLesson('s8-autumn-lines')!)).toMatch(/right hand once through.*targets are off/);
+    expect(howTo(getLesson('s5-link')!)).toMatch(/One note a beat, from any note.*only at the top and bottom.*60 bpm/);
   });
 });
 

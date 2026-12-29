@@ -99,7 +99,7 @@ const isMinorish = (c: Chord) => MINOR.has(c.type) || c.type === 'm7b5' || c.typ
  * - m7: Dorian; Phrygian as iii and Aeolian as vi of a major key or as a minor tonic, unless it's the ii of a ii–V or the tune is modal.
  * - maj7 / 6: Ionian; Lydian as IV of a major key or bVI of a minor one, or with a #11.
  * - dominant: Mixolydian; into a minor chord, Phrygian dominant; down a half step (a tritone sub), Lydian dominant;
- *   b9 with a natural 13 half-whole; alt / #9 altered; #11 Lydian dominant; #5 whole tone.
+ *   b9 Phrygian dominant (it keeps to the minor key it's the V of), with a natural 13 half-whole; alt / #9 altered; #11 Lydian dominant; #5 whole tone.
  * - a slash chord whose bass the scale lacks: the first scale that fits the chord and holds it (seven notes first).
  */
 export function recommendScale(c: Chord, ctx: { next?: Chord; key?: KeyContext } = {}): string {
@@ -186,7 +186,7 @@ export type ScalePicks = Record<number, ScalePick>;
 export const quality = (sym: string): string => sym.trim().replace(/^[A-G](b|#)?/, '');
 
 /** The next segment with a different chord (round the form), if any. */
-function nextChord(chart: Chart, i: number): Chord | undefined {
+export function nextChord(chart: Chart, i: number): Chord | undefined {
   const segs = chart.segments;
   for (let k = 1; k < segs.length; k++) {
     const s = segs[(i + k) % segs.length];

@@ -1,0 +1,56 @@
+// Think, drawn: a chord's tag on the chart (the degree it starts on, then the shape: ♭3 F) and the card it opens, which
+// shows the working. Pure markup from core/think.
+import type { Chord } from '../core/chords';
+import type { Think, ThinkNote, ThinkShape } from '../core/think';
+import { noteLbl, pretty } from './format';
+import { miniKeyboard } from './report';
+
+const deg = (label: string): string => (label === 'maj7' ? '7' : pretty(label));
+
+const triad = (s: ThinkShape) => (s.notes.length === 3 ? ' <small class="tri">triad</small>' : '');
+const from = (s: ThinkShape) => (s.label === 'R' ? 'from root' : `from ${deg(s.label)}`);
+
+/** The ♯11 itself, in the triad that holds it. */
+const s11 = (s: ThinkShape): string => s.notes.find((n) => n.label === '#11')!.name;
+
+/** Under a chord's name, two phrases: what to play and where it starts ("Cm triad from b3"), and what the chord belongs
+ *  to ("II of G nat. min"). `named`: a scale with no parent is on the chart already (the Modes switch), so it isn't said twice. */
+export function thinkTag(t: Think, named: boolean): { html: string; title: string } {
+  const home = t.scale.own ? (named ? '' : noteLbl(t.scale.short)) : `${t.scale.step} <small>of</small> ${noteLbl(t.scale.short)}`;
+  return {
+    html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
+      + (t.colour ? `<div class="th-colour">+ ${noteLbl(s11(t.colour))} <small>the ♯11<span class="tri">, in ${pretty(t.colour.sym)} triad</span></small></div>` : '') + (home && `<div class="th-scale">${home}</div>`),
+    title: 'Click for the notes',
+  };
+}
+
+/** Notes in a row, each over what it is on the chord. */
+const cells = (notes: ThinkNote[], cls: (n: ThinkNote) => string = () => ''): string =>
+  `<div class="th-cells">${notes.map((n) => `<span class="${cls(n)}"><b>${noteLbl(n.name)}</b><i>${deg(n.label)}</i></span>`).join('')}</div>`;
+
+/** The shape from middle C up, in root position, its degrees over the chord under the keys. */
+function keyboard(s: ThinkShape): string {
+  let m = 59;
+  const labels: Record<number, string> = {};
+  const on = s.notes.map((n) => {
+    do m++; while (m % 12 !== n.pc);
+    labels[m] = deg(n.label);
+    return m;
+  });
+  return miniKeyboard(on, [], { lo: 60, hi: Math.max(83, m) }, 'you', { labels });
+}
+
+/** The card: the shape on the keys, the chord's scale with the shape's notes and the tense ones coloured, and the way into the next chord. */
+export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: boolean): string {
+  const shape = new Set(t.shape.notes.map((n) => n.pc)), colour = new Set(t.colour?.notes.map((n) => n.pc)), tense = new Set(t.mode.notes.filter((n) => n.tense).map((n) => n.pc));
+  const cls = (n: ThinkNote) => [shape.has(n.pc) ? 'in' : '', colour.has(n.pc) ? 'colour' : '', t.colour && n.label === '#11' ? 'star' : '', tense.has(n.pc) ? 'tense' : ''].join(' ').trim();
+  const start = t.shape.label === 'R' ? 'from the root' : `from the ${deg(t.shape.label)}, ${t.shape.interval}`;
+  return `<div class="th-card"><section><h5>Aim for</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
+    + (t.colour ? `<section><h5>Add the ♯11</h5><h4>${noteLbl(s11(t.colour))}</h4><p>on its own, or in the ${pretty(t.colour.name)}, from the ${deg(t.colour.label)}</p>${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')
+    + `<section><h5>Fill in with</h5><h4>${noteLbl(t.mode.name)}</h4>${t.scale.also ? `<p>same notes as ${noteLbl(t.scale.also)}, from the ${deg(t.shape.label)}</p>` : ''}${cells(t.mode.notes, cls)}`
+    + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)} triad</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p></section>`
+    + (t.scale.own ? '' : `<section><h5>Belongs to</h5><h4>${noteLbl(t.scale.name)}</h4><p>${pretty(c.sym)} is its ${t.scale.step} chord</p></section>`)
+    + (next && t.moves.length ? `<section><h5>Then, into ${pretty(next.sym)}</h5><div class="th-moves">${t.moves.map((m) =>
+      `<span><b>${noteLbl(m.from.name)}</b> ${m.by === 0 ? 'stays' : `${m.by < 0 ? '↘' : '↗'} <b>${noteLbl(m.to.name)}</b>`} <i>${deg(m.to.label)}</i></span>`).join('')}</div></section>` : '')
+    + '</div>';
+}

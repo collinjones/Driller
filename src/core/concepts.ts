@@ -257,6 +257,8 @@ export const CONCEPTS: Record<string, Concept> = {
   '5.5': {
     lead: 'Scales are the alphabet. Lines are what you write with it, and they have a direction.',
     parts: [
+      { h: 'Carry on, don\'t restart', text: 'When the chord changes, keep going the same way and play the next note that belongs to the new scale. It may be a half step off or a whole one, and it will seldom be the root. Two scales played this way sound like one line.',
+        ex: [run('Em7b5', '11 b5 b13 b7', 'Up through E half-diminished: A B♭ C D', 69), run('A13b9', '#11 5 13 b7', 'Next up in A13♭9 is D♯, then E F♯ G', 75)] },
       { h: 'Aim at something', text: 'Pick a note in the next chord, usually its 3rd or 7th, and let the line arrive there on the beat. A plain scale that lands well beats a clever one that does not.' },
       { h: 'Hear it against the chord', text: 'Play your left-hand pair and run the scale over it slowly. Some notes melt in, some push. Remember which. That is your palette.',
         ex: [x('Dm7', 'b3 b7 | 9', 'The 9th: soft'), x('Dm7', 'b3 b7 | 11', 'The 11th: open'), x('Dm7', 'b3 b7 | 13', 'The 13th: bright')] },
