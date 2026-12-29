@@ -102,7 +102,12 @@ describe('think: a chord as a shape already known', () => {
     const colour = (sym: string, scale?: string) => { const c = think(sym, scale).colour; return c && `${c.sym} ${notes(c.notes)} ${labels(c.notes)}`; };
     expect(colour('Gbmaj7#11')).toBe('Ab Ab C Eb 9 #11 13');
     expect(colour('C7#11')).toBe('D D F# A 9 #11 13');
-    expect(['Gbmaj7', 'C7', 'C7alt', 'C7b9#11'].map((s) => colour(s))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(['Gbmaj7', 'C7', 'G7b9'].map((s) => colour(s, s === 'G7b9' ? 'half-whole' : undefined))).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('an altered V has a second triad for colour, the major one on its b13, in the same scale', () => {
+    const c = (sym: string) => { const t = think(sym, 'altered'); return `${t.shape.sym} ${t.colour!.sym} ${notes(t.colour!.notes)} ${labels(t.colour!.notes)}`; };
+    expect(['F7alt', 'F7', 'G7b9', 'E7#9', 'C7b9#11'].map(c)).toEqual(['Gbm Db Db F Ab b13 R #9', 'Gbm Db Db F Ab b13 R #9', 'Abm Eb Eb G Bb b13 R #9', 'Fm C C E G b13 R #9', 'Dbm Ab Ab C Eb b13 R #9']);
   });
 
   it('the same notes from the shape\'s root, where that is a familiar scale', () => {
@@ -126,15 +131,14 @@ describe('think: a chord as a shape already known', () => {
 
 const chartThinks = (text: string, dial: Dial = 'mine') => {
   const c = parseChartText(text), sc = chartScales(c);
-  return { c, ts: c.segments.map((s, i) => thinkOf(s.chord, dialScale(s.chord, sc[i]!, dial, localKey(c, i)), undefined, localKey(c, i), dial)) };
+  return { c, ts: c.segments.map((s, i) => thinkOf(s.chord, dialScale(s.chord, sc[i]!, dial), undefined, localKey(c, i), dial)) };
 };
 
-describe('think: the dial, from inside the key to dark', () => {
+describe('think: the dial, from inside to dark', () => {
   const plays = (text: string, dial: Dial) => chartThinks(text, dial).ts.map((t) => t.scale.short);
   it('a major ii-V-I', () => {
     const t = '| Dm7 | G7 | Cmaj7 |';
     expect(plays(t, 'mine')).toEqual(['C major', 'C major', 'C major']);
-    expect(plays(t, 'inside')).toEqual(['C major', 'C major', 'C major']);
     expect(plays(t, 'colour')).toEqual(['C major', 'D mel. min', 'G major']);
     expect(plays(t, 'dark')).toEqual(['C major', 'Ab mel. min', 'A mel. min']);
     expect(chartThinks(t, 'colour').ts.map((x) => x.colour?.sym)).toEqual([undefined, 'A', 'D']);
@@ -143,7 +147,6 @@ describe('think: the dial, from inside the key to dark', () => {
   it('a minor ii-V-i', () => {
     const t = '| Dm7b5 | G7b9 | Cm7 |';
     expect(plays(t, 'mine')).toEqual(['C nat. min', 'Ab mel. min', 'Bb major']);
-    expect(plays(t, 'inside')).toEqual(['C nat. min', 'C harm. min', 'C nat. min']);
     expect(plays(t, 'colour')).toEqual(['F mel. min', 'Ab mel. min', 'Bb major']);
   });
   it('a written colour, a slash bass and the player\'s own pick stand', () => {

@@ -10,8 +10,15 @@ const deg = (label: string): string => (label === 'maj7' ? '7' : pretty(label));
 const triad = (s: ThinkShape) => (s.notes.length === 3 ? ' <small class="tri">triad</small>' : '');
 const from = (s: ThinkShape) => (s.label === 'R' ? 'from root' : `from ${deg(s.label)}`);
 
-/** The ♯11 itself, in the triad that holds it. */
-const s11 = (s: ThinkShape): string => s.notes.find((n) => n.label === '#11')!.name;
+/** The ♯11 itself, in the triad that holds it (an altered chord's colour triad doesn't). */
+const s11 = (s: ThinkShape): string | undefined => s.notes.find((n) => n.label === '#11')?.name;
+/** What a colour triad brings, the chord's root aside: "♯9 ♭13". */
+const brings = (s: ThinkShape): string => s.notes.filter((n) => n.label !== 'R').map((n) => deg(n.label)).reverse().join(' ');
+const colourTag = (s: ThinkShape): string => {
+  const n = s11(s);
+  return n ? `+ ${noteLbl(n)} <small>the ♯11<span class="tri">, in ${pretty(s.sym)} triad</span></small>`
+    : `${pretty(s.sym)}${triad(s)} <small>${from(s)}<span class="tri">, for colour (${brings(s)})</span></small>`;
+};
 
 /** Under a chord's name, two phrases: what to play and where it starts ("Cm triad from b3"), and the scale to play, from
  *  the shape's own root where that is a familiar one ("play C Dorian (= G nat. min)"), else its parent and the chord it is there. `named`: a scale with no parent is on the chart already (the Modes switch), so it isn't said twice.
@@ -23,7 +30,7 @@ export function thinkTag(t: Think, named: boolean, run?: KeyRun | null): { html:
       : `<small>play</small> ${parent}${t.scale.root === t.shape.root ? '' : ` <small>(${t.scale.step} chord)</small>`}`; // from the triad's own note: nothing to add
   return {
     html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
-      + (t.colour ? `<div class="th-colour">+ ${noteLbl(s11(t.colour))} <small>the ♯11<span class="tri">, in ${pretty(t.colour.sym)} triad</span></small></div>` : '') + (home && `<div class="th-scale">${home}</div>`),
+      + (t.colour ? `<div class="th-colour">${colourTag(t.colour)}</div>` : '') + (home && `<div class="th-scale">${home}</div>`),
     title: 'Open the Think card: the notes, and the way into the next chord',
   };
 }
@@ -77,7 +84,7 @@ const READING: { title: string; by: string; url?: string; why: string }[] = [
   { title: 'Glossary of terms', by: 'Berklee', url: 'https://college.berklee.edu/academics/undergraduate/core-music-curriculum/glossary-terms', why: 'Free: what Berklee means by a chord scale.' },
   { title: 'Tension and Resolution', by: 'Ed Saindon, Berklee', url: 'https://www.berklee.edu/news/tension-and-resolution', why: 'Free article: building lines from tense notes and resolving them.' },
   { title: 'The Berklee Book of Jazz Harmony', by: 'Mulholland & Hojnacki', url: 'https://berkleepress.com/theory-ear-training/the-berklee-book-of-jazz-harmony/', why: 'Book: harmony as Berklee teaches it, with notes to avoid.' },
-  { title: 'Lydian Chromatic Concept', by: 'George Russell', url: 'https://georgerussell.com/lydian-chromatic-concept', why: 'His official site. The dial borrows the idea of going from inside to outside; its settings are ours.' },
+  { title: 'Lydian Chromatic Concept', by: 'George Russell', url: 'https://georgerussell.com/lydian-chromatic-concept', why: 'His official site. The dial borrows the idea of going from inside the key to outside it; its settings are ours.' },
 ];
 
 function readingHtml(): string {
@@ -88,7 +95,7 @@ function readingHtml(): string {
 /** The card: the shape on the keys, the chord's scale with the shape's notes and the tense ones coloured, and the way into the next chord. */
 export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: boolean, run?: KeyRun | null, ways?: WaysIn, play = true): string {
   const shape = new Set(t.shape.notes.map((n) => n.pc)), colour = new Set(t.colour?.notes.map((n) => n.pc)), tense = new Set(t.mode.notes.filter((n) => n.tense).map((n) => n.pc));
-  const cls = (n: ThinkNote) => [shape.has(n.pc) ? 'in' : '', colour.has(n.pc) ? 'colour' : '', t.colour && n.label === '#11' ? 'star' : '', tense.has(n.pc) ? 'tense' : ''].join(' ').trim();
+  const cls = (n: ThinkNote) => [shape.has(n.pc) ? 'in' : '', colour.has(n.pc) ? 'colour' : '', t.colour && s11(t.colour) && n.label === '#11' ? 'star' : '', tense.has(n.pc) ? 'tense' : ''].join(' ').trim();
   const start = t.shape.label === 'R' ? 'from the root' : `from the ${deg(t.shape.label)}, ${t.shape.interval}`;
   const { also, own } = t.scale, root = noteLbl(t.mode.name);
   // the scale's notes from where it starts: the shape's root when it's named from there, else the chord's
@@ -100,8 +107,9 @@ export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: bo
     : run ? [noteLbl(run.label === t.scale.short ? t.scale.name : run.label), `start on ${noteLbl(t.shape.root)}, like the triad${also ? `. From there it's called ${noteLbl(also)}` : ''}`]
       : also ? [noteLbl(also), `from the ${deg(t.shape.label)}, like the triad. Same notes as ${noteLbl(t.scale.name)} (${pretty(c.sym)} is its ${t.scale.step} chord)`]
         : [noteLbl(t.scale.name), `${pretty(c.sym)} is its ${t.scale.step} chord`];
-  return `<div class="th-card${ways ? ' two' : ''}"><div><section><h5>Aim for</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
-    + (t.colour ? `<section><h5>Add the ♯11</h5><h4>${noteLbl(s11(t.colour))}</h4><p>on its own, or in the ${pretty(t.colour.name)}, from the ${deg(t.colour.label)}</p>${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')
+  return `<div class="th-card${ways ? ' two' : ''}"><div><section><h5>Aim for, in your lines</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
+    + (t.colour ? `<section>${s11(t.colour) ? `<h5>Add the ♯11</h5><h4>${noteLbl(s11(t.colour)!)}</h4><p>on its own, or in the ${pretty(t.colour.name)}, from the ${deg(t.colour.label)}</p>`
+      : `<h5>Or, for colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}: ${brings(t.colour)}. The one to voice over a shell, which has the 3rd</p>`}${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')
     + `<section><h5>Play this scale</h5><h4>${scaleName}</h4>${scaleWhy && `<p>${scaleWhy}</p>`}${cells(notes, cls)}`
     + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)} triad</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section></div><div>`
     + (next && t.moves.length ? `<section><h5>Then, into ${pretty(next.sym)}</h5><div class="th-moves">${t.moves.map((m) =>

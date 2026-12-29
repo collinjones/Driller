@@ -2258,7 +2258,7 @@ export class App {
 
   /** Think's scale over a chord, as far out as the dial is set. */
   private dialled(chart: Chart, i: number, ch: ScaleChoice): Scale {
-    return dialScale(chart.segments[i]!.chord, ch, this.settings.thinkDial, localKey(chart, i));
+    return dialScale(chart.segments[i]!.chord, ch, this.settings.thinkDial);
   }
 
   /**
@@ -2292,7 +2292,7 @@ export class App {
     pop.innerHTML = `<h3>${esc(pretty(seg.sym))} · ${runsOn(this.settings) ? 'scale for the run' : 'scale'}${playing ? ` <small>${added ? 'suggested over the practice chords' : 'stop to pick another'}</small>` : ''}</h3>`
       + list.filter((sc) => !playing || sc === shown).map((sc) =>
         `<button type="button" data-scale="${sc.id}" class="${sc === shown ? 'on' : ''}"${playing ? ' disabled' : ''}>`
-        + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc === base ? ` <small>suggested${dial && `, ${dial}`}</small>` : dial && sc.id === ch.suggested ? ' <small>My system</small>' : ''}</span>`
+        + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc === base ? ` <small>suggested${dial && `, ${dial}`}</small>` : dial && sc.id === ch.suggested ? ' <small>Inside</small>' : ''}</span>`
         + `<span class="sp-deg">${degreeStrip({ labels: scaleLabels(sc) })}</span>`
         + `<span class="nt">${noteStrip(scaleNames(sc, seg.chord))}</span></button>`).join('');
     pop.hidden = false;

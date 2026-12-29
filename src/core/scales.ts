@@ -91,8 +91,7 @@ export function scalesFor(c: Chord, suggested?: string): Scale[] {
   return ok;
 }
 
-/** `modal`: nothing but minor chords, no cadence anywhere (So What): its tonic is Dorian. */
-export interface KeyContext { tonic: number; minor: boolean; modal?: boolean }
+export interface KeyContext { tonic: number; minor: boolean }
 const MINOR = new Set(['m7', 'm6', 'mMaj7']);
 const isMinorish = (c: Chord) => MINOR.has(c.type) || c.type === 'm7b5' || c.type === 'dim7';
 
@@ -168,7 +167,7 @@ export function localKey(chart: Chart, i: number): KeyContext {
     if (tonic && prev.dominant && mod(c.root.pc - prev.root.pc, 12) === 5) return { tonic: c.root.pc, minor: MINOR.has(c.type) };
   }
   const last = segs[n - 1].chord;
-  return { tonic: last.root.pc, minor: MINOR.has(last.type), ...(segs.every((s) => MINOR.has(s.chord.type)) && { modal: true }) };
+  return { tonic: last.root.pc, minor: MINOR.has(last.type) };
 }
 
 /** A segment's scale: the one in use, and the one suggested. */

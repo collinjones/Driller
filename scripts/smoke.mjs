@@ -5997,7 +5997,7 @@ try {
       out.run = { n: on.length, label: document.querySelector('#chart .keyrun b')?.textContent, first: on[0]?.classList.contains('first'), last: on.at(-1)?.classList.contains('last'),
         joined: on.every((c, i) => !i || Math.abs(c.getBoundingClientRect().left - on[i - 1].getBoundingClientRect().right) < 3),
         level: new Set([...document.querySelectorAll('#chart .chords')].map((c) => Math.round(c.getBoundingClientRect().top))).size };
-      out.shown = !$('thinkDial').hidden;
+      out.shown = !$('thinkDial').hidden; out.opts = [...$('thinkDial').options].map((o) => o.textContent).join();
       const modes = () => [...document.querySelectorAll('#chart button.sc')].map((b) => b.textContent).join(), before = modes();
       turn('dark'); out.dark = tags(); out.modes = [before, modes()].join(' > '); out.noRun = document.querySelectorAll('#chart .keyrun').length;
       // its picker: the dial's scale first and marked, the chart's own picked over it stays, the dial's again gives the chord back
@@ -6014,8 +6014,8 @@ try {
     await evaluate(`(() => { const d = document.getElementById('thinkDial'); d.value = 'mine'; d.dispatchEvent(new Event('change')); })()`);
     await shot('think-run');
     check(dial.run.n >= 2 && dial.run.label === 'C major' && dial.run.first && dial.run.last && dial.run.joined && dial.run.level === 1, `think: ii-V-I bracketed as C major, joined across the bars: ${JSON.stringify(dial.run)}`);
-    check(dial.shown && dial.dark.includes('A♭ mel. min') && dial.colour.includes('D mel. min') && dial.modes.startsWith('Dorian,Mixolydian,Ionian') && dial.modes.includes('> Dorian,Altered,Lydian ♯5') && dial.noRun === 0 && dial.saved === 'colour', `think: the dial changes Think's scales, and the mode names agree: ${JSON.stringify(dial)}`);
-    check(dial.pick.first === 'C Lydian augmented suggested, Dark' && dial.pick.on[0] && dial.pick.on.filter(Boolean).length === 1 && dial.pick.mine === 'My system' && dial.pick.ionian.join() === 'Ionian,true' && dial.pick.think.includes('C major') && dial.pick.back.join() === 'Lydian ♯5,false', `think: the mode picker follows the dial: ${JSON.stringify(dial.pick)}`);
+    check(dial.shown && dial.opts === 'Inside,Colourful,Dark' && dial.dark.includes('A♭ mel. min') && dial.colour.includes('D mel. min') && dial.modes.startsWith('Dorian,Mixolydian,Ionian') && dial.modes.includes('> Dorian,Altered,Lydian ♯5') && dial.noRun === 0 && dial.saved === 'colour', `think: the dial changes Think's scales, and the mode names agree: ${JSON.stringify(dial)}`);
+    check(dial.pick.first === 'C Lydian augmented suggested, Dark' && dial.pick.on[0] && dial.pick.on.filter(Boolean).length === 1 && dial.pick.mine === 'Inside' && dial.pick.ionian.join() === 'Ionian,true' && dial.pick.think.includes('C major') && dial.pick.back.join() === 'Lydian ♯5,false', `think: the mode picker follows the dial: ${JSON.stringify(dial.pick)}`);
     // ways into the next chord: seen on the keys, heard over the two chords
     const ways = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), pop = $('scalePick'), app = window.__driller.app, heard = [], out = {};
@@ -6046,7 +6046,18 @@ try {
     })()`);
     await shot('think-s11');
     check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 3 && s11.star === 'C♯11' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
-    check(r.minorV === 'A♭m triad from ♭9 / play A♭ mel. min' && r.minorFirst === 'A♭', `think: G7♭9 is A♭ minor, triad and scale: ${r.minorV}`);
+    // an altered chord's card: both triads, the second for colour
+    const alt = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      set('chartText', '| F7#9b13 | Bbm7 |');
+      document.querySelector('#chart button.think').click();
+      const p = $('scalePick');
+      return { heads: [...p.querySelectorAll('h5')].map((h) => h.textContent).slice(0, 2).join(), tri: [...p.querySelectorAll('h4')].map((h) => h.textContent).slice(0, 2).join(), star: p.querySelectorAll('.star').length, over: p.scrollWidth - p.clientWidth, cut: p.scrollHeight - p.clientHeight };
+    })()`);
+    await shot('think-alt');
+    await evaluate(`(() => { document.getElementById('scalePick').hidden = true; const el = document.getElementById('chartText'); el.value = '| Gbmaj7#11 | C7#11 | Am7b5 | Gm7 |'; el.dispatchEvent(new Event('input')); })()`);
+    check(alt.heads === 'Aim for, in your lines,Or, for colour' && alt.tri === 'G♭ minor triad,D♭ major triad' && alt.star === 0 && alt.over <= 0 && alt.cut <= 0, `think: F7♯9♭13 has G♭ minor for lines, D♭ major for colour: ${JSON.stringify(alt)}`);
+    check(r.minorV === 'A♭m triad from ♭9 / E♭ triad from ♭13, for colour (♯9 ♭13) / play A♭ mel. min' && r.minorFirst === 'A♭', `think: G7♭9 is A♭ minor, triad and scale: ${r.minorV}`);
     check(s11.half === 'Cm triad from ♭3 / play C Dorian (= G nat. min)', `think: Am7♭5 plays C Dorian, from its triad's root: ${s11.half}`);
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     await shot('think-half');

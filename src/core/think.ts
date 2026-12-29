@@ -50,7 +50,7 @@ export interface ThinkScale { root: string; step: string; name: string; short: s
 export interface GapNote extends ThinkNote { tense: boolean }
 /** One of the shape's notes going to the nearest chord tone of the next chord (`by`: semitones, 0 stays). */
 export interface Move { from: ThinkNote; to: ThinkNote; by: number }
-export interface Think { shape: ThinkShape; /** A second shape, holding a written colour the first leaves out (#11). */ colour?: ThinkShape; scale: ThinkScale; /** The chord's own scale from its root, by what each note is over the chord (9, 11, 13). */ mode: { name: string; notes: GapNote[] }; gaps: GapNote[]; moves: Move[] }
+export interface Think { shape: ThinkShape; /** A second shape, for colour: it holds a #11 the first leaves out, or an altered dominant's #9 and b13. */ colour?: ThinkShape; scale: ThinkScale; /** The chord's own scale from its root, by what each note is over the chord (9, 11, 13). */ mode: { name: string; notes: GapNote[] }; gaps: GapNote[]; moves: Move[] }
 
 const INTERVALS = ['on the root itself', 'a half step up', 'a whole step up', 'a minor 3rd up', 'a major 3rd up', 'a 4th up',
   'a tritone up', 'a 5th up', 'a minor 6th up', 'a major 6th up', 'a whole step down', 'a half step down'];
@@ -91,33 +91,29 @@ function startOf(at: number, c: Chord, minorish: boolean): Start & { respelled: 
 }
 
 /** A shape over a chord, from `at` semitones up. */
-function buildShape(c: Chord, at: number, kind: ShapeKind): ThinkShape {
+function buildShape(c: Chord, at: number, kind: ShapeKind, ownNames = false): ThinkShape {
   const { respelled, ...start } = startOf(at, c, kind !== 'major');
   const def = SHAPES[kind], own = parseNote(start.root);
-  // spelled as the chord spells them, so each note reads as what it is there; from its own root if that was respelled
+  // spelled as the chord spells them, so each note reads as what it is there; from its own root if that was respelled, or asked for (Db F Ab over F7, not G#)
   const notes = def.steps.map(([semis, deg]) => {
     const n = noteOver(mod(at + semis, 12), c);
-    return respelled ? { ...n, name: spell(own, deg, semis) } : n;
+    return respelled || ownNames ? { ...n, name: spell(own, deg, semis) } : n;
   });
   return { ...start, kind, sym: start.root + def.suffix, name: `${start.root}${kind === '7b9' ? '' : ' '}${def.name}`, notes };
 }
 
-/** How far out Think goes, from the key's own notes to the darkest (after Russell's ladder of scales); `mine`: the player's own system, the scales the chart suggests. */
-export type Dial = 'mine' | 'inside' | 'colour' | 'dark';
+/** How far out Think goes (after Russell's ladder of scales), from `mine`, the player's own system and the scales the chart suggests, to the darkest. */
+export type Dial = 'mine' | 'colour' | 'dark';
 export const DIALS: { id: Dial; name: string }[] = [
-  { id: 'mine', name: 'My system' }, { id: 'inside', name: 'Inside' }, { id: 'colour', name: 'Colourful' }, { id: 'dark', name: 'Dark' },
+  { id: 'mine', name: 'Inside' }, { id: 'colour', name: 'Colourful' }, { id: 'dark', name: 'Dark' },
 ];
 
 /** The scale to think of over a chord at a dial setting. The player's own pick stands, and so does a chord's written colour. */
-export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial, key?: KeyContext): Scale {
+export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial): Scale {
   if (dial === 'mine' || choice.overridden) return choice.scale;
   const major = c.type === 'maj7' || c.type === '6', altered = Object.values(c.flags).some(Boolean) || !c.fifths.includes(7);
   let id: string | undefined;
-  if (dial === 'inside') {
-    if (choice.suggested === 'altered') id = 'phrygian-dom'; // V of a minor key: that key's harmonic minor
-    else if (c.type === 'm7' && choice.suggested === 'dorian' && key?.minor && !key.modal && key.tonic === c.root.pc) id = 'aeolian'; // its home chord: natural minor
-  }
-  else if (major) id = dial === 'dark' && !altered ? 'lydian-aug' : 'lydian';
+  if (major) id = dial === 'dark' && !altered ? 'lydian-aug' : 'lydian';
   else if (c.type === 'm7b5') id = 'locrian-2';
   else if (c.type === 'm7') id = 'dorian';
   else if (c.type === '7' && c.third === 4) id = dial === 'dark' ? 'altered' : choice.suggested === 'altered' ? undefined : 'lydian-dom';
@@ -151,7 +147,8 @@ export function thinkOf(c: Chord, scale: Scale, next?: Chord, key?: KeyContext, 
   // a written #11 isn't in the shape: the major triad a whole step up holds it (9 #11 13; Levine's upper structure II)
   // (or one the dial brings)
   const s11 = c.flags.s11 || (dial === 'colour' && (scale.id === 'lydian' || scale.id === 'lydian-dom'));
-  const colour = s11 && !c.flags.b9 && !c.flags.s9 && !c.flags.b13 && [2, 6, 9].every((r) => scale.rels.includes(r)) ? buildShape(c, 2, 'major') : undefined;
+  // an altered dominant: the major triad on its b13 (b13 R #9), in the same melodic minor. Over a shell it leaves the 3rd to the left hand
+  const colour = scale.id === 'altered' ? buildShape(c, 8, 'major', true) : s11 && !c.flags.b9 && !c.flags.s9 && !c.flags.b13 && [2, 6, 9].every((r) => scale.rels.includes(r)) ? buildShape(c, 2, 'major') : undefined;
 
   const labels = scaleLabels(scale);
   const over = (rel: number) => labels[scale.rels.indexOf(rel)]!;
