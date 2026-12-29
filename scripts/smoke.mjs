@@ -5986,15 +5986,18 @@ try {
     // a written #11: a second triad that holds it
     const s11 = await evaluate(`(() => {
       const $ = (id) => document.getElementById(id), set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
-      set('preset', 'custom'); set('chartText', '| Gbmaj7#11 | C7#11 | Fm7 | Fm7 |');
+      set('preset', 'custom'); set('chartText', '| Gbmaj7#11 | C7#11 | Am7b5 | Gm7 |');
       const b = document.querySelector('#chart button.think'); b.click();
-      return { tag: [...b.children].map((d) => d.textContent).join(' / '), kbds: $('scalePick').querySelectorAll('svg').length, star: $('scalePick').querySelector('.star')?.textContent, over: $('scalePick').scrollWidth - $('scalePick').clientWidth, cut: $('scalePick').scrollHeight - $('scalePick').clientHeight };
+      return { half: [...document.querySelectorAll('#chart button.think')[2].children].map((d) => d.textContent).join(' / '), tag: [...b.children].map((d) => d.textContent).join(' / '), kbds: $('scalePick').querySelectorAll('svg').length, star: $('scalePick').querySelector('.star')?.textContent, over: $('scalePick').scrollWidth - $('scalePick').clientWidth, cut: $('scalePick').scrollHeight - $('scalePick').clientHeight };
     })()`);
     await shot('think-s11');
     check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 2 && s11.star === 'C♯11' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
+    check(s11.half === 'Cm triad from ♭3 / play C Dorian (= G nat. min)', `think: Am7♭5's triad and scale both start on C: ${s11.half}`);
+    await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
+    await shot('think-half');
     check(r.before.tags === 0 && r.before.shown, `think: off until asked for: ${JSON.stringify(r.before)}`);
-    check(r.on.tags === 'F triad from ♭3 / II of C major,Dm triad from 5 / V of C major,Em triad from 3 / I of C major' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: each shape and scale on the chart, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
-    check(r.card.open && r.card.heads === 'D minor triad,G Mixolydian,C major' && r.card.kbd === 3 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
+    check(r.on.tags === 'F triad from ♭3 / play C major (II chord),Dm triad from 5 / play D Dorian (= C major),Em triad from 3 / play C major (I chord)' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: each shape and scale on the chart, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
+    check(r.card.open && r.card.heads === 'D minor triad,D Dorian' && r.card.kbd === 3 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
     check(r.closed && r.monitor && r.tabs.every((n) => n > 0), `think: Escape closes it, every tab but the Monitor: ${JSON.stringify([r.closed, r.monitor, r.tabs])}`);
     check(r.playing.open && r.playing.still, `think: a card opens while the band plays, without stopping it: ${JSON.stringify(r.playing)}`);
     await resize(390, 844);

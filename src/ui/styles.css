@@ -589,6 +589,7 @@ body.together .bar.cur { background: #16282d; }
 .th-card h5 { margin: 0 0 1px; font-size: 11px; font-weight: 600; color: var(--dim); }
 .th-card h4 { margin: 0; font-size: 15px; }
 .th-card p { margin: 0; font-size: 12px; color: var(--dim); }
+.th-card .th-same { margin-top: 6px; }
 .th-card :is(.minikbd, .th-cells) { margin-top: 7px; }
 .th-card .minikbd { display: block; max-width: 100%; height: auto; }
 .th-cells { display: flex; gap: 3px; }
