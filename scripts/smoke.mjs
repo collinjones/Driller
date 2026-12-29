@@ -121,6 +121,7 @@ try {
     window.__driller.app.setInstrument('piano'); // every section but instrument's is on the piano
     window.__driller.app.settings.instTabs = {}; // each instrument opens on its home
     if (window.__driller.app.settings.chartThink) $('thinkBtn').click(); // no Think tags under the chords
+    window.__driller.app.settings.thinkDial = 'mine';
     window.__driller.app.settings.walkDrill = 'walk-135a'; window.__driller.app.lastWalk.clear(); window.__driller.app.walkGroup = null; // each kind of walking drill on its first
     // Auto-play (on by default, every tab) off: a section that wants the app to play turns it on
     Object.assign(window.__driller.app.settings, { autoWalk: false, autoLines: false, autoTogether: false });
@@ -5985,6 +5986,49 @@ try {
       return out;
     })()`);
     await shot('think');
+    // the bracket over chords sharing a scale, and the dial
+    const dial = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), out = {};
+      const tags = () => [...document.querySelectorAll('#chart button.think .th-scale')].map((d) => d.textContent).join();
+      const turn = (v) => { $('thinkDial').value = v; $('thinkDial').dispatchEvent(new Event('change')); };
+      $('scalePick').hidden = true;
+      const el = $('preset'); el.value = '251-long'; el.dispatchEvent(new Event('input'));
+      const on = [...document.querySelectorAll('#chart .keyrun i.on')];
+      out.run = { n: on.length, label: document.querySelector('#chart .keyrun b')?.textContent, first: on[0]?.classList.contains('first'), last: on.at(-1)?.classList.contains('last'),
+        joined: on.every((c, i) => !i || Math.abs(c.getBoundingClientRect().left - on[i - 1].getBoundingClientRect().right) < 3),
+        level: new Set([...document.querySelectorAll('#chart .chords')].map((c) => Math.round(c.getBoundingClientRect().top))).size };
+      out.shown = !$('thinkDial').hidden;
+      const modes = () => [...document.querySelectorAll('#chart button.sc')].map((b) => b.textContent).join(), before = modes();
+      turn('dark'); out.dark = tags(); out.modesSame = modes() === before; out.noRun = document.querySelectorAll('#chart .keyrun').length;
+      turn('colour'); out.colour = tags(); out.saved = window.__driller.app.settings.thinkDial;
+      return out;
+    })()`);
+    await shot('think-dial');
+    await evaluate(`(() => { const d = document.getElementById('thinkDial'); d.value = 'mine'; d.dispatchEvent(new Event('change')); })()`);
+    await shot('think-run');
+    check(dial.run.n >= 2 && dial.run.label === 'C major' && dial.run.first && dial.run.last && dial.run.joined && dial.run.level === 1, `think: ii-V-I bracketed as C major, joined across the bars: ${JSON.stringify(dial.run)}`);
+    check(dial.shown && dial.dark.includes('A♭ mel. min') && dial.colour.includes('D mel. min') && dial.modesSame && dial.noRun === 0 && dial.saved === 'colour', `think: the dial changes Think's scales, not Modes: ${JSON.stringify(dial)}`);
+    // ways into the next chord: seen on the keys, heard over the two chords
+    const ways = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), pop = $('scalePick'), app = window.__driller.app, heard = [], out = {};
+      const play = app.playNotes; app.playNotes = (n) => { heard.push(n); };
+      document.querySelectorAll('#chart button.think')[1].click();
+      const bs = [...pop.querySelectorAll('button[data-way]')];
+      out.list = bs.map((b) => b.querySelector('span').textContent).join(' | ');
+      const k0 = pop.querySelector('.th-way-kbd').innerHTML;
+      bs[2].click();
+      out.shown = bs[2].getAttribute('aria-pressed') === 'true' && pop.querySelector('.th-way-kbd').innerHTML !== k0;
+      await new Promise((r) => setTimeout(r, 1700));
+      out.n = heard.length; out.last = heard.at(-1)?.at(-1); out.open = !pop.hidden;
+      heard.length = 0; bs[0].click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 700)); out.stopped = heard.length;
+      app.playNotes = play;
+      document.querySelectorAll('#chart button.think')[1].click();
+      out.fits = pop.scrollWidth <= pop.clientWidth && pop.scrollHeight <= pop.clientHeight;
+      return out;
+    })()`);
+    await shot('think-ways');
+    check(ways.list === '▶ F D♯ E | ▶ D D♯ E | ▶ F♯ F D♯ E' && ways.shown && ways.n === 5 && ways.last === 64 && ways.open && ways.stopped <= 1 && ways.fits, `think: ways into Cmaj7 land on E, heard and shown: ${JSON.stringify(ways)}`);
     // a written #11: a second triad that holds it
     const s11 = await evaluate(`(() => {
       const $ = (id) => document.getElementById(id), set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
@@ -5993,14 +6037,14 @@ try {
       return { half: [...document.querySelectorAll('#chart button.think')[2].children].map((d) => d.textContent).join(' / '), tag: [...b.children].map((d) => d.textContent).join(' / '), kbds: $('scalePick').querySelectorAll('svg').length, star: $('scalePick').querySelector('.star')?.textContent, over: $('scalePick').scrollWidth - $('scalePick').clientWidth, cut: $('scalePick').scrollHeight - $('scalePick').clientHeight };
     })()`);
     await shot('think-s11');
-    check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 2 && s11.star === 'C♯11' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
+    check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 3 && s11.star === 'C♯11' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
     check(r.minorV === 'A♭m triad from ♭9 / play A♭ mel. min' && r.minorFirst === 'A♭', `think: G7♭9 is A♭ minor, triad and scale: ${r.minorV}`);
-    check(s11.half === 'Cm triad from ♭3 / play C Dorian (= G nat. min)', `think: Am7♭5's triad and scale both start on C: ${s11.half}`);
+    check(s11.half === 'Cm triad from ♭3 / start on C', `think: Am7♭5, under G minor's bracket, starts on C: ${s11.half}`);
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     await shot('think-half');
     check(r.before.tags === 0 && r.before.shown, `think: off until asked for: ${JSON.stringify(r.before)}`);
-    check(r.on.tags === 'F triad from ♭3 / play C major (II chord),Dm triad from 5 / play D Dorian (= C major),Em triad from 3 / play C major (I chord)' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: each shape and scale on the chart, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
-    check(r.card.open && r.card.heads === 'D minor triad,D Dorian' && r.card.kbd === 3 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
+    check(r.on.tags === 'F triad from ♭3 / start on F,Dm triad from 5 / start on D,Em triad from 3 / start on E' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: under the bracket each says its shape and where to start, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
+    check(r.card.open && r.card.heads === 'D minor triad,C major,Land on E' && r.card.kbd === 6 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
     check(r.closed && r.monitor && r.tabs.every((n) => n > 0), `think: Escape closes it, every tab but the Monitor: ${JSON.stringify([r.closed, r.monitor, r.tabs])}`);
     check(r.playing.open && r.playing.still, `think: a card opens while the band plays, without stopping it: ${JSON.stringify(r.playing)}`);
     await resize(390, 844);

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseChartText } from './chart';
 import { parseChord } from './chords';
-import { mod } from './notes';
+import { mod, parseNote } from './notes';
 import { chartScales, getScale, localKey, recommendScale, scalesFor } from './scales';
-import { thinkOf } from './think';
+import { DIALS, dialScale, keyRuns, thinkOf, waysInto, type Dial } from './think';
 
 const think = (sym: string, scale?: string, next?: string) => {
   const c = parseChord(sym);
@@ -121,5 +121,75 @@ describe('think: a chord as a shape already known', () => {
   it('over a minor ii-V-i: G minor, Bb minor, then F major', () => {
     const c = parseChartText('| Em7b5 | A7alt | Dm7 | Dm7 |'), sc = chartScales(c);
     expect(c.segments.map((s, i) => thinkOf(s.chord, sc[i]!.scale).shape.sym)).toEqual(['Gm', 'Bbm', 'F', 'F']);
+  });
+});
+
+const chartThinks = (text: string, dial: Dial = 'mine') => {
+  const c = parseChartText(text), sc = chartScales(c);
+  return { c, ts: c.segments.map((s, i) => thinkOf(s.chord, dialScale(s.chord, sc[i]!, dial), undefined, localKey(c, i), dial)) };
+};
+
+describe('think: the dial, from inside the key to dark', () => {
+  const plays = (text: string, dial: Dial) => chartThinks(text, dial).ts.map((t) => t.scale.short);
+  it('a major ii-V-I', () => {
+    const t = '| Dm7 | G7 | Cmaj7 |';
+    expect(plays(t, 'mine')).toEqual(['C major', 'C major', 'C major']);
+    expect(plays(t, 'inside')).toEqual(['C major', 'C major', 'C major']);
+    expect(plays(t, 'colour')).toEqual(['C major', 'D mel. min', 'G major']);
+    expect(plays(t, 'dark')).toEqual(['C major', 'Ab mel. min', 'A mel. min']);
+    expect(chartThinks(t, 'colour').ts.map((x) => x.colour?.sym)).toEqual([undefined, 'A', 'D']);
+    expect(chartThinks(t, 'dark').ts[2]!.shape.sym).toBe('E'); // E G# B
+  });
+  it('a minor ii-V-i', () => {
+    const t = '| Dm7b5 | G7b9 | Cm7 |';
+    expect(plays(t, 'mine')).toEqual(['C nat. min', 'Ab mel. min', 'C nat. min']);
+    expect(plays(t, 'inside')).toEqual(['C nat. min', 'C harm. min', 'C nat. min']);
+    expect(plays(t, 'colour')).toEqual(['F mel. min', 'Ab mel. min', 'Bb major']);
+  });
+  it('a written colour, a slash bass and the player\'s own pick stand', () => {
+    expect(plays('| G13 | Cmaj7 |', 'dark')[0]).toBe('C major');
+    expect(plays('| G7#11 | Cmaj7 |', 'dark')[0]).toBe('D mel. min');
+    expect(plays('| Cmaj7/F | Dm7 |', 'colour')[0]).toBe(plays('| Cmaj7/F | Dm7 |', 'mine')[0]);
+    const c = parseChartText('| G7 | Cmaj7 |'), picked = chartScales(c, { 0: { q: '7', scale: 'whole-tone' } })[0]!;
+    for (const d of DIALS) expect(dialScale(c.segments[0]!.chord, picked, d.id).id).toBe('whole-tone');
+  });
+  it('at every setting, in every key: the shape and scale agree, and the 3rd, 7th and bass are in', () => {
+    for (const root of ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']) for (const q of ['', '6', 'maj7', 'maj7#11', 'maj7#5', 'm7', 'm6', 'mMaj7', 'm7b5', 'dim7', '7', '9', '13', '7sus', '7b9', '13b9', '7#9', '7#11', '7b13', '7#5', '7alt', '+']) for (const d of DIALS) {
+      const { c, ts } = chartThinks(`| ${root}${q} | F6 |`, d.id), ch = c.segments[0]!.chord, t = ts[0]!, pcs = t.mode.notes.map((n) => n.pc), at = `${root}${q} ${d.id}`;
+      expect(pcs, at).toEqual(expect.arrayContaining(ch.guidePcs));
+      expect(t.shape.notes.every((n) => pcs.includes(n.pc) || ch.tonePcs.includes(n.pc)), at).toBe(true);
+    }
+  });
+});
+
+describe('think: one scale over several chords', () => {
+  const runs = (text: string, dial?: Dial) => { const { c, ts } = chartThinks(text, dial); return keyRuns(c, ts).map((r) => r && `${r.first ? '[' : ''}${r.label}${r.last ? ']' : ''}`); };
+  it('brackets a ii-V-I, and breaks where the scale changes', () => {
+    expect(runs('| Dm7 | G7 | Cmaj7 | Cmaj7 |')).toEqual(['[C major', 'C major', 'C major', 'C major]']);
+    expect(runs('| Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |')).toEqual(['[C major', 'C major', 'C major]', '[Bb major', 'Bb major', 'Bb major]']);
+    expect(runs('| Dm7 | G7 | Cmaj7 |', 'dark')).toEqual([null, null, null]);
+  });
+  it('not one chord held, nor N.C.', () => {
+    expect(runs('| Dm7 | Dm7 | Dm7 |')).toEqual([null, null, null]);
+    expect(runs('| N.C. | G7 | Cmaj7 |')).toEqual([null, '[C major', 'C major]']);
+  });
+});
+
+describe('think: ways into the next chord', () => {
+  const into = (sym: string, scale?: string) => { const c = parseChord(sym), w = waysInto(c, getScale(scale ?? recommendScale(c))); return w.ways.map((x) => notes(x.notes)); };
+  it('land on its 3rd, spelled into it', () => {
+    expect(into('Cmaj7')).toEqual(['F D# E', 'D D# E', 'F# F D# E']);
+    expect(into('Cm7')).toEqual(['F D Eb', 'Db D Eb', 'F E D Eb']);
+    expect(into('G7')).toEqual(['C A# B', 'A A# B', 'C# C A# B']);
+    expect(into('G7sus')[0]).toBe('D B C');
+  });
+  it('in every key: no note twice running, the last the 3rd, the names the notes', () => {
+    for (const root of ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']) for (const q of ['', 'maj7', 'm7', 'm6', 'm7b5', 'dim7', '7', '7alt', '7sus', '7#5']) {
+      const c = parseChord(root + q);
+      for (const w of waysInto(c, getScale(recommendScale(c))).ways) {
+        expect(mod(w.notes.at(-1)!.midi, 12)).toBe(mod(c.root.pc + c.third, 12));
+        w.notes.forEach((n, i) => { expect(parseNote(n.name).pc, `${root}${q} ${n.name}`).toBe(mod(n.midi, 12)); if (i) expect(n.midi).not.toBe(w.notes[i - 1]!.midi); });
+      }
+    }
   });
 });

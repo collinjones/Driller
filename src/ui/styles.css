@@ -575,6 +575,14 @@ body.together .bar.cur { background: #16282d; }
 .bar .chords button.sc { all: unset; cursor: pointer; font-size: 11px; font-weight: 500; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px dotted transparent; }
 .bar .chords button.sc:hover, .bar .chords button.sc:focus-visible { color: var(--text); border-bottom-color: var(--dim); }
 .bar .chords button.sc.own { color: var(--accent); }
+.think-dial { width: auto; margin-left: 4px; padding: 1px 4px; font-size: 11px; font-weight: 600; }
+/* Think: one scale over several chords, a bracket above their names, joined across the bars */
+#chart .keyrun { display: flex; height: 14px; margin: 0 -12px 5px; }
+#chart .keyrun i { min-width: 0; position: relative; font-style: normal; }
+#chart .keyrun i.on::before { content: ''; position: absolute; inset: 7px -1px 0 0; border-top: 1.5px solid var(--accent); opacity: .55; }
+#chart .keyrun i.first::before { left: 8px; border-left: 1.5px solid var(--accent); border-top-left-radius: 4px; }
+#chart .keyrun i.last::before { right: 8px; border-right: 1.5px solid var(--accent); border-top-right-radius: 4px; }
+#chart .keyrun b { position: absolute; left: 16px; top: 0; z-index: 1; padding: 0 5px; background: var(--bg); color: var(--accent); font-size: 10.5px; line-height: 14px; font-weight: 600; white-space: nowrap; }
 .bar .chords button.think { all: unset; cursor: pointer; display: block; width: fit-content; max-width: 100%; box-sizing: border-box; margin-top: 3px; font-size: 13px; font-weight: 600; line-height: 1.3; letter-spacing: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .chords button.think div { overflow: hidden; text-overflow: ellipsis; }
 .bar .chords button.think small { font-size: .82em; font-weight: 500; color: var(--dim); }
@@ -583,6 +591,16 @@ body.together .bar.cur { background: #16282d; }
 .bar .chords button.think:is(:hover, :focus-visible) { color: var(--accent); }
 /* the whole of it in view where the screen has room */
 .scale-pick:has(.th-card) { max-height: calc(100vh - 90px); }
+@media (min-width: 700px) {
+  .scale-pick:has(.th-card.two) { width: 590px; }
+  .th-card.two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+}
+@media (max-width: 699px) { .th-card.two > div + div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); } }
+.scale-pick button.th-way { margin-top: 5px; padding: 5px 9px; border-color: var(--line); background: var(--panel2); }
+.scale-pick button.th-way[aria-pressed=true] { border-color: var(--accent); }
+.th-way span { display: block; font-size: 14px; font-weight: 600; word-spacing: 4px; }
+.th-way b { color: var(--accent); }
+.th-way small { font-size: 11.5px; color: var(--dim); }
 /* Think's card: the shape, the scale, what to hold, where it goes */
 .th-card { padding: 0 4px 2px; }
 .th-card section + section { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -2536,6 +2554,8 @@ body.play #rangeCtl { display: none !important; }
   body:not(.chart-big) .bar .chords span.approach { font-size: 10.5px; }
   body:not(.chart-big) .bar .chords button.sc { font-size: 9.5px; }
   body:not(.chart-big) .bar .chords button.think { font-size: 10.5px; }
+  body:not(.chart-big) #chart .keyrun { margin-left: -5px; margin-right: -4px; }
+  body:not(.chart-big) #chart .keyrun b { left: 10px; padding: 0 3px; font-size: 9px; }
   body:not(.chart-big) .bar .chords button.think .th-scale { font-size: 9.5px; letter-spacing: -.02em; white-space: normal; line-height: 1.2; }
   body:not(.chart-big) .bar .chords button.think .th-colour { font-size: 10px; }
   body:not(.chart-big) .bar .chords button.think .tri { display: none; }

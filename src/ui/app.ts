@@ -20,8 +20,8 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { thinkOf } from '../core/think';
-import { thinkCard, thinkTag } from './think';
+import { DIALS, dialScale, keyRuns, waysInto, thinkOf, type Dial, type Think } from '../core/think';
+import { heardWay, thinkCard, thinkTag, wayKeyboard } from './think';
 import { chartScales, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod, simpleName } from '../core/notes';
@@ -2205,20 +2205,25 @@ export class App {
     // the shape to think of over each chord, and where it starts: the Think switch
     $('thinkBtn').hidden = this.settings.mode === 'monitor';
     $('thinkBtn').setAttribute('aria-pressed', String(this.settings.chartThink));
-    const thinkScales = this.settings.chartThink ? this.scaleChoices(c) : null;
-    const think = thinkScales ? (i: number) => thinkTag(thinkOf(c.segments[i]!.chord, thinkScales[i]!.scale, undefined, localKey(c, i)), !!scale) : undefined;
+    $('thinkDial').hidden = $('thinkBtn').hidden || !this.settings.chartThink;
+    $<HTMLSelectElement>('thinkDial').value = this.settings.thinkDial;
+    const choices = this.settings.chartThink ? this.scaleChoices(c) : null;
+    const thinks = choices?.map((_, i) => this.thinkAt(c, i, choices));
+    const keys = thinks && keyRuns(c, thinks);
+    // the chord's own mode is under it already (Modes), unless the dial says another
+    const think = thinks ? (i: number) => thinkTag(thinks[i]!, !!scale && dialScale(c.segments[i]!.chord, choices![i]!, this.settings.thinkDial) === choices![i]!.scale, keys?.[i]) : undefined;
     if (this.settings.mode === 'play') {
-      this.chartView.render(c, () => false, scale, think); // Play: no target beats, only the changes
+      this.chartView.render(c, () => false, scale, think, keys); // Play: no target beats, only the changes
     } else if (runs) {
-      this.chartView.render(c, () => true, scale, think); // every beat carries run notes
+      this.chartView.render(c, () => true, scale, think, keys); // every beat carries run notes
     } else if (isVoicingDrill(id)) {
       const starts = new Set(chartChanges(c).map((ch) => ch.start)); // every chord change and bar line
-      this.chartView.render(c, (b) => starts.has(b), scale, think);
+      this.chartView.render(c, (b) => starts.has(b), scale, think, keys);
     } else if (isSoloDrill(id)) {
-      this.chartView.render(c, () => true, scale, think); // the solo has notes on any beat
+      this.chartView.render(c, () => true, scale, think, keys); // the solo has notes on any beat
     } else {
       const step = getExercise(id).step;
-      this.chartView.render(c, (b) => (b - c.barAt(b).bar.startBeat) % step === 0, scale, think);
+      this.chartView.render(c, (b) => (b - c.barAt(b).bar.startBeat) % step === 0, scale, think, keys);
     }
     this.showShapes();
   }
@@ -2293,19 +2298,41 @@ export class App {
     };
   }
 
+  /** What to think of over a chord of the chart, as far out as the dial is set. */
+  private thinkAt(chart: Chart, i: number, choices: ScaleChoice[], next?: Chord): Think {
+    const c = chart.segments[i]!.chord, dial = this.settings.thinkDial;
+    return thinkOf(c, dialScale(c, choices[i]!, dial), next, localKey(chart, i), dial);
+  }
+
   /** Think's card under a chord: the shape and scale to think of over it, and how each is reached. */
   private openThink(i: number, anchor: HTMLElement): void {
     const chart = this.session?.cfg.chart ?? this.chart, pop = $('scalePick'), seg = chart?.segments[i];
     if (!chart || !seg) return;
     const next = nextChord(chart, i);
     pop.setAttribute('aria-label', 'Think');
-    pop.innerHTML = thinkCard(thinkOf(seg.chord, this.scaleChoices(chart)[i]!.scale, next, localKey(chart, i)), seg.chord, next, getInstrument(this.settings.instrument).family === 'piano');
-    pop.onclick = null;
+    const choices = this.scaleChoices(chart), run = keyRuns(chart, choices.map((_, k) => this.thinkAt(chart, k, choices)))[i];
+    const to = next && !next.nc ? chart.segments.findIndex((s) => s.chord === next) : -1;
+    const ways = to < 0 ? undefined : waysInto(next!, dialScale(next!, choices[to]!, this.settings.thinkDial));
+    this.stopWay();
+    pop.innerHTML = thinkCard(this.thinkAt(chart, i, choices, next), seg.chord, next, getInstrument(this.settings.instrument).family === 'piano', run, ways, !this.session);
+    pop.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-way]'), w = b && ways?.ways[Number(b.dataset.way)];
+      if (!b || !w || !next) return;
+      for (const x of pop.querySelectorAll('button[data-way]')) x.setAttribute('aria-pressed', String(x === b));
+      const kbd = pop.querySelector('.th-way-kbd');
+      if (kbd) kbd.innerHTML = wayKeyboard(w);
+      this.stopWay();
+      if (!this.session) this.wayTimers = heardWay(w, seg.chord, next, this.settings.tempo).map((s) => window.setTimeout(() => this.playNotes(s.notes, s.ms), s.at));
+    };
     pop.hidden = false;
     this.placePop(pop, anchor);
   }
 
-  private closeScalePick(): void { $('scalePick').hidden = true; }
+  private closeScalePick(): void { $('scalePick').hidden = true; this.stopWay(); }
+
+  /** Think's way in being heard: its notes still to come. */
+  private wayTimers: number[] = [];
+  private stopWay(): void { for (const t of this.wayTimers) clearTimeout(t); this.wayTimers = []; }
 
   /** A popover under its anchor (above it if there's no room), kept on screen. */
   private placePop(pop: HTMLElement, anchor: HTMLElement): void {
@@ -4189,6 +4216,16 @@ export class App {
     $('scalesBtn').addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).blur();
       this.settings.chartScales = !this.settings.chartScales;
+      saveSettings(this.settings);
+      this.closeScalePick();
+      const chart = this.session?.cfg.chart ?? this.chart;
+      if (chart) { this.renderChart(chart); this.refreshStep(); }
+    });
+    $('thinkDial').innerHTML = DIALS.map((d) => `<option value="${d.id}">${d.name}</option>`).join('');
+    $('thinkDial').addEventListener('change', (e) => {
+      const el = e.currentTarget as HTMLSelectElement;
+      el.blur();
+      this.settings.thinkDial = el.value as Dial;
       saveSettings(this.settings);
       this.closeScalePick();
       const chart = this.session?.cfg.chart ?? this.chart;

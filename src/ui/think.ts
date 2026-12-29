@@ -1,7 +1,7 @@
 // Think, drawn: a chord's tag on the chart (the degree it starts on, then the shape: ♭3 F) and the card it opens, which
 // shows the working. Pure markup from core/think.
 import type { Chord } from '../core/chords';
-import type { Think, ThinkNote, ThinkShape } from '../core/think';
+import type { KeyRun, Think, ThinkNote, ThinkShape, WayIn, WaysIn } from '../core/think';
 import { noteLbl, pretty } from './format';
 import { miniKeyboard } from './report';
 
@@ -14,10 +14,11 @@ const from = (s: ThinkShape) => (s.label === 'R' ? 'from root' : `from ${deg(s.l
 const s11 = (s: ThinkShape): string => s.notes.find((n) => n.label === '#11')!.name;
 
 /** Under a chord's name, two phrases: what to play and where it starts ("Cm triad from b3"), and the scale to play, from
- *  the shape's own root where that is a familiar one ("play C Dorian (= G nat. min)"), else its parent and the chord it is there. `named`: a scale with no parent is on the chart already (the Modes switch), so it isn't said twice. */
-export function thinkTag(t: Think, named: boolean): { html: string; title: string } {
+ *  the shape's own root where that is a familiar one ("play C Dorian (= G nat. min)"), else its parent and the chord it is there. `named`: a scale with no parent is on the chart already (the Modes switch), so it isn't said twice.
+ *  `run`: under a bracket, which names the scale once for all its chords: only the note to start on ("start on D"). */
+export function thinkTag(t: Think, named: boolean, run?: KeyRun | null): { html: string; title: string } {
   const parent = noteLbl(t.scale.short);
-  const home = t.scale.own ? (named ? '' : `<small>play</small> ${parent}`)
+  const home = run ? `<small>start on</small> ${noteLbl(t.shape.root)}` : t.scale.own ? (named ? '' : `<small>play</small> ${parent}`)
     : t.scale.also ? `<small>play</small> ${noteLbl(t.scale.also).replace('natural minor', 'nat. min')} <small>(= ${parent})</small>`
       : `<small>play</small> ${parent}${t.scale.root === t.shape.root ? '' : ` <small>(${t.scale.step} chord)</small>`}`; // from the triad's own note: nothing to add
   return {
@@ -43,21 +44,49 @@ function keyboard(s: ThinkShape): string {
   return miniKeyboard(on, [], { lo: 60, hi: Math.max(83, m) }, 'you', { labels });
 }
 
+/** A way in on the keys, numbered in the order they're played. */
+export const wayKeyboard = (w: WayIn): string =>
+  miniKeyboard(w.notes.map((n) => n.midi), [], { lo: 60, hi: 83 }, 'you', { labels: Object.fromEntries(w.notes.map((n, k) => [n.midi, String(k + 1)])) });
+
+/** What's struck, and when (ms), to hear a way in: this chord held under it, the next one landing with its last note. */
+export function heardWay(w: WayIn, c: Chord, next: Chord, tempo: number): { notes: number[]; at: number; ms: number }[] {
+  const step = Math.max(150, Math.min(400, 30000 / tempo)), n = w.notes.length - 1;
+  const shell = (x: Chord) => { const r = 40 + ((x.root.pc - 40) % 12 + 12) % 12; return [r, ...x.guidePcs.map((pc) => 52 + ((pc - 52) % 12 + 12) % 12)]; };
+  const start = step * 2; // the chord first, to hear what it leaves
+  return [
+    { notes: shell(c), at: 0, ms: start + n * step - 20 },
+    ...w.notes.slice(0, n).map((x, k) => ({ notes: [x.midi], at: start + k * step, ms: step - 15 })),
+    { notes: [...shell(next), w.notes[n]!.midi], at: start + n * step, ms: 1300 },
+  ];
+}
+
+/** The ways into the next chord: each a button to hear and see it; without `play` (the band's on) only to see. */
+function waysHtml(w: WaysIn, next: Chord, play: boolean, piano: boolean): string {
+  return `<section class="th-ways"><h5>Ways in</h5><h4>Land on ${noteLbl(w.target.name)}</h4><p>the ${deg(w.target.label)} of ${pretty(next.sym)}, on beat 1</p>`
+    + (piano ? `<div class="th-way-kbd">${wayKeyboard(w.ways[0]!)}</div>` : '')
+    + w.ways.map((x, k) => `<button type="button" class="th-way" data-way="${k}" aria-pressed="${k === 0}"><span>${play ? '▶ ' : ''}${x.notes.map((n, i) => (i === x.notes.length - 1 ? `<b>${noteLbl(n.name)}</b>` : noteLbl(n.name))).join(' ')}</span><small>${x.name}, ${x.from}</small></button>`).join('') + '</section>';
+}
+
 /** The card: the shape on the keys, the chord's scale with the shape's notes and the tense ones coloured, and the way into the next chord. */
-export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: boolean): string {
+export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: boolean, run?: KeyRun | null, ways?: WaysIn, play = true): string {
   const shape = new Set(t.shape.notes.map((n) => n.pc)), colour = new Set(t.colour?.notes.map((n) => n.pc)), tense = new Set(t.mode.notes.filter((n) => n.tense).map((n) => n.pc));
   const cls = (n: ThinkNote) => [shape.has(n.pc) ? 'in' : '', colour.has(n.pc) ? 'colour' : '', t.colour && n.label === '#11' ? 'star' : '', tense.has(n.pc) ? 'tense' : ''].join(' ').trim();
   const start = t.shape.label === 'R' ? 'from the root' : `from the ${deg(t.shape.label)}, ${t.shape.interval}`;
   const { also, own } = t.scale, root = noteLbl(t.mode.name);
   // the scale's notes from where it starts: the shape's root when it's named from there, else the chord's
-  const at = also || t.scale.root === t.shape.root ? t.mode.notes.findIndex((n) => n.pc === t.shape.notes[0]!.pc) : 0;
+  const at = run || also || t.scale.root === t.shape.root ? t.mode.notes.findIndex((n) => n.pc === t.shape.notes[0]!.pc) : 0;
   const notes = [...t.mode.notes.slice(at), ...t.mode.notes.slice(0, at)];
   const same = !own && t.mode.name !== t.scale.name ? `<p class="th-same">From the chord's root it's ${root}</p>` : '';
-  return `<div class="th-card"><section><h5>Aim for</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
+  const [scaleName, scaleWhy] = own ? [root, '']
+    // under a bracket: the scale as it names it, then the note to start on and what it's called from there
+    : run ? [noteLbl(run.label === t.scale.short ? t.scale.name : run.label), `start on ${noteLbl(t.shape.root)}, like the triad${also ? `. From there it's called ${noteLbl(also)}` : ''}`]
+      : also ? [noteLbl(also), `from the ${deg(t.shape.label)}, like the triad. Same notes as ${noteLbl(t.scale.name)} (${pretty(c.sym)} is its ${t.scale.step} chord)`]
+        : [noteLbl(t.scale.name), `${pretty(c.sym)} is its ${t.scale.step} chord`];
+  return `<div class="th-card${ways ? ' two' : ''}"><div><section><h5>Aim for</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
     + (t.colour ? `<section><h5>Add the ♯11</h5><h4>${noteLbl(s11(t.colour))}</h4><p>on its own, or in the ${pretty(t.colour.name)}, from the ${deg(t.colour.label)}</p>${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')
-    + `<section><h5>Play this scale</h5><h4>${own ? root : noteLbl(also ?? t.scale.name)}</h4>${own ? '' : also ? `<p>from the ${deg(t.shape.label)}, like the triad. Same notes as ${noteLbl(t.scale.name)} (${pretty(c.sym)} is its ${t.scale.step} chord)</p>` : `<p>${pretty(c.sym)} is its ${t.scale.step} chord</p>`}${cells(notes, cls)}`
-    + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)} triad</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section>`
+    + `<section><h5>Play this scale</h5><h4>${scaleName}</h4>${scaleWhy && `<p>${scaleWhy}</p>`}${cells(notes, cls)}`
+    + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)} triad</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section></div><div>`
     + (next && t.moves.length ? `<section><h5>Then, into ${pretty(next.sym)}</h5><div class="th-moves">${t.moves.map((m) =>
       `<span><b>${noteLbl(m.from.name)}</b> ${m.by === 0 ? 'stays' : `${m.by < 0 ? '↘' : '↗'} <b>${noteLbl(m.to.name)}</b>`} <i>${deg(m.to.label)}</i></span>`).join('')}</div></section>` : '')
-    + '</div>';
+    + (next && ways ? waysHtml(ways, next, play, piano) : '') + '</div></div>';
 }

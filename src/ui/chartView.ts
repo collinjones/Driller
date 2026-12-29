@@ -1,4 +1,5 @@
 // The chart grid: bars, chord names, one mark per graded beat, current-position highlight.
+import type { KeyRun } from '../core/think';
 import { barGroups, pageBars, pageBeat, type Bar, type Chart } from '../core/chart';
 import { pretty } from './format';
 import { fillIcons } from './icons';
@@ -312,7 +313,7 @@ export class ChartView {
    * `isSlot(chartBeat)` says which beats get a mark (target beats, or chord changes).
    * A bar written as "%" joins the bar before it in one wider tile, so a held chord reads as one long bar.
    */
-  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }, think?: (segIndex: number) => { html: string; title: string }): void {
+  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }, think?: (segIndex: number) => { html: string; title: string }, keys?: (KeyRun | null)[]): void {
     this.chart = chart;
     this.curBar = this.curMark = null;
     this.hover(null);
@@ -468,6 +469,21 @@ export class ChartView {
         b.appendChild(now);
       }
       marks.style.gridTemplateColumns = cols.join(' ');
+      if (keys?.some(Boolean)) { // Think: one scale over several chords, a bracket above them (every bar keeps its room, so the names line up)
+        const row = document.createElement('div');
+        row.className = 'keyrun';
+        group.labels.forEach((l, k) => {
+          const cell = document.createElement('i');
+          cell.style.flex = String(l.beats);
+          const a = keys[chart.segAt(l.start).index], z = keys[chart.segAt(l.start + l.beats - 0.25).index];
+          if (a) {
+            cell.className = 'on' + (a.first ? ' first' : '') + (z?.last ? ' last' : '');
+            if (a.first || (k === 0 && w0 % perRow === 0)) { const t = document.createElement('b'); t.textContent = pretty(a.label); cell.appendChild(t); cell.title = `One scale over all of these: ${pretty(a.label)}`; }
+          }
+          row.appendChild(cell);
+        });
+        b.appendChild(row);
+      }
       b.append(chords, marks);
       this.el.appendChild(b);
     }

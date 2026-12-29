@@ -3,9 +3,11 @@
 // a mode of (Dm7, G7 and Cmaj7: the II, V and I of C major). Each comes with how it was reached: where it starts over the chord, what each of its notes
 // is there, which of the notes between the chord tones can be held (open) and which want to move (tense), and where
 // the shape's notes go in the next chord. Pure data; `ui/think` draws it.
+import type { Chart } from './chart';
 import { describe, type Chord } from './chords';
+import { APPROACH_CELLS } from './licks';
 import { mod, parseNote, simpleName, spell } from './notes';
-import { getScale, scaleLabels, shortName, type KeyContext, type Scale } from './scales';
+import { fits, getScale, scaleLabels, shortName, type KeyContext, type Scale, type ScaleChoice } from './scales';
 
 type ShapeKind = 'major' | 'minor' | 'dim7' | 'aug' | 'm7b5' | '7b9';
 /** Steps over the shape's own root (semitones, letter degree), what it's called, and its chord symbol's ending. */
@@ -36,7 +38,7 @@ const FROM_SHAPE: Record<string, [number, string]> = { lydian: [4, 'natural mino
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
 /** Dominant scales with no note to avoid (Levine, The Jazz Piano Book ch. 9): every note can be leaned on. */
-const NO_AVOID = new Set(['altered', 'half-whole', 'whole-tone']);
+const NO_AVOID = new Set(['altered', 'half-whole', 'whole-tone', 'lydian-aug']);
 
 export interface ThinkNote { pc: number; name: string; /** What it is over the chord: b3, 5, b9. */ label: string }
 /** Where a shape starts over the chord. */
@@ -69,7 +71,7 @@ function shapeOf(c: Chord, scale: Scale): [number, ShapeKind] {
   if (c.type === 'mMaj7') return [3, 'aug'];
   if (c.third === 3) return [3, c.fifths.includes(6) ? 'minor' : 'major'];
   if (c.isSixth && !has(11)) return [9, 'minor']; // a plain major chord over a scale with a b7: 6 R 3
-  return [4, c.fifths.includes(8) ? 'major' : 'minor']; // major: 3 5 7
+  return [4, c.fifths.includes(8) || !has(7) ? 'major' : 'minor']; // major: 3 5 7
 }
 
 /** A root's everyday name: the chord's spelling of it, unless nobody thinks in that key (Bbb minor: A; Cb major: B). */
@@ -100,11 +102,53 @@ function buildShape(c: Chord, at: number, kind: ShapeKind): ThinkShape {
   return { ...start, kind, sym: start.root + def.suffix, name: `${start.root}${kind === '7b9' ? '' : ' '}${def.name}`, notes };
 }
 
-export function thinkOf(c: Chord, scale: Scale, next?: Chord, key?: KeyContext): Think {
+/** How far out Think goes, from the key's own notes to the darkest (after Russell's ladder of scales); `mine`: the player's own system, the scales the chart suggests. */
+export type Dial = 'mine' | 'inside' | 'colour' | 'dark';
+export const DIALS: { id: Dial; name: string }[] = [
+  { id: 'mine', name: 'My system' }, { id: 'inside', name: 'Inside' }, { id: 'colour', name: 'Colourful' }, { id: 'dark', name: 'Dark' },
+];
+
+/** The scale to think of over a chord at a dial setting. The player's own pick stands, and so does a chord's written colour. */
+export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial): Scale {
+  if (dial === 'mine' || choice.overridden) return choice.scale;
+  const major = c.type === 'maj7' || c.type === '6', altered = Object.values(c.flags).some(Boolean) || !c.fifths.includes(7);
+  let id: string | undefined;
+  if (dial === 'inside') { if (choice.suggested === 'altered') id = 'phrygian-dom'; } // V of a minor key: that key's harmonic minor
+  else if (major) id = dial === 'dark' && !altered ? 'lydian-aug' : 'lydian';
+  else if (c.type === 'm7b5') id = 'locrian-2';
+  else if (c.type === 'm7') id = 'dorian';
+  else if (c.type === '7' && c.third === 4) id = dial === 'dark' ? 'altered' : choice.suggested === 'altered' ? undefined : 'lydian-dom';
+  const scale = id ? getScale(id) : null;
+  if (!scale || (c.bass && !scale.rels.includes(mod(c.bass.pc - c.root.pc, 12)))) return choice.scale;
+  return fits(scale, c) || id === 'lydian-aug' ? scale : choice.scale; // Lydian augmented raises a plain major chord's 5th
+}
+
+/** A stretch of different chords with one parent scale: a segment's part in it. */
+export interface KeyRun { label: string; first: boolean; last: boolean }
+
+/** For each segment, the stretch it's in (two different chords or more, one scale over them all), named as its last chord names it. */
+export function keyRuns(chart: Chart, thinks: Think[]): (KeyRun | null)[] {
+  const segs = chart.segments;
+  const id = segs.map((s, i) => (s.chord.nc || thinks[i]!.scale.own ? '' : thinks[i]!.scale.notes.map((n) => n.pc).sort((a, b) => a - b).join()));
+  const out: (KeyRun | null)[] = segs.map(() => null);
+  for (let a = 0; a < segs.length;) {
+    let b = a;
+    while (b + 1 < segs.length && id[b + 1] === id[a]) b++;
+    if (id[a] && new Set(segs.slice(a, b + 1).map((s) => s.sym)).size > 1) {
+      for (let i = a; i <= b; i++) out[i] = { label: thinks[b]!.scale.short, first: i === a, last: i === b };
+    }
+    a = b + 1;
+  }
+  return out;
+}
+
+export function thinkOf(c: Chord, scale: Scale, next?: Chord, key?: KeyContext, dial: Dial = 'mine'): Think {
   const [at, kind] = shapeOf(c, scale);
   const shape = buildShape(c, at, kind);
   // a written #11 isn't in the shape: the major triad a whole step up holds it (9 #11 13; Levine's upper structure II)
-  const colour = c.flags.s11 && !c.flags.b9 && !c.flags.s9 && !c.flags.b13 && [2, 6, 9].every((r) => scale.rels.includes(r)) ? buildShape(c, 2, 'major') : undefined;
+  // (or one the dial brings)
+  const s11 = c.flags.s11 || (dial === 'colour' && (scale.id === 'lydian' || scale.id === 'lydian-dom'));
+  const colour = s11 && !c.flags.b9 && !c.flags.s9 && !c.flags.b13 && [2, 6, 9].every((r) => scale.rels.includes(r)) ? buildShape(c, 2, 'major') : undefined;
 
   const labels = scaleLabels(scale);
   const over = (rel: number) => labels[scale.rels.indexOf(rel)]!;
@@ -140,6 +184,26 @@ export function thinkOf(c: Chord, scale: Scale, next?: Chord, key?: KeyContext):
   const mode = { name: `${c.root.name} ${scale.name.replace(/ \(.*\)$/, '')}`, notes: all };
 
   return { shape, ...(colour && { colour }), scale: known, mode, gaps, moves: next && !next.nc ? movesInto(shape.notes, c, next) : [] };
+}
+
+/** One way into the next chord: eighth notes, the last of them its 3rd, on beat 1. */
+export interface WayIn { name: string; /** When it starts, in the bar before. */ from: string; notes: { midi: number; name: string }[] }
+export interface WaysIn { target: ThinkNote; ways: WayIn[] }
+
+/** Approaches to a chord's 3rd (a sus chord's 4th), in E4-Eb5: round it, up to it, and a longer one from a whole step over it. */
+export function waysInto(next: Chord, scale: Scale): WaysIn {
+  const third = next.members.find((m) => m.role === 'third')!, root = parseNote(third.name);
+  const pcs = scale.rels.map((r) => mod(next.root.pc + r, 12)), t = 64 + mod(root.pc - 64, 12);
+  const cell = (fig: string) => APPROACH_CELLS.find((c) => c.fig === fig)!.notes(t, pcs);
+  // spelled from the target, a letter over or under it: D# into E, D into Eb
+  const name = (m: number) => (m === t ? third.name : everyday(m > t ? spell(root, 2, m - t) : spell(root, 7, 12 + m - t), true));
+  const way = (label: string, lead: number[]): WayIn => ({
+    name: label, from: lead.length === 2 ? 'from beat 4' : 'from the “and” of 3', notes: [...lead, t].map((midi) => ({ midi, name: name(midi) })),
+  });
+  return {
+    target: { pc: root.pc, name: third.name, label: third.label },
+    ways: [way('Above, then below', cell('enc-above-below')), way('Up by half steps', cell('dbl-chr-below')), way('Down, then below', [t + 2, t + 1, t - 1])],
+  };
 }
 
 /** Each note to the nearest tone of the next chord; a tie falls, but the 3rd of a dominant (the leading tone) rises. */
