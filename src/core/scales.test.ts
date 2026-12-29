@@ -73,6 +73,9 @@ suite('chord scales', () => {
     picks = pickScale(picks, 2, chart.segments[2], 'ionian', 'ionian');
     expect(picks).toEqual({});
     expect(quality('Bbm7b5')).toBe('m7b5');
+    // the suggestion itself, picked over what Think's dial says there (Lydian augmented): it's kept
+    picks = pickScale({}, 2, chart.segments[2], 'ionian', 'lydian-aug');
+    expect(chartScales(chart, picks)[2]).toMatchObject({ scale: { id: 'ionian' }, overridden: true });
   });
 
   it('cleans stored picks', () => {

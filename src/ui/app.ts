@@ -22,7 +22,7 @@ import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
 import { DIALS, dialScale, keyRuns, waysInto, thinkOf, type Dial, type Think } from '../core/think';
 import { heardWay, thinkCard, thinkTag, wayKeyboard } from './think';
-import { chartScales, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type ScaleChoice, runScale } from '../core/scales';
+import { chartScales, getScale, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type Scale, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod, simpleName } from '../core/notes';
 import { explainSuggestion, suggestedVoicings } from '../core/autoComp';
@@ -2197,9 +2197,10 @@ export class App {
       scale = (i) => {
         const ch = choices[i];
         const seg = c.segments[i];
-        const title = `${noteLbl(seg.chord.root.name)} ${ch.scale.name}: ${scaleNames(ch.scale, seg.chord).map(noteLbl).join(' ')}`
-          + (ch.overridden ? ' (your pick)' : ' (suggested)') + '. Click for its notes, or another.';
-        return { name: shortName(ch.scale.id), title, own: ch.overridden };
+        const shown = this.modeShown(c, i, ch), dialled = shown !== ch.scale;
+        const title = `${noteLbl(seg.chord.root.name)} ${shown.name}: ${scaleNames(shown, seg.chord).map(noteLbl).join(' ')}`
+          + (dialled ? ` (Think's dial; the chart's own is ${ch.scale.name})` : ch.overridden ? ' (your pick)' : ' (suggested)') + '. Click for its notes, or another.';
+        return { name: shortName(shown.id), title, own: ch.overridden };
       };
     }
     // the shape to think of over each chord, and where it starts: the Think switch
@@ -2210,8 +2211,8 @@ export class App {
     const choices = this.settings.chartThink ? this.scaleChoices(c) : null;
     const thinks = choices?.map((_, i) => this.thinkAt(c, i, choices));
     const keys = thinks && keyRuns(c, thinks);
-    // the chord's own mode is under it already (Modes), unless the dial says another
-    const think = thinks ? (i: number) => thinkTag(thinks[i]!, !!scale && dialScale(c.segments[i]!.chord, choices![i]!, this.settings.thinkDial, localKey(c, i)) === choices![i]!.scale, keys?.[i]) : undefined;
+    // the chord's own mode is under it already (Modes), unless the dial says another there
+    const think = thinks ? (i: number) => thinkTag(thinks[i]!, !!scale && this.modeShown(c, i, choices![i]!) === this.dialled(c, i, choices![i]!), keys?.[i]) : undefined;
     if (this.settings.mode === 'play') {
       this.chartView.render(c, () => false, scale, think, keys); // Play: no target beats, only the changes
     } else if (runs) {
@@ -2255,6 +2256,20 @@ export class App {
     return runsOn(this.settings) && isRunDrill(id) && getRunDrill(id).notes ? all.map((c, i) => runScale(getRunDrill(id).notes, c, chart.segments[i]!.chord, (this.full ?? chart).segments[0]!.chord.root.pc)) : all;
   }
 
+  /** Think's scale over a chord, as far out as the dial is set. */
+  private dialled(chart: Chart, i: number, ch: ScaleChoice): Scale {
+    return dialScale(chart.segments[i]!.chord, ch, this.settings.thinkDial, localKey(chart, i));
+  }
+
+  /**
+   * The mode named under a chord: with Think on, the one its scale is from the chord's root, so the two lines agree (Bm7b5
+   * on the Colourful dial: Locrian ♮2, D melodic minor). The chart's own where the drill plays it: a run, a solo, a bass line.
+   */
+  private modeShown(chart: Chart, i: number, ch: ScaleChoice): Scale {
+    const s = this.settings;
+    return !s.chartThink || runsOn(s) || soloOn(s) || s.mode === 'walking' ? ch.scale : this.dialled(chart, i, ch);
+  }
+
   /** The scale picker under a chord: the scales that fit it, the suggested one marked. */
   private openScalePick(i: number, anchor: HTMLElement): void {
     const chart = this.chart;
@@ -2262,16 +2277,22 @@ export class App {
     if (!chart) return;
     const seg = chart.segments[i];
     const choices = this.scaleChoices(chart);
-    const ch = choices[i];
+    const ch = choices[i], shown = this.modeShown(chart, i, ch);
+    // what each chord gets with nothing picked: the dial's scale where the mode follows it, else the chart's
+    const unpicked = (j: number) => this.modeShown(chart, j, { ...choices[j]!, scale: getScale(choices[j]!.suggested), overridden: false });
+    const base = unpicked(i), dial = base.id === ch.suggested ? '' : DIALS.find((d) => d.id === this.settings.thinkDial)!.name;
+    // the dial's first, though it bends the chord (Lydian augmented over a plain maj7)
+    const list = [base, ...scalesFor(seg.chord, ch.suggested).filter((sc) => sc !== base)];
+    if (!list.includes(shown)) list.push(shown);
     const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
     // while playing it's a reference: the notes, no picking (the session runs on the scales it started with)
     const added = chart.segments.some((sg) => sg.added);
     const playing = !!this.session || added;
     pop.setAttribute('aria-label', 'Scale');
     pop.innerHTML = `<h3>${esc(pretty(seg.sym))} · ${runsOn(this.settings) ? 'scale for the run' : 'scale'}${playing ? ` <small>${added ? 'suggested over the practice chords' : 'stop to pick another'}</small>` : ''}</h3>`
-      + scalesFor(seg.chord, ch.suggested).filter((sc) => !playing || sc.id === ch.scale.id).map((sc) =>
-        `<button type="button" data-scale="${sc.id}" class="${sc.id === ch.scale.id ? 'on' : ''}"${playing ? ' disabled' : ''}>`
-        + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc.id === ch.suggested ? ' <small>suggested</small>' : ''}</span>`
+      + list.filter((sc) => !playing || sc === shown).map((sc) =>
+        `<button type="button" data-scale="${sc.id}" class="${sc === shown ? 'on' : ''}"${playing ? ' disabled' : ''}>`
+        + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc === base ? ` <small>suggested${dial && `, ${dial}`}</small>` : dial && sc.id === ch.suggested ? ' <small>My system</small>' : ''}</span>`
         + `<span class="sp-deg">${degreeStrip({ labels: scaleLabels(sc) })}</span>`
         + `<span class="nt">${noteStrip(scaleNames(sc, seg.chord))}</span></button>`).join('');
     pop.hidden = false;
@@ -2286,7 +2307,7 @@ export class App {
       // the pick goes to the whole chord: every bar of it, when it's held over several
       let picks = this.settings.scalePicks[this.settings.preset] ?? {};
       for (let j = i; j < chart.segments.length && chart.segments[j].sym === seg.sym; j++) {
-        picks = pickScale(picks, j + this.loopOffset().seg, chart.segments[j], b.dataset.scale!, choices[j].suggested);
+        picks = pickScale(picks, j + this.loopOffset().seg, chart.segments[j], b.dataset.scale!, unpicked(j).id);
       }
       if (Object.keys(picks).length) this.settings.scalePicks[this.settings.preset] = picks;
       else delete this.settings.scalePicks[this.settings.preset];
@@ -2301,7 +2322,7 @@ export class App {
   /** What to think of over a chord of the chart, as far out as the dial is set. */
   private thinkAt(chart: Chart, i: number, choices: ScaleChoice[], next?: Chord): Think {
     const c = chart.segments[i]!.chord, dial = this.settings.thinkDial;
-    return thinkOf(c, dialScale(c, choices[i]!, dial, localKey(chart, i)), next, localKey(chart, i), dial);
+    return thinkOf(c, this.dialled(chart, i, choices[i]!), next, localKey(chart, i), dial);
   }
 
   /** Think's card under a chord: the shape and scale to think of over it, and how each is reached. */
@@ -2312,7 +2333,7 @@ export class App {
     pop.setAttribute('aria-label', 'Think');
     const choices = this.scaleChoices(chart), run = keyRuns(chart, choices.map((_, k) => this.thinkAt(chart, k, choices)))[i];
     const to = next && !next.nc ? chart.segments.findIndex((s) => s.chord === next) : -1;
-    const ways = to < 0 ? undefined : waysInto(next!, dialScale(next!, choices[to]!, this.settings.thinkDial, localKey(chart, to)));
+    const ways = to < 0 ? undefined : waysInto(next!, this.dialled(chart, to, choices[to]!));
     this.stopWay();
     pop.innerHTML = thinkCard(this.thinkAt(chart, i, choices, next), seg.chord, next, getInstrument(this.settings.instrument).family === 'piano', run, ways, !this.session);
     pop.onclick = (e) => {

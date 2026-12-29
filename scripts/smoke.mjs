@@ -5999,7 +5999,14 @@ try {
         level: new Set([...document.querySelectorAll('#chart .chords')].map((c) => Math.round(c.getBoundingClientRect().top))).size };
       out.shown = !$('thinkDial').hidden;
       const modes = () => [...document.querySelectorAll('#chart button.sc')].map((b) => b.textContent).join(), before = modes();
-      turn('dark'); out.dark = tags(); out.modesSame = modes() === before; out.noRun = document.querySelectorAll('#chart .keyrun').length;
+      turn('dark'); out.dark = tags(); out.modes = [before, modes()].join(' > '); out.noRun = document.querySelectorAll('#chart .keyrun').length;
+      // its picker: the dial's scale first and marked, the chart's own picked over it stays, the dial's again gives the chord back
+      const mode = () => [...document.querySelectorAll('#chart button.sc')][2], open = () => { mode().click(); return [...$('scalePick').querySelectorAll('button[data-scale]')]; };
+      const rows = open();
+      out.pick = { first: rows[0].querySelector('.nm').textContent, on: rows.map((b) => b.className === 'on'), mine: rows.find((b) => b.dataset.scale === 'ionian')?.querySelector('small')?.textContent };
+      rows.find((b) => b.dataset.scale === 'ionian').click(); out.pick.ionian = [mode().textContent, mode().classList.contains('own')];
+      out.pick.think = document.querySelectorAll('#chart button.think')[2].textContent;
+      open()[0].click(); out.pick.back = [mode().textContent, mode().classList.contains('own')];
       turn('colour'); out.colour = tags(); out.saved = window.__driller.app.settings.thinkDial;
       return out;
     })()`);
@@ -6007,7 +6014,8 @@ try {
     await evaluate(`(() => { const d = document.getElementById('thinkDial'); d.value = 'mine'; d.dispatchEvent(new Event('change')); })()`);
     await shot('think-run');
     check(dial.run.n >= 2 && dial.run.label === 'C major' && dial.run.first && dial.run.last && dial.run.joined && dial.run.level === 1, `think: ii-V-I bracketed as C major, joined across the bars: ${JSON.stringify(dial.run)}`);
-    check(dial.shown && dial.dark.includes('A♭ mel. min') && dial.colour.includes('D mel. min') && dial.modesSame && dial.noRun === 0 && dial.saved === 'colour', `think: the dial changes Think's scales, not Modes: ${JSON.stringify(dial)}`);
+    check(dial.shown && dial.dark.includes('A♭ mel. min') && dial.colour.includes('D mel. min') && dial.modes.startsWith('Dorian,Mixolydian,Ionian') && dial.modes.includes('> Dorian,Altered,Lydian ♯5') && dial.noRun === 0 && dial.saved === 'colour', `think: the dial changes Think's scales, and the mode names agree: ${JSON.stringify(dial)}`);
+    check(dial.pick.first === 'C Lydian augmented suggested, Dark' && dial.pick.on[0] && dial.pick.on.filter(Boolean).length === 1 && dial.pick.mine === 'My system' && dial.pick.ionian.join() === 'Ionian,true' && dial.pick.think.includes('C major') && dial.pick.back.join() === 'Lydian ♯5,false', `think: the mode picker follows the dial: ${JSON.stringify(dial.pick)}`);
     // ways into the next chord: seen on the keys, heard over the two chords
     const ways = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), pop = $('scalePick'), app = window.__driller.app, heard = [], out = {};

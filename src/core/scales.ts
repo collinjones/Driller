@@ -175,7 +175,7 @@ export function localKey(chart: Chart, i: number): KeyContext {
 export interface ScaleChoice {
   scale: Scale;
   suggested: string;
-  /** The player picked it (it differs from the suggestion). */
+  /** The player picked it (the suggestion itself too, where Think's dial says another). */
   overridden: boolean;
   /** Pitch classes over the chord's root. */
   pcs: number[];
@@ -204,7 +204,7 @@ export function chartScales(chart: Chart, picks: ScalePicks = {}): ScaleChoice[]
     const suggested = recommendScale(seg.chord, { next: nextChord(chart, i), key: localKey(chart, i) });
     // with repeats, a pick is the written chord's: every time through plays it
     const pick = picks[chart.form ? chart.segAt(pageBeat(chart, seg.startBeat)).index : i];
-    const own = pick && pick.q === quality(seg.sym) && isScale(pick.scale) && pick.scale !== suggested ? pick.scale : null;
+    const own = pick && pick.q === quality(seg.sym) && isScale(pick.scale) ? pick.scale : null;
     const scale = getScale(own ?? suggested);
     return { scale, suggested, overridden: !!own, pcs: scalePcs(scale, seg.chord) };
   });
@@ -262,7 +262,7 @@ export function runScale(kind: 'pentatonic' | 'minor6' | 'blues' | undefined, sc
   return kind === 'minor6' && at !== undefined ? notesOver(sc, chord, 'minor6', 'minor 6th', at, [0, 3, 7, 9], 'minor 6th') : sc;
 }
 
-/** Set (or clear, when it's the suggestion) the player's pick for a chart position. Returns new picks. */
+/** Set the player's pick for a chart position, or clear it when it's what they'd get anyway (the suggestion, or Think's dial's). Returns new picks. */
 export function pickScale(picks: ScalePicks, i: number, seg: Segment, scale: string, suggested: string): ScalePicks {
   const out = { ...picks };
   if (scale === suggested || !isScale(scale)) delete out[i];
