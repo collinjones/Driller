@@ -129,7 +129,7 @@ suite('invented solo', () => {
         expect(n.len === 0.5 || n.end).toBe(true); // no space: every note an eighth but the phrase's last
       }
     }
-    const all = Array.from({ length: 20 }, (_, s) => createSolo(opts({ seed: s + 1 })).chorus(0)).flat();
+    const all = Array.from({ length: 60 }, (_, s) => createSolo(opts({ seed: s + 1 })).chorus(0)).flat();
     for (const d of ALL_DEVICES.filter((x) => x !== 'grace' && x !== 'space' && x !== 'syncopation' && x !== 'displace')) expect(all.some((n) => FIGURE_DEVICE[n.fig] === d), d).toBe(true);
     expect(all.some((n) => n.grace !== undefined)).toBe(true);
     expect(all.some((n) => n.leap !== undefined)).toBe(true); // an octave leap

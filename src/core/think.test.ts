@@ -43,8 +43,12 @@ describe('think: a chord as a shape already known', () => {
     expect(t.mode.notes.some((n) => n.tense)).toBe(false);
   });
 
-  it('G7b9: its own mode from the root, C and Eb to pass through, the V of C harmonic minor', () => {
-    const t = think('G7b9');
+  it('every altered V is one thought: the minor triad and melodic minor a half step up', () => {
+    for (const s of ['G7b9', 'G7#9', 'G7b9b13', 'G7b9#11', 'G7alt']) { const t = think(s); expect([t.shape.sym, t.scale.name], s).toEqual(['Abm', 'Ab melodic minor']); expect(t.mode.notes.some((n) => n.name === 'C' || n.tense), s).toBe(false); }
+  });
+
+  it('G7b9 with Phrygian dominant picked: its own mode from the root, C and Eb to pass through, the V of C harmonic minor', () => {
+    const t = think('G7b9', 'phrygian-dom');
     expect([t.mode.name, t.scale.name]).toEqual(['G Phrygian dominant', 'C harmonic minor']);
     expect(t.mode.notes.map((n) => n.name + ' ' + n.label + (n.tense ? '!' : '')).join(', ')).toBe('G R, Ab b9!, B 3, C 11!, D 5, Eb b13!, F b7');
   });
@@ -105,16 +109,16 @@ describe('think: a chord as a shape already known', () => {
     expect(['Gbmaj7#11', 'G7', 'Am7b5', 'Dm7', 'G7alt'].map((s) => think(s).scale.also)).toEqual(['Bb natural minor', 'D Dorian', 'C Dorian', undefined, undefined]);
   });
 
-  it('a ii-V-I is one parent: C major, or C minor in a minor key', () => {
+  it('a ii-V-I is one parent, C major; in a minor key the V borrows melodic minor a half step up', () => {
     const parents = (text: string) => { const c = parseChartText(text), sc = chartScales(c); return c.segments.map((s, i) => { const t = thinkOf(s.chord, sc[i]!.scale, undefined, localKey(c, i)).scale; return `${t.step} ${t.short}`; }); };
     expect(parents('| Dm7 | G7 | Cmaj7 |')).toEqual(['II C major', 'V C major', 'I C major']);
-    expect(parents('| Dm7b5 | G7b9 | Cm7 |')).toEqual(['II C nat. min', 'V C harm. min', 'I C nat. min']);
-    expect(parents('| Dm7b5 | G7 | Cm7 |')).toEqual(['II C nat. min', 'V C harm. min', 'I C nat. min']);
+    expect(parents('| Dm7b5 | G7b9 | Cm7 |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'I C nat. min']);
+    expect(parents('| Dm7b5 | G7 | Cm7 |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'I C nat. min']);
     expect(parents('| Dm7b5 | G7alt | Cm(maj7) |')).toEqual(['II C nat. min', 'VII Ab mel. min', 'I C mel. min']);
     expect(parents('| Dm7 | Dm7 | Ebm7 | Dm7 |')).toEqual(['II C major', 'II C major', 'II Db major', 'II C major']);
   });
 
-  it('over a minor ii-V-i: G minor, a dim 7th or (altered) Bb minor, then F major', () => {
+  it('over a minor ii-V-i: G minor, Bb minor, then F major', () => {
     const c = parseChartText('| Em7b5 | A7alt | Dm7 | Dm7 |'), sc = chartScales(c);
     expect(c.segments.map((s, i) => thinkOf(s.chord, sc[i]!.scale).shape.sym)).toEqual(['Gm', 'Bbm', 'F', 'F']);
   });

@@ -19,7 +19,7 @@ export function thinkTag(t: Think, named: boolean): { html: string; title: strin
   const parent = noteLbl(t.scale.short);
   const home = t.scale.own ? (named ? '' : `<small>play</small> ${parent}`)
     : t.scale.also ? `<small>play</small> ${noteLbl(t.scale.also).replace('natural minor', 'nat. min')} <small>(= ${parent})</small>`
-      : `<small>play</small> ${parent} <small>(${t.scale.step} chord)</small>`;
+      : `<small>play</small> ${parent}${t.scale.root === t.shape.root ? '' : ` <small>(${t.scale.step} chord)</small>`}`; // from the triad's own note: nothing to add
   return {
     html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
       + (t.colour ? `<div class="th-colour">+ ${noteLbl(s11(t.colour))} <small>the ♯11<span class="tri">, in ${pretty(t.colour.sym)} triad</span></small></div>` : '') + (home && `<div class="th-scale">${home}</div>`),
@@ -50,7 +50,7 @@ export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: bo
   const start = t.shape.label === 'R' ? 'from the root' : `from the ${deg(t.shape.label)}, ${t.shape.interval}`;
   const { also, own } = t.scale, root = noteLbl(t.mode.name);
   // the scale's notes from where it starts: the shape's root when it's named from there, else the chord's
-  const at = also ? t.mode.notes.findIndex((n) => n.pc === t.shape.notes[0]!.pc) : 0;
+  const at = also || t.scale.root === t.shape.root ? t.mode.notes.findIndex((n) => n.pc === t.shape.notes[0]!.pc) : 0;
   const notes = [...t.mode.notes.slice(at), ...t.mode.notes.slice(0, at)];
   const same = !own && t.mode.name !== t.scale.name ? `<p class="th-same">From the chord's root it's ${root}</p>` : '';
   return `<div class="th-card"><section><h5>Aim for</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`

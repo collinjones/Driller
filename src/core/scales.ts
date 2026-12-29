@@ -68,14 +68,16 @@ export const scalePcs = (scale: Scale, chord: Chord): number[] => scale.rels.map
 
 /**
  * Does the scale hold the chord? Its 3rd and 7th always, every tension written in the symbol, and its 5th, except
- * on a dominant with nothing written, where altering the 5th (altered, whole tone) is the player's choice.
+ * on a dominant with nothing written, or an altered 9 or 13, where altering the 5th (altered, whole tone) is the player's choice.
  */
 export function fits(scale: Scale, c: Chord): boolean {
   const has = (r: number) => scale.rels.includes(mod(r, 12));
   if (!has(c.third) || !has(c.seventh)) return false;
   const plainDom = c.type === '7' && c.third === 4 && c.fifths.length === 1 && c.fifths[0] === 7 && !Object.values(c.flags).some(Boolean);
-  if (!plainDom && !c.fifths.every(has)) return false;
   const f = c.flags;
+  // nor on one with a written b9, #9 or b13: melodic minor a half step up (altered) goes over all of them
+  const alteredDom = c.type === '7' && c.third === 4 && c.fifths[0] === 7 && (f.b9 || f.s9 || f.b13) && !f.n13;
+  if (!plainDom && !alteredDom && !c.fifths.every(has)) return false;
   if ((f.b9 && !has(1)) || (f.s9 && !has(3)) || (f.s11 && !has(6)) || (f.b13 && !has(8)) || (f.n13 && !has(9))) return false;
   // a natural 9 wanted unless the symbol says otherwise (a 9 or 13 chord without b9/#9)
   if (/(^|[^b#])(9|13)/.test(c.sym.replace(/^[A-G][b#]?/, '')) && !f.b9 && !f.s9 && !f.alt && !has(2)) return false;
@@ -98,8 +100,8 @@ const isMinorish = (c: Chord) => MINOR.has(c.type) || c.type === 'm7b5' || c.typ
  * The scale to suggest for a chord: by its quality and tensions, where it resolves (`next`), and the key it's in.
  * - m7: Dorian; Phrygian as iii and Aeolian as vi of a major key or as a minor tonic, unless it's the ii of a ii–V or the tune is modal.
  * - maj7 / 6: Ionian; Lydian as IV of a major key or bVI of a minor one, or with a #11.
- * - dominant: Mixolydian; into a minor chord, Phrygian dominant; down a half step (a tritone sub), Lydian dominant;
- *   b9 Phrygian dominant (it keeps to the minor key it's the V of), with a natural 13 half-whole; alt / #9 altered; #11 Lydian dominant; #5 whole tone.
+ * - dominant: Mixolydian; into a minor chord, altered (melodic minor a half step up: one scale for every altered V, and without the 4th, the note it resolves to); down a half step (a tritone sub), Lydian dominant;
+ *   b9 altered too, with a natural 13 half-whole; alt / #9 altered; #11 Lydian dominant; #5 whole tone.
  * - a slash chord whose bass the scale lacks: the first scale that fits the chord and holds it (seven notes first).
  */
 export function recommendScale(c: Chord, ctx: { next?: Chord; key?: KeyContext } = {}): string {
@@ -139,11 +141,11 @@ function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string
       if (c.third === 5) return f.b9 ? 'phrygian' : 'mixolydian'; // sus, or a Phrygian chord
       if (f.alt || (f.s9 && !f.b9)) return 'altered';
       if (c.fifths.includes(8) && !f.b9) return 'whole-tone'; // 7#5
-      if (f.s11) return 'lydian-dom';
-      if (f.b9) return f.n13 ? 'half-whole' : 'phrygian-dom';
+      if (f.s11 && !f.b9) return 'lydian-dom';
+      if (f.b9) return f.n13 ? 'half-whole' : 'altered';
       if (f.b13) return 'mixolydian-b13';
       const to = resolvesTo(c, next);
-      if (to && mod(next!.root.pc - c.root.pc, 12) === 5 && isMinorish(to)) return 'phrygian-dom';
+      if (to && mod(next!.root.pc - c.root.pc, 12) === 5 && isMinorish(to)) return 'altered';
       if (next && mod(next.root.pc - c.root.pc, 12) === 11) return 'lydian-dom'; // tritone sub, down a half step
       return 'mixolydian';
     }

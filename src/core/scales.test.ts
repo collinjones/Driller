@@ -36,11 +36,13 @@ suite('chord scales', () => {
     expect(r('Dm7', 'G7')).toBe('dorian');
     expect(r('Bm7b5')).toBe('locrian');
     expect(r('G7', 'Cmaj7')).toBe('mixolydian');
-    expect(r('G7', 'Cm7')).toBe('phrygian-dom');
+    expect(r('G7', 'Cm7')).toBe('altered');
     expect(r('Db7', 'Cmaj7')).toBe('lydian-dom');
     expect(r('G7alt')).toBe('altered');
     expect(r('G13b9')).toBe('half-whole');
-    expect(r('G7b9')).toBe('phrygian-dom');
+    // one scale for every altered V: melodic minor a half step up
+    for (const s of ['G7b9', 'G7#9', 'G7b9b13', 'G7b9#11', 'G7b9#9']) { expect(r(s), s).toBe('altered'); expect(scalesFor(parseChord(s)).map((x) => x.id), s).toContain('altered'); }
+    expect(scalesFor(parseChord('G7b9')).map((x) => x.id)).toEqual(expect.arrayContaining(['phrygian-dom', 'half-whole']));
     expect(r('G7sus4b9')).toBe('phrygian');
     expect(r('Cm6')).toBe('melodic-minor');
     expect(r('C#dim7')).toBe('whole-half');
@@ -51,7 +53,7 @@ suite('chord scales', () => {
     expect(rec('| Dm7 | G7 | Cmaj7 | Cmaj7 |')).toEqual(['dorian', 'mixolydian', 'ionian', 'ionian']);
     // Autumn Leaves: Ebmaj7 is bVI of G minor; Gm7 the minor tonic
     expect(rec('| Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7 | Gm7 | Gm7 |'))
-      .toEqual(['dorian', 'mixolydian', 'ionian', 'lydian', 'locrian', 'phrygian-dom', 'aeolian', 'aeolian']);
+      .toEqual(['dorian', 'mixolydian', 'ionian', 'lydian', 'locrian', 'altered', 'aeolian', 'aeolian']);
     expect(rec('| Cmaj7 | Fmaj7 | Em7 | Am7 | Dm7 G7 | Cmaj7 |')).toEqual(['ionian', 'lydian', 'phrygian', 'aeolian', 'dorian', 'mixolydian', 'ionian']);
     expect(localKey(parseChartText('| Dm7 G7 | Cmaj7 | Gm7 C7 | Fmaj7 |'), 3)).toEqual({ tonic: 5, minor: false });
   });
@@ -96,7 +98,7 @@ suite('modal charts and pentatonics', () => {
     const c = parseChartText('| Dm7b5 | G7alt | Cm(maj7) | F7#11 | Bbmaj7#11 | G7b9 |');
     const all = chartScales(c), cut = all.map((x, i) => pentatonicOf(x, c.segments[i]!.chord));
     cut.forEach((x, i) => expect(all[i]!.pcs).toEqual(expect.arrayContaining(x.pcs)));
-    expect(cut.map((x) => x.pcs.length)).toEqual([5, 5, 5, 5, 5, 7]);
+    expect(cut.map((x) => x.pcs.length)).toEqual([5, 5, 5, 5, 5, 5]);
     expect(cut[1]!.scale.title).toBe('Db major pentatonic');
   });
 });

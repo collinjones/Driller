@@ -5978,7 +5978,9 @@ try {
       app.stop(false);
       pop.hidden = true;
       $('tabComping').click(); set('preset', '251-minor'); if (!document.querySelector('#chart button.think')) set('preset', '251-long');
+      out.minorV = [...document.querySelectorAll('#chart button.think')[1].children].map((d) => d.textContent).join(' / ');
       document.querySelectorAll('#chart button.think')[1].click();
+      out.minorFirst = pop.querySelector('.th-cells b')?.textContent;
       await sleep(50);
       return out;
     })()`);
@@ -5992,6 +5994,7 @@ try {
     })()`);
     await shot('think-s11');
     check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 2 && s11.star === 'C♯11' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
+    check(r.minorV === 'A♭m triad from ♭9 / play A♭ mel. min' && r.minorFirst === 'A♭', `think: G7♭9 is A♭ minor, triad and scale: ${r.minorV}`);
     check(s11.half === 'Cm triad from ♭3 / play C Dorian (= G nat. min)', `think: Am7♭5's triad and scale both start on C: ${s11.half}`);
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     await shot('think-half');
