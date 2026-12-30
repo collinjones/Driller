@@ -634,7 +634,7 @@ body.together .bar.cur { background: #16282d; }
 .th-cells span.colour b, .th-key .colour { color: var(--good); }
 .th-cells span.star { box-shadow: inset 0 0 0 1.5px var(--good); }
 .th-cells span.in b, .th-key .in { color: var(--accent); }
-.th-card .th-key { display: flex; gap: 12px; margin: 6px 0 0; font-size: 11px; font-weight: 600; }
+.th-card .th-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 6px 0 0; font-size: 11px; font-weight: 600; }
 .dial-info { all: unset; cursor: pointer; display: inline-flex; vertical-align: middle; margin-left: 3px; padding: 4px; border-radius: 6px; color: var(--dim); }
 .dial-info[hidden], .dial-note[hidden] { display: none; }
 .dial-note { margin-left: 4px; font-size: 11px; font-weight: 500; color: var(--dim); text-transform: none; letter-spacing: 0; }

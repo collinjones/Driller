@@ -15,6 +15,8 @@ const from = (s: ThinkShape) => (s.label === 'R' ? 'from root' : `from ${deg(s.l
 const s11 = (s: ThinkShape): string | undefined => s.notes.find((n) => n.label === '#11')?.name;
 /** What a colour triad brings, the chord's root aside: "♯9 ♭13". */
 const brings = (s: ThinkShape): string => s.notes.filter((n) => n.label !== 'R').map((n) => deg(n.label)).reverse().join(' ');
+/** A shape's notes over the chord: "3 5 7". */
+const degs = (s: ThinkShape): string => s.notes.map((n) => deg(n.label)).join(' ');
 const colourTag = (s: ThinkShape): string => {
   const n = s11(s);
   return n ? `+ ${noteLbl(n)} <small>the ♯11<span class="tri">, in ${pretty(s.sym)} triad</span></small>`
@@ -127,10 +129,10 @@ export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: bo
       : also ? [noteLbl(also), `from the ${deg(t.shape.label)}, like the triad. Same notes as ${noteLbl(t.scale.name)} (${pretty(c.sym)} is its ${t.scale.step} chord)`]
         : [noteLbl(t.scale.name), `${pretty(c.sym)} is its ${t.scale.step} chord`];
   return `<div class="th-card${ways ? ' two' : ''}"><div><section><h5>Aim for, in your lines</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
-    + (t.colour ? `<section>${s11(t.colour) ? `<h5>Add the ♯11</h5><h4>${noteLbl(s11(t.colour)!)}</h4><p>on its own, or in the ${pretty(t.colour.name)}, from the ${deg(t.colour.label)}</p>`
+    + (t.colour ? `<section>${s11(t.colour) ? `<h5>For colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}. It holds the ♯11, ${noteLbl(s11(t.colour)!)}</p>`
       : `<h5>Or, for colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}: ${brings(t.colour)}. The one to voice over a shell, which has the 3rd</p>`}${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')
     + `<section><h5>Play this scale</h5><h4>${scaleName}</h4>${scaleWhy && `<p>${scaleWhy}</p>`}${cells(notes, cls)}`
-    + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)} triad</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section></div><div>`
+    + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}: aim for (${degs(t.shape)})</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)}: for colour (${degs(t.colour)})</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section></div><div>`
     + (next && t.moves.length ? `<section><h5>Then, into ${pretty(next.sym)}</h5><div class="th-moves">${t.moves.map((m) =>
       `<span><b>${noteLbl(m.from.name)}</b> ${m.by === 0 ? 'stays' : `${m.by < 0 ? '↘' : '↗'} <b>${noteLbl(m.to.name)}</b>`} <i>${deg(m.to.label)}</i></span>`).join('')}</div></section>` : '')
     + (next && ways ? waysHtml(ways, next, play, piano) : '') + '</div></div>' + readingHtml();

@@ -6056,10 +6056,10 @@ try {
       const $ = (id) => document.getElementById(id), set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
       set('preset', 'custom'); set('chartText', '| Gbmaj7#11 | C7#11 | Am7b5 | Gm7 |');
       const b = document.querySelector('#chart button.think'); b.click();
-      return { half: [...document.querySelectorAll('#chart button.think')[2].children].map((d) => d.textContent).join(' / '), tag: [...b.children].map((d) => d.textContent).join(' / '), kbds: $('scalePick').querySelectorAll('svg').length, star: $('scalePick').querySelector('.star')?.textContent, over: $('scalePick').scrollWidth - $('scalePick').clientWidth, cut: $('scalePick').scrollHeight - $('scalePick').clientHeight };
+      return { half: [...document.querySelectorAll('#chart button.think')[2].children].map((d) => d.textContent).join(' / '), tag: [...b.children].map((d) => d.textContent).join(' / '), kbds: $('scalePick').querySelectorAll('svg').length, star: $('scalePick').querySelector('.star')?.textContent, key: [...$('scalePick').querySelectorAll('.th-key span')].map((x) => x.textContent).join(' / '), colour: $('scalePick').querySelectorAll('h4')[1].textContent, over: $('scalePick').scrollWidth - $('scalePick').clientWidth, cut: $('scalePick').scrollHeight - $('scalePick').clientHeight };
     })()`);
     await shot('think-s11');
-    check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 3 && s11.star === 'C♯11' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
+    check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 3 && s11.star === 'C♯11' && s11.colour === 'A♭ major triad' && s11.key === 'B♭m: aim for (3 5 7) / A♭: for colour (9 ♯11 13)' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
     // an altered chord's card: both triads, the second for colour
     const alt = await evaluate(`(() => {
       const $ = (id) => document.getElementById(id), set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
