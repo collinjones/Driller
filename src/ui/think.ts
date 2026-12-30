@@ -23,17 +23,12 @@ const colourTag = (s: ThinkShape): string => {
     : `${pretty(s.sym)}${triad(s)} <small>${from(s)}<span class="tri">, for colour (${brings(s)})</span></small>`;
 };
 
-/** Under a chord's name, two phrases: what to play and where it starts ("Cm triad from b3"), and the scale to play, from
- *  the shape's own root where that is a familiar one ("play C Dorian (= G nat. min)"), else its parent and which chord of it this is ("play Bb major (Cm7 is its II)": the scale's II, not the song's). `named`: a scale with no parent is on the chart already (the Modes switch), so it isn't said twice.
- *  `run`: under a bracket, which names the scale once for all its chords: only the note to start on ("start on D"). */
-export function thinkTag(t: Think, sym: string, named: boolean, run?: KeyRun | null): { html: string; title: string } {
-  const parent = noteLbl(t.scale.short);
-  const home = run ? `<small>start on</small> ${noteLbl(t.shape.root)}` : t.scale.own ? (named ? '' : `<small>play</small> ${parent}`)
-    : t.scale.also ? `<small>play</small> ${noteLbl(t.scale.also).replace('natural minor', 'nat. min')} <small>(= ${parent})</small>`
-      : `<small>play</small> ${parent}${t.scale.root === t.shape.root ? '' : ` <small>(${pretty(sym)} is its ${t.scale.step})</small>`}`; // from the triad's own note: nothing to add
+/** Under a chord's name, two phrases: what to play and where it starts ("Cm triad from b3"), and the note to start the scale on
+ *  ("start on Eb"): the band above names the scale and its notes. */
+export function thinkTag(t: Think): { html: string; title: string } {
   return {
     html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
-      + (t.colour ? `<div class="th-colour">${colourTag(t.colour)}</div>` : '') + (home && `<div class="th-scale">${home}</div>`),
+      + (t.colour ? `<div class="th-colour">${colourTag(t.colour)}</div>` : '') + `<div class="th-scale"><small>start on</small> ${noteLbl(t.shape.root)}</div>`,
     title: 'Open the Think card: the notes, and the way into the next chord',
   };
 }
@@ -93,7 +88,7 @@ const READING: { title: string; by: string; url?: string; why: string }[] = [
 /** What each setting of the dial means, in a line and the rules it adds. */
 const DIAL_WORDS: Record<Dial, [string, string]> = {
   mine: ['Play the scale of the key you\'re in.', 'Dm7, G7 and Cmaj7 are all in C major, so play C major over all three. A plain dominant stays plain wherever it goes. Only one written with tension (E7♭9, E7alt) is altered: over it, play F melodic minor, the melodic minor scale a half step above the E.'],
-  colour: ['Swap the notes that clash.', 'A note clashes when it sits a half step above a chord tone: F over Cmaj7 rubs against the E. Major chords get the ♯11 for the 4th where it is a note of the key: in C, F and A♭ do, but C at home keeps its F, to pass through. Dominants get the ♯11 too (a dominant going to a minor chord is altered instead: ♭9 ♯9 ♯11 ♭13, which pull into it). Minor 7ths get the 6th for the ♭6, which rubs against the 5th. Half-diminished chords get the 9th for the ♭9, which rubs against the root.'],
+  colour: ['Swap the notes that clash.', 'A note clashes when it sits a half step above a chord tone: F over Cmaj7 rubs against the E. Major chords get the ♯11 for the 4th where it is a note of the key: in C, F and A♭ do, but C at home keeps its F, to pass through. Dominants get the ♯11 too, wherever they go. Only one written with tension (E7♭9, E7alt) is altered. Minor 7ths get the 6th for the ♭6, which rubs against the 5th. Half-diminished chords get the 9th for the ♭9, which rubs against the root.'],
   dark: ['Colourful, with more tension.', 'Every dominant is altered (♭9 ♯9 ♭13), wherever it goes: here the rub is wanted, as it pulls to the next chord. Major chords also get a ♯5.'],
   darkest: ['Darker chords, too.', 'A minor 7th going up a 4th becomes an altered dominant (Gm7 → Cm7 turns G7alt), unless it is the II before a V. Held over several bars, only its last bar turns. The band plays the new chord. Major 7ths get a ♭6 (harmonic major): pass through it. Half-diminished chords get their ♭9 back.'],
 };
@@ -119,15 +114,13 @@ export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: bo
   const cls = (n: ThinkNote) => [shape.has(n.pc) ? 'in' : '', colour.has(n.pc) ? 'colour' : '', t.colour && s11(t.colour) && n.label === '#11' ? 'star' : '', tense.has(n.pc) ? 'tense' : ''].join(' ').trim();
   const start = t.shape.label === 'R' ? 'from the root' : `from the ${deg(t.shape.label)}, ${t.shape.interval}`;
   const { also, own } = t.scale, root = noteLbl(t.mode.name);
-  // the scale's notes from where it starts: the shape's root when it's named from there, else the chord's
-  const at = run || also || t.scale.root === t.shape.root ? t.mode.notes.findIndex((n) => n.pc === t.shape.notes[0]!.pc) : 0;
+  // the scale's notes from the shape's root, where the tag says to start; a scale with no parent from the chord's
+  const at = !own ? t.mode.notes.findIndex((n) => n.pc === t.shape.notes[0]!.pc) : 0;
   const notes = [...t.mode.notes.slice(at), ...t.mode.notes.slice(0, at)];
   const same = !own && t.mode.name !== t.scale.name ? `<p class="th-same">From the chord's root it's ${root}</p>` : '';
   const [scaleName, scaleWhy] = own ? [root, '']
-    // under a bracket: the scale as it names it, then the note to start on and what it's called from there
-    : run ? [noteLbl(run.label === t.scale.short ? t.scale.name : run.label), `start on ${noteLbl(t.shape.root)}, like the triad${also ? `. From there it's called ${noteLbl(also)}` : ''}`]
-      : also ? [noteLbl(also), `from the ${deg(t.shape.label)}, like the triad. Same notes as ${noteLbl(t.scale.name)} (${pretty(c.sym)} is its ${t.scale.step} chord)`]
-        : [noteLbl(t.scale.name), `${pretty(c.sym)} is its ${t.scale.step} chord`];
+    // the scale as the band names it, then the note to start on and what it's called from there
+    : [noteLbl(run && run.label !== t.scale.short ? run.label : t.scale.name), `start on ${noteLbl(t.shape.root)}, like the triad${also ? `. From there it's called ${noteLbl(also)}` : ''}. ${pretty(c.sym)} is the ${t.scale.step} chord of ${noteLbl(t.scale.name)}`];
   return `<div class="th-card${ways ? ' two' : ''}"><div><section><h5>Aim for, in your lines</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
     + (t.colour ? `<section>${s11(t.colour) ? `<h5>For colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}. It holds the ♯11, ${noteLbl(s11(t.colour)!)}</p>`
       : `<h5>Or, for colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}: ${brings(t.colour)}. The one to voice over a shell, which has the 3rd</p>`}${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')

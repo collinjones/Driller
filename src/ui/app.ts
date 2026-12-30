@@ -2290,8 +2290,7 @@ export class App {
     const choices = this.settings.chartThink ? this.scaleChoices(c) : null;
     const thinks = choices?.map((_, i) => this.thinkAt(c, i, choices));
     const keys = thinks && keyRuns(c, thinks);
-    // the chord's own mode is under it already (Modes), unless the dial says another there
-    const think = thinks ? (i: number) => thinkTag(thinks[i]!, c.segments[i]!.sym, !!scale && this.modeShown(c, i, choices![i]!) === this.dialled(c, i, choices![i]!), keys?.[i]) : undefined;
+    const think = thinks ? (i: number) => thinkTag(thinks[i]!) : undefined;
     const degree = (i: number) => {
       const key = this.songKeyAt(c.segments[i]!.bar);
       return key ? chordRole(c, i, key) : { full: '', short: '' };

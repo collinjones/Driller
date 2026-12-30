@@ -138,7 +138,7 @@ export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial, raise: bool
   if (major) id = !dark && !altered && !raise ? undefined : !dark || altered ? 'lydian' : dial === 'darkest' && c.type === 'maj7' ? 'harmonic-major' : 'lydian-aug';
   else if (c.type === 'm7b5') id = dial === 'darkest' ? 'locrian' : 'locrian-2';
   else if (c.type === 'm7') id = 'dorian';
-  else if (c.type === '7' && c.third === 4) id = dark ? 'altered' : choice.suggested === 'altered' ? undefined : 'lydian-dom';
+  else if (c.type === '7' && c.third === 4) id = dark ? 'altered' : 'lydian-dom'; // Colourful into a minor chord too; one written altered doesn't fit it, and stays
   const scale = id ? getScale(id) : null;
   if (!scale || (c.bass && !scale.rels.includes(mod(c.bass.pc - c.root.pc, 12)))) return choice.scale;
   return fits(scale, c) || id === 'lydian-aug' ? scale : choice.scale; // Lydian augmented raises a plain major chord's 5th
@@ -191,19 +191,20 @@ export function dialRows(): DialRow[] {
   });
 }
 
-/** A stretch of different chords with one parent scale: a segment's part in it. */
-export interface KeyRun { label: string; /** the scale's notes, from its tonic */ notes: string[]; first: boolean; last: boolean }
+/** A stretch of chords with one parent scale (one chord alone too): a segment's part in it. */
+export interface KeyRun { label: string; /** the scale's notes, from its tonic */ notes: string[]; /** over two different chords or more */ many: boolean; first: boolean; last: boolean }
 
-/** For each segment, the stretch it's in (two different chords or more, one scale over them all), named as its last chord names it. */
+/** For each segment, the stretch it's in (one scale over it all), named as its last chord names it; null on N.C. */
 export function keyRuns(chart: Chart, thinks: Think[]): (KeyRun | null)[] {
   const segs = chart.segments;
-  const id = segs.map((s, i) => (s.chord.nc || thinks[i]!.scale.own ? '' : thinks[i]!.scale.notes.map((n) => n.pc).sort((a, b) => a - b).join()));
+  const id = segs.map((s, i) => (s.chord.nc ? '' : thinks[i]!.scale.notes.map((n) => n.pc).sort((a, b) => a - b).join()));
   const out: (KeyRun | null)[] = segs.map(() => null);
   for (let a = 0; a < segs.length;) {
     let b = a;
     while (b + 1 < segs.length && id[b + 1] === id[a]) b++;
-    if (id[a] && new Set(segs.slice(a, b + 1).map((s) => s.sym)).size > 1) {
-      for (let i = a; i <= b; i++) out[i] = { label: thinks[b]!.scale.short, notes: thinks[b]!.scale.notes.map((n) => n.name), first: i === a, last: i === b };
+    if (id[a]) {
+      const many = new Set(segs.slice(a, b + 1).map((s) => s.sym)).size > 1;
+      for (let i = a; i <= b; i++) out[i] = { label: thinks[b]!.scale.short, notes: thinks[b]!.scale.notes.map((n) => n.name), many, first: i === a, last: i === b };
     }
     a = b + 1;
   }

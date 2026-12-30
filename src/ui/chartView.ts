@@ -502,11 +502,11 @@ export class ChartView {
               const t = document.createElement('b'), part = (cls: string, text: string) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; t.appendChild(e); };
               part('kr-name', pretty(a.label));
               part('kr-notes', a.notes.map(noteLbl).join(' '));
-              part('kr-for', 'notes for all these chords');
+              part('kr-for', a.many ? 'notes for all these chords' : 'notes for this chord');
               cell.appendChild(t);
               pool = { el: t, bars: 0, cell: bars };
             }
-            cell.title = `Notes to play over all of these chords: ${a.notes.map(noteLbl).join(' ')} (${pretty(a.label)})`;
+            cell.title = `Notes to play over ${a.many ? 'all of these chords' : 'this chord'}: ${a.notes.map(noteLbl).join(' ')} (${pretty(a.label)})`;
             if (pool) { pool.bars += bars; pool.el.style.setProperty('--run', String(pool.bars / pool.cell)); }
           }
           row.appendChild(cell);
