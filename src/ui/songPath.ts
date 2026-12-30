@@ -3,7 +3,7 @@
 // own steps follow, ticked by hand. A graded run of the step being practiced is recorded for the song.
 import type { Chart } from '../core/chart';
 import type { Lesson } from '../core/lessons';
-import type { ScalePicks } from '../core/scales';
+import type { KeyContext, ScalePicks } from '../core/scales';
 import {
   addOwn, emptyProgress, MAX_OWN_TEXT, nextStep, recordStep, removeOwn, songSteps, stepLesson, tickOwn, tickStep, type OwnStep, type PathStep, type SongProgress, type Spot,
 } from '../core/songPath';
@@ -15,8 +15,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /** Spots shown before "+ n more". */
 const SPOTS = 6;
 
-/** The open song: which it is, its whole chart as written (no practice chords, no loop), its scale picks. */
-export interface Song { key: string; preset: string; chart: Chart; loop: boolean; picks?: ScalePicks }
+/** The open song: which it is, its whole chart as written (no practice chords, no loop), its scale picks, its key. */
+export interface Song { key: string; preset: string; chart: Chart; loop: boolean; picks?: ScalePicks; home?: KeyContext }
 
 const barsWord = (bars: number[]) => `${bars.length > 1 ? 'bars' : 'bar'} ${bars.join(', ')}`;
 
@@ -131,7 +131,7 @@ export class SongPathPanel {
     this.song = this.hooks.song() ?? this.song;
     if (!this.song) return;
     if (this.active && this.active.key !== this.song.key) this.active = null;
-    this.steps = songSteps(this.song.chart, { loop: this.song.loop, picks: this.song.picks });
+    this.steps = songSteps(this.song.chart, { loop: this.song.loop, picks: this.song.picks, home: this.song.home });
     const p = this.progress, html = pathHtml(this.steps, p, this.at(), this.active?.step.id ?? null);
     const all = this.steps.length + p.own.length, done = this.steps.filter((s) => p.steps[s.id]?.passed).length + p.own.filter((o) => o.done).length;
     $('pathCount').textContent = `${done} of ${all}`;

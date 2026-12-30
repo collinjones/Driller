@@ -150,22 +150,28 @@ function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string
   }
 }
 
+/** How many bars ahead a cadence still says what key a chord is in, when the song's own key is known. */
+const CADENCE_NEAR = 8;
+
 /**
  * The key a segment sits in: the next cadence, a dominant resolving down a fifth to a major or minor chord (looking
- * from this chord on, round the form). Failing that, the chart's last chord. Works for a chart in all 12 keys too.
+ * from this chord on, round the form). `home`, the song's key, stands where no cadence comes within `CADENCE_NEAR` bars;
+ * with no key to go by (a chart in all 12 keys), the next cadence however far, else the chart's last chord.
  */
-export function localKey(chart: Chart, i: number): KeyContext {
+export function localKey(chart: Chart, i: number, home?: KeyContext): KeyContext {
   const segs = chart.segments;
   const n = segs.length;
   // a minor 7th held over bars is one chord: its last bar isn't already in the key that comes next
   while (i > 0 && segs[i]!.chord.type === 'm7' && segs[i - 1]!.sym === segs[i]!.sym) i--;
   for (let k = 0; k < Math.min(n, 24); k++) {
     const j = (i + k) % n;
+    if (home && mod(segs[j].bar - segs[i].bar, chart.bars.length) > CADENCE_NEAR) return home;
     const c = segs[j].chord;
     const prev = segs[(j - 1 + n) % n].chord;
     const tonic = c.type === 'maj7' || c.type === '6' || MINOR.has(c.type);
     if (tonic && prev.dominant && mod(c.root.pc - prev.root.pc, 12) === 5) return { tonic: c.root.pc, minor: MINOR.has(c.type) };
   }
+  if (home) return home;
   const last = segs[n - 1].chord;
   return { tonic: last.root.pc, minor: MINOR.has(last.type) };
 }
@@ -197,10 +203,10 @@ export function nextChord(chart: Chart, i: number): Chord | undefined {
   return undefined;
 }
 
-/** Each segment's scale: suggested by where it sits, unless the player picked one that still fits its chord. */
-export function chartScales(chart: Chart, picks: ScalePicks = {}): ScaleChoice[] {
+/** Each segment's scale: suggested by where it sits (`home`: the song's key), unless the player picked one that still fits its chord. */
+export function chartScales(chart: Chart, picks: ScalePicks = {}, home?: KeyContext): ScaleChoice[] {
   return chart.segments.map((seg: Segment, i) => {
-    const suggested = recommendScale(seg.chord, { next: nextChord(chart, i), key: localKey(chart, i) });
+    const suggested = recommendScale(seg.chord, { next: nextChord(chart, i), key: localKey(chart, i, home) });
     // with repeats, a pick is the written chord's: every time through plays it
     const pick = picks[chart.form ? chart.segAt(pageBeat(chart, seg.startBeat)).index : i];
     const own = pick && pick.q === quality(seg.sym) && isScale(pick.scale) ? pick.scale : null;

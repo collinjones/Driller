@@ -6061,6 +6061,17 @@ try {
     check(s11.half === 'Cm triad from ♭3 / play C Dorian (= G nat. min)', `think: Am7♭5 plays C Dorian, from its triad's root: ${s11.half}`);
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     await shot('think-half');
+    // Written in: the song's key decides a VI chord's scale where no cadence is near (Cm7 in E♭, not C Dorian's B♭)
+    const inKey = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), S = window.__driller.app.settings, was = [S.preset, S.customChart, S.customKey, S.customPlay];
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const cm = () => document.querySelector('#chart button.think').textContent + ' ' + (document.querySelector('#chart .keyrun')?.textContent ?? '') + ' ' + document.querySelector('#chart button.sc')?.textContent;
+      Object.assign(S, { customChart: '| Cm7 | Fm7/C | Fm7 | Fm7 |', customKey: '', customPlay: 'default' }); set('preset', 'custom');
+      const out = { guessed: cm() }; set('writtenKey', 'Eb'); out.eb = cm();
+      [, S.customChart, S.customKey, S.customPlay] = was; set('preset', was[0]);
+      return out;
+    })()`);
+    check(inKey.guessed.includes('B♭ major') && !inKey.eb.includes('B♭ major') && inKey.eb.includes('E♭ major') && inKey.eb.includes('Aeolian'), `think: the song's key names a VI chord's scale: ${JSON.stringify(inKey)}`);
     // what a click does shows before it: ▶ and the dashed box over the chord, neither over Think's tag, which lights instead
     await evaluate(`document.getElementById('scalePick').hidden = true`);
     const over = async (sel) => {

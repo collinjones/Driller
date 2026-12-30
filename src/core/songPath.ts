@@ -8,7 +8,7 @@ import { describe } from './chords';
 import { type Lesson, type LessonSetup } from './lessons';
 import { mod } from './notes';
 import { substitute, tensionReport } from './reharm';
-import { chartScales, type ScalePicks } from './scales';
+import { chartScales, type KeyContext, type ScalePicks } from './scales';
 
 /** A place in the tune the technique falls, and the bars it's in (1-based, as on the page). ASCII accidentals. */
 export interface Spot { label: string; bars: number[] }
@@ -34,7 +34,7 @@ interface Technique {
   also?: { where: string; spots: (c: Chart, o: PathOptions) => Spot[] };
 }
 
-export interface PathOptions { loop?: boolean; picks?: ScalePicks }
+export interface PathOptions { loop?: boolean; picks?: ScalePicks; home?: KeyContext }
 export interface PathStep extends Omit<Technique, 'spots' | 'also'> { spots: Spot[]; also?: { where: string; spots: Spot[] } }
 
 const comp = (drill: string, tempo: number, extra: Partial<StepSetup> = {}): StepSetup => ({ mode: 'comping', drill, tempo, hints: true, ...extra });
@@ -68,7 +68,7 @@ const twoFives = (c: Chart, o: PathOptions): Spot[] => grouped(changes(c, !!o.lo
   .filter(([a, b]) => (a.chord.type === 'm7' || a.chord.type === 'm7b5') && b.chord.dominant && upAFourth(a, b))
   .map(([a, b]) => ({ label: `${a.sym} → ${b.sym}`, bar: barNo(c, a.bar) })));
 const scales = (c: Chart, o: PathOptions): Spot[] => {
-  const sc = chartScales(c, o.picks);
+  const sc = chartScales(c, o.picks, o.home);
   return grouped(c.segments.flatMap((s, i) => (s.chord.nc ? [] : [{ label: `${s.sym}: ${sc[i]!.scale.title ?? `${s.chord.root.name} ${sc[i]!.scale.name}`}`, bar: barNo(c, s.bar) }])));
 };
 const altered = (c: Chart, o: PathOptions): Spot[] => grouped(tensionReport(c, { alt: 'auto', which: 'role', loop: !!o.loop })

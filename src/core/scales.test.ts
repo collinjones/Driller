@@ -58,6 +58,19 @@ suite('chord scales', () => {
     expect(localKey(parseChartText('| Dm7 G7 | Cmaj7 | Gm7 C7 | Fmaj7 |'), 3)).toEqual({ tonic: 5, minor: false });
   });
 
+  it("goes by the song's key where no cadence is near", () => {
+    const eb = { tonic: 3, minor: false }, ids = (t: string, home?: typeof eb) => chartScales(parseChartText(t), {}, home).map((c) => c.scale.id);
+    // Cm7 is the vi of Eb: with nothing to say so, the last chord made it Fm's
+    expect(ids('| Cm7 | Fm7/C | Fm7 |')).toEqual(['dorian', 'dorian', 'dorian']);
+    expect(ids('| Cm7 | Fm7/C | Fm7 |', eb)).toEqual(['aeolian', 'dorian', 'dorian']);
+    // a cadence near says more than the song's key: a bridge's own
+    expect(ids('| Dm7 | G7 | Cmaj7 | Am7 | Dm7 | G7 | Cmaj7 |', eb)[3]).toBe('aeolian');
+    expect(localKey(parseChartText('| Cm7 | Fm7 | Dm7b5 | G7 | Cm7 |'), 0, eb)).toEqual({ tonic: 0, minor: true });
+    // eight bars off is near, nine isn't
+    const far = (bars: number) => localKey(parseChartText(`| Cm7 |${' Fm7 |'.repeat(bars - 2)} D7 | Gmaj7 |`), 0, eb).tonic;
+    expect([far(8), far(9)]).toEqual([7, 3]);
+  });
+
   it("keeps the player's pick while the chord's quality is the same, in any key", () => {
     const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
     const choices = chartScales(chart);

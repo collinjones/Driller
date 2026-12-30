@@ -22,7 +22,7 @@ import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
 import { DIALS, dialScale, keyRuns, waysInto, thinkOf, type Dial, type Think } from '../core/think';
 import { heardWay, thinkCard, thinkTag, wayKeyboard } from './think';
-import { chartScales, getScale, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type Scale, type ScaleChoice, runScale } from '../core/scales';
+import { chartScales, getScale, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type KeyContext, type Scale, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
 import { midiName, mod, simpleName } from '../core/notes';
 import { explainSuggestion, suggestedVoicings } from '../core/autoComp';
@@ -1629,6 +1629,12 @@ export class App {
     return mine ? chartKeys(mine.text, mine.key, mine.play) : chartKeys(s.customChart, s.customKey, s.customPlay);
   }
 
+  /** The key the player's own chart is in as played, for its scales: undefined in all 12 keys, or on a built-in (its cadences say). */
+  private homeKey(): KeyContext | undefined {
+    const k = this.customKeys(), key = k && k.play !== 'all' ? parseKey(k.play === 'default' ? k.written : k.play) : null;
+    return key ? { tonic: key.tonic.pc, minor: key.minor } : undefined;
+  }
+
   /** Store the custom or saved chart's keys. Picking a key to play in pins the written key, so later edits can't move it. */
   private setCustomKeys(patch: { key?: string; play?: string }): void {
     const k = this.customKeys();
@@ -2172,7 +2178,7 @@ export class App {
     let chart = this.full;
     const all = k ? k.play === 'all' : !p!.fixed && s.key === 'all';
     try { if (all) chart = parseChartText(k ? this.savedSelected()?.text ?? s.customChart : presetChartText(s.preset)); } catch { return null; }
-    return chart && { key: songKey(s.preset, s.customChart), preset: s.preset, chart, loop: chorusCount(s) > 1, picks: all ? undefined : s.scalePicks[s.preset] };
+    return chart && { key: songKey(s.preset, s.customChart), preset: s.preset, chart, loop: chorusCount(s) > 1, picks: all ? undefined : s.scalePicks[s.preset], home: this.homeKey() };
   }
 
   /** The Path card and its button, for the song open. */
@@ -2242,12 +2248,12 @@ export class App {
 
   private scaleChoices(chart: Chart, s: Settings = this.settings): ScaleChoice[] {
     // Comping's practice chords (approach, 13 → alt) shift the positions picks are kept by: suggestions only
-    if (chart.segments.some((sg) => sg.added)) return chartScales(chart);
+    if (chart.segments.some((sg) => sg.added)) return chartScales(chart, {}, this.homeKey());
     const picks = s.scalePicks[s.preset];
     // picks are kept by position in the whole chart: a looped section reads its share, suggested in the whole chart's context
-    if (!this.activeLoop() || !this.full) return chartScales(chart, picks);
+    if (!this.activeLoop() || !this.full) return chartScales(chart, picks, this.homeKey());
     const off = this.loopOffset().seg;
-    return chartScales(this.full, picks).slice(off, off + chart.segments.length);
+    return chartScales(this.full, picks, this.homeKey()).slice(off, off + chart.segments.length);
   }
 
   /** The scales a run goes through: the chart's, or on a run of fewer notes (pentatonic, minor 6th, blues) those. */
@@ -2322,7 +2328,7 @@ export class App {
   /** What to think of over a chord of the chart, as far out as the dial is set. */
   private thinkAt(chart: Chart, i: number, choices: ScaleChoice[], next?: Chord): Think {
     const c = chart.segments[i]!.chord, dial = this.settings.thinkDial;
-    return thinkOf(c, this.dialled(chart, i, choices[i]!), next, localKey(chart, i), dial);
+    return thinkOf(c, this.dialled(chart, i, choices[i]!), next, localKey(chart, i, this.homeKey()), dial);
   }
 
   /** Think's card under a chord: the shape and scale to think of over it, and how each is reached. */
