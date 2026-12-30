@@ -11,8 +11,8 @@ export interface Segment {
   startBeat: number; // chart-local beat where this chord starts
   beats: number;
   bar: number;
-  /** Added by a practice option (core/reharm), not written in the chart. */
-  added?: 'tension' | 'approach' | 'sub';
+  /** Added by a practice option (core/reharm; 'dark': Think's Darkest setting; 'dial': its dial's colours on the chord), not written in the chart. */
+  added?: 'tension' | 'approach' | 'sub' | 'dark' | 'dial';
 }
 
 export interface Bar {
@@ -73,7 +73,7 @@ export interface BarSpec {
   chords: string[];
   durations?: number[]; // beats per chord; defaults to an even split
   repeat?: boolean; // a repeat of the previous bar ("%")
-  added?: ('tension' | 'approach' | 'sub' | undefined)[]; // per chord: added by a practice option
+  added?: (Segment['added'])[]; // per chord: added by a practice option
 }
 
 /** Split `beats` over `n` chords: even when possible, otherwise extra beats go to the earlier chords. */
@@ -344,6 +344,8 @@ export interface BarGroup {
   written: number[];
   /** Chord labels across the tile: a chord held over the bar line is one label. */
   labels: { sym: string; beats: number; start: number; added?: Segment['added'] }[]; // start: chart-local beat
+  /** Its first chord is the one the bar before ended on: drawn as "%". Not at a row's start, a repeat sign or an ending, where the name is written. */
+  again?: boolean;
 }
 
 /** The bars as written on the page: each one's first time through when the chart has repeats. */
@@ -363,7 +365,11 @@ export function barGroups(chart: Chart, perRow = 4): BarGroup[] {
     const last = groups[groups.length - 1];
     const apart = form && (form[w].start || form[w - 1]?.end !== undefined || form[w].ending !== form[w - 1]?.ending);
     if (last && bar.repeat && w % perRow !== 0 && !apart) { last.bars.push(bar); last.written.push(w); }
-    else groups.push({ bars: [bar], written: [w], labels: [] });
+    else {
+      const prev = last?.bars[last.bars.length - 1].segments.at(-1);
+      const again = !!prev && w % perRow !== 0 && !apart && prev.sym === bar.segments[0]?.sym;
+      groups.push({ bars: [bar], written: [w], labels: [], ...(again && { again }) });
+    }
   });
   for (const g of groups) {
     for (const seg of g.bars.flatMap((b) => b.segments)) {

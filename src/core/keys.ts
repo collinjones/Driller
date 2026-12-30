@@ -1,6 +1,7 @@
 // Keys for the player's own charts: naming, guessing the key a chart is written in, and transposing
 // chart text from that key to another. Pure.
-import { parseChartText } from './chart';
+import { parseChartText, type Chart } from './chart';
+import type { Chord } from './chords';
 import { mod, parseNote, simpleName, spell, type SpelledNote } from './notes';
 
 /** Keys offered for a chart, chromatic. Minor keys carry an "m" (Gm). */
@@ -53,13 +54,90 @@ const SHARP_OK = new Set([0, 1, 3, 4]); // #1 (#Idim) #2 (#9) #4 #5
 const SHARP_MAJOR = new Set(['G', 'D', 'A', 'E', 'B', 'F#', 'C#']);
 const SHARP_MINOR = new Set(['E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#']);
 
+/** A note's place in a key: the scale degree it's written on (0-based) and its alteration, against the major scale. */
+function degreeIn(note: SpelledNote, tonic: SpelledNote): { deg: number; alt: number } {
+  const semis = mod(note.pc - tonic.pc, 12);
+  let deg = mod(note.letter - tonic.letter, 7);
+  let alt = mod(semis - MAJOR_SEMIS[deg] + 6, 12) - 6;
+  // F# in a Gb chart reads as a sharp 7th: trust the letter only for the usual alterations, else go by the sound
+  if (!(alt === 0 || (alt === -1 && FLAT_OK.has(deg)) || (alt === 1 && SHARP_OK.has(deg)))) {
+    deg = CANON_DEGREE[semis];
+    alt = semis - MAJOR_SEMIS[deg];
+  }
+  return { deg, alt };
+}
+
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+
+/**
+ * A chord's degree in a key as a Roman numeral, small for a minor 3rd: vi, V, bII, #ivø, vii°. Degrees count against the
+ * major scale in a minor key too (Eb in C minor: bIII). ASCII accidentals; '' for N.C.
+ */
+export function chordDegree(chord: Chord, tonic: SpelledNote): string {
+  if (chord.nc) return '';
+  const { deg, alt } = degreeIn(chord.root, tonic);
+  const n = chord.third === 3 ? ROMAN[deg].toLowerCase() : ROMAN[deg];
+  return (alt < 0 ? 'b' : alt > 0 ? '#' : '') + n + (chord.type === 'm7b5' ? 'ø' : chord.type === 'dim7' ? '°' : '');
+}
+
+/** What a secondary dominant can lead to, by its own root above the tonic: the degree a 5th below it. */
+const SECONDARY_MAJOR: Record<number, string> = { 0: 'IV', 2: 'V', 4: 'vi', 9: 'ii', 11: 'iii' };
+const SECONDARY_MINOR: Record<number, string> = { 0: 'iv', 2: 'V', 3: 'bVI', 5: 'bVII', 10: 'bIII' };
+/** The minor chords that belong to a key: as the ii of somewhere else they're pivots, both names said. */
+const OWN_MINOR = { major: ['ii', 'iii', 'vi', 'viiø'], minor: ['i', 'iiø', 'iv', 'v'] };
+
+/** The nearest different chord after (dir 1) or before (dir -1) a segment, round the form. */
+function neighbour(chart: Chart, i: number, dir: 1 | -1): Chord | undefined {
+  const segs = chart.segments, n = segs.length;
+  for (let k = 1; k < n; k++) {
+    const s = segs[mod(i + dir * k, n)]!;
+    if (s.sym !== segs[i]!.sym) return s.chord;
+  }
+  return undefined;
+}
+
+const upFourth = (a: Chord, b: Chord) => mod(b.root.pc - a.root.pc, 12) === 5;
+const isTwo = (c: Chord) => c.type === 'm7' || c.type === 'm7b5';
+
+/** The degree a dominant is the V of, other than the tonic (F7 in Eb: V); null for the key's own V, a I7 or IV7 at rest, a tritone sub. */
+function secondaryTo(chart: Chart, i: number, key: Key): string | null {
+  const c = chart.segments[i]!.chord;
+  if (c.nc || !c.dominant) return null;
+  const rel = mod(c.root.pc - key.tonic.pc, 12), to = (key.minor ? SECONDARY_MINOR : SECONDARY_MAJOR)[rel];
+  if (!to) return null;
+  const next = neighbour(chart, i, 1), prev = neighbour(chart, i, -1);
+  const lands = !!next && upFourth(c, next);
+  // a chord that can be at home as a 7th (a blues's I7, a minor key's IV7 and bVII7) is one only where it's heard to lead on
+  if (rel === 0) return (lands && !next!.dominant) || (!!prev && isTwo(prev) && upFourth(prev, c)) ? to : null;
+  if (key.minor && rel !== 2) return lands ? to : null;
+  return to;
+}
+
+/**
+ * A chord's degree with what it does where that's in another key for a moment: a secondary dominant V/V, the ii before
+ * it ii/V, and, where that ii is the key's own chord too, both (`full`: vi = ii/V). `short` is the function alone.
+ */
+export function chordRole(chart: Chart, i: number, key: Key): { full: string; short: string } {
+  const c = chart.segments[i]!.chord, own = chordDegree(c, key.tonic);
+  const to = secondaryTo(chart, i, key);
+  if (to) return { full: `V/${to}`, short: `V/${to}` };
+  if (!c.nc && isTwo(c)) {
+    const segs = chart.segments, n = segs.length;
+    let j = (i + 1) % n;
+    while (j !== i && segs[j]!.sym === segs[i]!.sym) j = (j + 1) % n;
+    const of = j !== i && upFourth(c, segs[j]!.chord) ? secondaryTo(chart, j, key) : null;
+    if (of) {
+      const short = `${c.type === 'm7b5' ? 'iiø' : 'ii'}/${of}`;
+      return { full: OWN_MINOR[key.minor ? 'minor' : 'major'].includes(own) ? `${own} = ${short}` : short, short };
+    }
+  }
+  return { full: own, short: own };
+}
+
 /** Spell `note`, written in a chart in `from`, as it is in `to`: by its scale degree, so Db7 in F becomes Gb7 in Bb. */
 function moveNote(note: SpelledNote, from: SpelledNote, to: SpelledNote, toMinor: boolean): string {
   const semis = mod(note.pc - from.pc, 12);
-  let deg = mod(note.letter - from.letter, 7);
-  const alt = mod(semis - MAJOR_SEMIS[deg] + 6, 12) - 6;
-  // F# in a Gb chart reads as a sharp 7th: trust the letter only for the usual alterations, else go by the sound
-  if (!(alt === 0 || (alt === -1 && FLAT_OK.has(deg)) || (alt === 1 && SHARP_OK.has(deg)))) deg = CANON_DEGREE[semis];
+  const { deg } = degreeIn(note, from);
   const name = spell(to, deg + 1, semis);
   if (!/^[A-G](bb|##)/.test(name)) return name;
   const sharps = (toMinor ? SHARP_MINOR : SHARP_MAJOR).has(to.name);

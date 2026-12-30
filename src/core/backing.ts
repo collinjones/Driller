@@ -46,6 +46,9 @@ export const SWING = 2 / 3;
 /** Put a pitch class at or above `lo`, within one octave. */
 export const fitRange = (pc: number, lo: number): number => lo + mod(pc - lo, 12);
 
+/** The bass's lowest note: its open E string. */
+const BASS_LOW = 28;
+
 /** Rootless-ish close voicing around E3–Eb4 for comping. */
 export function voicing(chord: Chord): number[] {
   let rels: number[];
@@ -77,9 +80,13 @@ export function segmentEvents(seg: Segment, g: number, chart: Chart, walking: bo
   const bass = (off: number, midi: number, dur: number) => withBass && ev.push({ beat: g + off, dur, instrument: 'bass', midi, vel: 1 });
 
   if (feel === 'brazilian') {
-    // two-feel with a pickup into each half: root (1, 2&), fifth (3, 4&)
-    if (n >= 4) { bass(0, root, 1.4); bass(1.5, root, 0.45); bass(2, fifth, n - 2 - 0.6); bass(n - 0.5, fifth, 0.45); }
-    else if (n >= 2) { bass(0, root, 1.4); bass(1.5, fifth, n - 1.5 - 0.05); }
+    // two-feel with a pickup into each half: root (1, 2&), fifth (3, 4&). The fifth is the one that leads on: above the
+    // root when the next root is higher, below when it's lower; over a root that stays, up and down by turns, bar by bar
+    const bar = Math.floor(g / chart.totalBeats) * chart.bars.length + chart.barAt(g).bar.index;
+    const down = nextRoot === root ? mod(bar, 2) === 1 : nextRoot < root;
+    const five = down && fifth - 12 >= BASS_LOW ? fifth - 12 : fifth;
+    if (n >= 4) { bass(0, root, 1.4); bass(1.5, root, 0.45); bass(2, five, n - 2 - 0.6); bass(n - 0.5, five, 0.45); }
+    else if (n >= 2) { bass(0, root, 1.4); bass(1.5, five, n - 1.5 - 0.05); }
     else bass(0, root, n * 0.95);
   } else if (walking) {
     const approach = (from: number) => (Math.abs(nextRoot + 1 - from) < Math.abs(nextRoot - 1 - from) ? nextRoot + 1 : nextRoot - 1);

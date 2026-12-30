@@ -65,7 +65,12 @@ suite('chord scales', () => {
     expect(ids('| Cm7 | Fm7/C | Fm7 |', eb)).toEqual(['aeolian', 'dorian', 'dorian']);
     // a cadence near says more than the song's key: a bridge's own
     expect(ids('| Dm7 | G7 | Cmaj7 | Am7 | Dm7 | G7 | Cmaj7 |', eb)[3]).toBe('aeolian');
-    expect(localKey(parseChartText('| Cm7 | Fm7 | Dm7b5 | G7 | Cm7 |'), 0, eb)).toEqual({ tonic: 0, minor: true });
+    expect(localKey(parseChartText('| Cm7 | Fm7 | Am7b5 | D7 | Gm7 |'), 0, eb)).toEqual({ tonic: 7, minor: true });
+    // but a V into the key's own vi or ii isn't a new key: G7 round the repeat into Cm7
+    const loop = '|: Cm7 | Fm7/C | Fm7 | Gm7 | Abmaj7 | Bb7 | Ebmaj7 | G7alt :|';
+    expect(ids(loop)[0]).toBe('dorian');
+    expect(ids(loop, eb).slice(0, 4)).toEqual(['aeolian', 'dorian', 'dorian', 'phrygian']);
+    expect(ids('| Ebmaj7 | C7 | Fm7 | Bb7 |', eb)[2]).toBe('dorian');
     // eight bars off is near, nine isn't
     const far = (bars: number) => localKey(parseChartText(`| Cm7 |${' Fm7 |'.repeat(bars - 2)} D7 | Gmaj7 |`), 0, eb).tonic;
     expect([far(8), far(9)]).toEqual([7, 3]);

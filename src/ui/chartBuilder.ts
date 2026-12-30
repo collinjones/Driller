@@ -164,6 +164,7 @@ export class ChartBuilder {
     else if (e.key === 'ArrowLeft' && atStart) { e.preventDefault(); this.move(-1); }
     else if (e.key === 'Backspace' && !el.value) { e.preventDefault(); this.move(-1); }
     else if (e.key === 'Tab') { e.preventDefault(); this.move(e.shiftKey ? -1 : 1); }
+    else if (e.key === '/' && el.selectionStart! > 0) { /* after a chord's name: its slash, typed as is (C/E) */ }
     else if (e.key === '/' || e.key === '.') { e.preventDefault(); this.setCell('', true); }
     else if (e.key === ',') { // to this beat's "and", splitting the beat if it isn't yet; on the "and", join it again
       e.preventDefault();

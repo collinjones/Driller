@@ -35,6 +35,14 @@ describe('barGroups', () => {
   it('leaves a chart without repeats one bar per tile', () => {
     expect(shape('| Dm7 | G7 | Cmaj7 | Cmaj7 |').map((g) => g.bars.length)).toEqual([1, 1, 1, 1]);
   });
+
+  it('marks a bar starting on the chord the bar before ended on, but not where a row or section starts', () => {
+    const again = (text: string, perRow = 4) => barGroups(parseChartText(text), perRow).map((g) => !!g.again);
+    expect(again('| G7 / / C | C | F | C F |')).toEqual([false, true, false, false]);
+    expect(again('| G7 / / C | C / F / | F |')).toEqual([false, true, true]);
+    expect(again('| G7 / / C | C | C |', 2)).toEqual([false, true, false]);
+    expect(again('| G7 / / C |: C | F :|')).toEqual([false, false, false]);
+  });
 });
 
 describe('half-beat chords ("," holds half a beat)', () => {

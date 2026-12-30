@@ -313,7 +313,7 @@ export class ChartView {
    * `isSlot(chartBeat)` says which beats get a mark (target beats, or chord changes).
    * A bar written as "%" joins the bar before it in one wider tile, so a held chord reads as one long bar.
    */
-  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }, think?: (segIndex: number) => { html: string; title: string }, keys?: (KeyRun | null)[]): void {
+  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }, think?: (segIndex: number) => { html: string; title: string }, keys?: (KeyRun | null)[], degree?: (segIndex: number) => { full: string; short: string }): void {
     this.chart = chart;
     this.curBar = this.curMark = null;
     this.hover(null);
@@ -357,7 +357,7 @@ export class ChartView {
           }
         }
       }
-      // the same chord again, written out: greyed, so the changes stand out
+      // the same chord again: "%" (group.again), or its name where a row or section starts; greyed, so the changes stand out
       const again = group.labels.length === 1 && group.labels[0].sym === prevSym;
       prevSym = group.labels[group.labels.length - 1]?.sym ?? '';
       if (group.labels.length / n > 2) b.classList.add('dense'); // 3 or 4 chords a bar: smaller names
@@ -373,10 +373,20 @@ export class ChartView {
         sp.style.flex = String(l.beats);
         // held over "%" bars: its keyboard keeps to the first bar, clear of the "%" signs (styles: .shape max-width)
         if (n > 1 && l.beats > first.beats) sp.style.setProperty('--bars', String(l.beats / first.beats));
-        sp.textContent = pretty(l.sym);
+        const sign = !!group.again && l === group.labels[0];
+        const nm = document.createElement('b'); // the name, and small beside it its degree in the song's key (drawn by CSS: not part of the name)
+        nm.className = 'cn';
+        nm.textContent = sign ? '%' : pretty(l.sym);
+        const deg = sign ? undefined : degree?.(chart.segAt(l.start).index);
+        if (deg?.full) {
+          const signs = (d: string) => d.replace(/b(?=[IVv i])/g, '♭').replace(/#/g, '♯');
+          nm.dataset.degree = signs(deg.full);
+          nm.dataset.short = signs(deg.short); // where there's less room (styles)
+        }
+        sp.appendChild(nm);
         sp.dataset.beat = String(l.start);
         sp.dataset.end = String(l.start + l.beats);
-        if (again) { sp.classList.add('again'); sp.title = 'Same chord as the bar before'; }
+        if (again || sign) { sp.classList.add('again'); sp.title = `${pretty(l.sym)}: the same chord as before`; }
         if (scale && !chart.segAt(l.start).chord.nc) { // the chord's scale, under it (none under N.C.); click to pick another
           const seg = chart.segAt(l.start).index;
           const sc = scale(seg);
@@ -403,10 +413,18 @@ export class ChartView {
         if (l.added) {
           sp.classList.add('added', l.added);
           sp.title = l.added === 'approach' ? 'Approach chord (added: Reharm › Embellish)'
+            : l.added === 'dark' ? 'Think, Darkest: the minor chord written here, as an altered dominant into the next chord'
+            : l.added === 'dial' ? 'Think\'s dial: the chord written here, in the colours of the scale under it. Voice the colour'
             : l.added === 'sub' ? 'Substituted for the chord written here (Reharm › Substitute, or sus)' : l.sym.endsWith('7#11') ? 'Lydian dominant: not going down a 5th, so a ♯11 (Reharm › 13 → alt, By role)'
               : group.labels.some((x) => x.added === 'tension' && x.sym.endsWith('13') && !x.sym.includes('b')) ? 'Natural, then altered (Reharm › 13 → alt)' : 'Altered (Reharm › 13 → alt)';
         }
         chords.appendChild(sp);
+      }
+      if (group.labels.some((l) => l.added === 'dark')) { // Think's Darkest turned a minor chord altered
+        const tag = document.createElement('em');
+        tag.className = 'split-tag dark';
+        tag.textContent = 'm→alt';
+        chords.appendChild(tag);
       }
       if (group.labels.some((l) => l.added === 'tension')) { // 13 → alt split this dominant
         const tag = document.createElement('em');

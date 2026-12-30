@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { parseChartText } from './chart';
+import { parseChartText, type Chart } from './chart';
 import { parseChord } from './chords';
 import { mod, parseNote } from './notes';
-import { chartScales, getScale, localKey, recommendScale, scalesFor } from './scales';
-import { DIALS, dialScale, keyRuns, thinkOf, waysInto, type Dial } from './think';
+import { chartScales, getScale, localKey, pickScale, recommendScale, scalesFor } from './scales';
+import { darken, reharm } from './reharm';
+import { createAutoComper, suggestedVoicings } from './autoComp';
+import { BAND_COMP_DRILL, BAND_COMP_RANGE } from './band';
+import { getVoicingDrill, LH_RANGE, VOICING_DRILLS, WIDE_RANGE } from './voicings';
+import { dialChart, dialChord, DIALS, dialRows, dialScale, keyRuns, thinkOf, waysInto, type Dial } from './think';
 
 const think = (sym: string, scale?: string, next?: string) => {
   const c = parseChord(sym);
@@ -193,6 +197,97 @@ describe('think: ways into the next chord', () => {
         expect(mod(w.notes.at(-1)!.midi, 12)).toBe(mod(c.root.pc + c.third, 12));
         w.notes.forEach((n, i) => { expect(parseNote(n.name).pc, `${root}${q} ${n.name}`).toBe(mod(n.midi, 12)); if (i) expect(n.midi).not.toBe(w.notes[i - 1]!.midi); });
       }
+    }
+  });
+});
+
+describe('Darkest: minor chords turned altered', () => {
+  const dark = (t: string, o: { loop?: boolean; keep?: boolean[] } = {}) => darken(parseChartText(t), { loop: false, ...o }).segments.map((s) => s.sym).join(' ');
+  it('a minor 7th going up a 4th, not the ii of a V', () => {
+    expect(dark('| Fm7 | Gm7 | Cm7 | F7 |')).toBe('Fm7 G7alt Cm7 F7');
+    expect(dark('| Em7 | Am9 | Dm7 G7 | Cmaj7 |')).toBe('E7alt A7alt Dm7 G7 Cmaj7');
+    expect(dark('| Dm7b5 | Gm7 | Fm7 | Bbm6 |')).toBe('Dm7b5 Gm7 F7alt Bbm6');
+  });
+  it('a held chord turns in its last bar; a slash bass after it is fine; round the form only when it loops', () => {
+    expect(dark('| Cm7 | % | Fm7/C | Fm7 |')).toBe('Cm7 C7alt Fm7/C Fm7');
+    expect(dark('| Cm7 | Gm7 |')).toBe('Cm7 Gm7');
+    expect(dark('| Cm7 | Gm7 |', { loop: true })).toBe('Cm7 G7alt');
+  });
+  it("one chord for one, but not where the player picked a scale", () => {
+    const c = parseChartText('|: Fm7 | Gm7 | Cm7 | F7 :|'), d = darken(c, { loop: true });
+    expect(d.segments.map((s) => [s.index, s.startBeat, s.beats])).toEqual(c.segments.map((s) => [s.index, s.startBeat, s.beats]));
+    expect(d.segments[1]!.added).toBe('dark');
+    expect(d.form).toBe(c.form);
+    expect(dark('| Fm7 | Gm7 | Cm7 |', { keep: [false, true, false] })).toBe('Fm7 Gm7 Cm7');
+  });
+});
+
+describe("the dial's rules, as its card shows them", () => {
+  it('each kind of chord at every setting', () => {
+    expect(dialRows().map((r) => `${r.sym}: ${r.cells.map((c) => `${c.swap ?? c.mode} = ${c.parent}`).join(', ')}`)).toEqual([
+      'Cmaj7: C Ionian = C major, C Lydian = G major, C Lydian ♯5 = A mel. min, C Harm. major = C harm. maj',
+      'Dm7: D Dorian = C major, D Dorian = C major, D Dorian = C major, D Dorian = C major',
+      'Am7: A Aeolian = C major, A Dorian = G major, A Dorian = G major, A7alt = Bb mel. min',
+      'G7: G Mixolydian = C major, G Lydian ♭7 = D mel. min, G Altered = Ab mel. min, G Altered = Ab mel. min',
+      'E7: E Altered = F mel. min, E Altered = F mel. min, E Altered = F mel. min, E Altered = F mel. min',
+      'Bm7b5: B Locrian = A nat. min, B Locrian ♮2 = D mel. min, B Locrian ♮2 = D mel. min, B Locrian = A nat. min',
+    ]);
+  });
+});
+
+describe("the band's piano on the dial", () => {
+  const syms = (t: string, dial: Dial) => { const c = parseChartText(t), sc = chartScales(c); return c.segments.map((s, i) => dialChord(s.chord, dialScale(s.chord, sc[i]!, dial)).sym).join(' '); };
+  it('writes the scale into a plain chord, and leaves a coloured one', () => {
+    expect(syms('| Dm7 | G7 | Cmaj7 |', 'colour')).toBe('Dm7 G7#11 Cmaj7#11');
+    expect(syms('| Dm7 | G7 | Cmaj7 |', 'dark')).toBe('Dm7 G7alt Cmaj7#5');
+    expect([syms('| G9 | Cmaj7 |', 'colour'), syms('| G9 | Cmaj7 |', 'dark')]).toEqual(['G7#11 Cmaj7#11', 'G9 Cmaj7#5']); // a written 9 isn't altered
+    expect(syms('| Dm7 | G7 | Cmaj7 |', 'darkest')).toBe('Dm7 G7alt Cmaj7');
+    expect(syms('| Bm7b5 | E7 | Am7 |', 'colour')).toBe('Bm7b5 E7alt Am7');
+    expect(syms('| G13 | G7b9 | Cmaj7#11 | N.C. |', 'dark')).toBe('G13 G7b9 Cmaj7#11 N.C.');
+  });
+  it('plays only notes of the scale shown, in every key, and follows the dial from the next chord', () => {
+    for (const root of ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']) for (const q of ['7', 'maj7', 'm7', 'm7b5']) for (const dial of ['colour', 'dark', 'darkest'] as Dial[]) {
+      const c = parseChartText(`| ${root}${q} |`), sc = dialScale(c.segments[0]!.chord, chartScales(c)[0]!, dial);
+      const v = createAutoComper({ chart: c, drill: getVoicingDrill(BAND_COMP_DRILL), range: BAND_COMP_RANGE, choruses: 1, suggest: 'plan', chord: (s) => dialChord(s.chord, sc) }).at(1)!;
+      expect(v.notes.length).toBe(4);
+      for (const m of v.notes) expect(sc.rels, `${root}${q} ${dial}`).toContain(mod(m - c.segments[0]!.chord.root.pc, 12));
+    }
+    let alt = false;
+    const c = parseChartText('| G7 | C7 |'), p = createAutoComper({ chart: c, drill: getVoicingDrill(BAND_COMP_DRILL), range: BAND_COMP_RANGE, choruses: 1, suggest: 'plan', chord: (s) => (alt ? dialChord(s.chord, getScale('altered')) : s.chord) });
+    const has = (beat: number, root: number, rel: number) => p.at(beat)!.notes.some((m) => mod(m - root, 12) === rel);
+    expect(has(1, 7, 8)).toBe(false);
+    alt = true;
+    expect(has(5, 0, 8)).toBe(true);
+  });
+});
+
+describe('the chart to voice on the dial', () => {
+  const on = (t: string, dial: Dial, c = parseChartText(t)) => dialChart(c, chartScales(c), dial);
+  const syms = (c: Chart) => c.segments.map((s) => s.sym + (s.added ? `:${s.added}` : '')).join(' ');
+  it('colours plain chords and marks them; Inside is the chart itself', () => {
+    const c = parseChartText('| Dm7 | G7 | Cmaj7 | % |');
+    expect(dialChart(c, chartScales(c), 'mine')).toBe(c);
+    expect(syms(on('| Dm7 | G7 | Cmaj7 | % |', 'colour'))).toBe('Dm7 G7#11:dial Cmaj7#11:dial Cmaj7#11:dial');
+    expect(syms(on('| Dm7 G7 | Cmaj7 |', 'dark'))).toBe('Dm7 G7alt:dial Cmaj7#5:dial');
+    expect(on('| Dm7 G7 | Cmaj7 |', 'dark').segments.map((s) => s.startBeat)).toEqual([0, 2, 4]);
+  });
+  it('leaves the halves 13 → alt made, and colours a substitute under its own mark', () => {
+    const o = { alt: 'alt', override: false, at: 'half', which: 'resolving', approach: 'off', loop: false } as const;
+    const split = reharm(parseChartText('| Dm7 | G7 | Cmaj7 |'), { ...o, tension: true });
+    expect(syms(on('', 'dark', split))).toBe(syms(split).replace('Cmaj7', 'Cmaj7#5:dial'));
+    const sub = reharm(parseChartText('| Dm7 | G7 | Cmaj7 |'), { ...o, tension: false, domSub: 'tritone' });
+    expect(syms(on('', 'colour', sub))).toBe('Dm7 Db7#11:sub Cmaj7#11:dial');
+  });
+  it('a scale picked stands, in the chord too', () => {
+    const c = parseChartText('| G7 | Cmaj7 |'), pick = (scale: string) => chartScales(c, pickScale({}, 0, c.segments[0]!, scale, 'none'));
+    expect(syms(dialChart(c, pick('mixolydian'), 'dark'))).toBe('G7 Cmaj7#5:dial');
+    expect(syms(dialChart(c, pick('altered'), 'colour'))).toBe('G7alt:dial Cmaj7#11:dial');
+  });
+  it('every style with colours has a voicing for every chord, in every key', () => {
+    for (const d of Object.values(VOICING_DRILLS)) for (const k of ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']) for (const dial of ['colour', 'dark', 'darkest'] as Dial[]) {
+      const c = on(`| ${k}maj7 | ${k}7 | ${k}m7 | ${k}m7b5 |`, dial);
+      const v = suggestedVoicings(c, d, d.reach === 'wide' ? WIDE_RANGE : LH_RANGE, 'smoothest');
+      v.forEach((notes, i) => expect(notes.length, `${d.id} ${c.segments[i]!.sym}`).toBeGreaterThan(1));
     }
   });
 });

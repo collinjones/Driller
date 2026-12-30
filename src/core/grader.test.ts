@@ -143,6 +143,14 @@ suite('backing', () => {
     expect(at('bass')).toEqual([0, 1.5, 2, 3.5, 4, 5.5, 6, 7.5]); // two-feel with pickups: walking is ignored
     expect(ev.filter((e) => e.instrument === 'comp' && e.beat % 1 === 0.5).length).toBeGreaterThan(0); // straight anticipations
   });
+  it('takes the Brazilian bass to the fifth above or below, whichever leads to the next root', () => {
+    const line = (text: string, beats: number) => backingEvents(parseChartText(text), 0, beats, { walking: false, countInBeats: 0, endBeat: beats, feel: 'brazilian' })
+      .filter((e) => e.instrument === 'bass' && e.beat % 2 === 0).map((e) => e.midi!);
+    // D up to A (G is higher), G down to D (C is lower), C held: up, then (D is higher) up
+    expect(line('| Dm7 | G7 | Cmaj7 | Cmaj7 |', 16)).toEqual([38, 45, 43, 38, 36, 43, 36, 43]);
+    expect(line('| Cm7 |', 16)).toEqual([36, 43, 36, 31, 36, 43, 36, 31]); // one chord: up and down by turns
+    expect(line('| Am7b5 | Am7b5 |', 8)).toEqual([33, 39, 33, 39]); // E flat below A is under the low E string: stays up
+  });
   it('keeps the clave going across a bar of 3', () => {
     const waltz = parseChartText('3/4 | Dm7 | G7 |');
     const ev = backingEvents(waltz, 0, 6, { walking: false, countInBeats: 0, endBeat: 6, feel: 'brazilian' });

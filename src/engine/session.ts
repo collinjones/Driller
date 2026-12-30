@@ -6,7 +6,7 @@ import { backingEvents, SWING, type Feel } from '../core/backing';
 import type { DrumStyle } from '../core/drums';
 import { BAND_COMP_DRILL, BAND_COMP_RANGE, BAND_WALK, bandRhythm } from '../core/band';
 import type { Rhythm } from '../core/compRhythms';
-import type { Chart } from '../core/chart';
+import type { Chart, Segment } from '../core/chart';
 import type { Chord } from '../core/chords';
 import { createGrader, type GradeEvent, type Grader } from '../core/grader';
 import { createRunGrader, type RunEvent, type RunGrader } from '../core/runGrader';
@@ -60,6 +60,8 @@ export interface SessionConfig {
   autoRhythm?: () => Rhythm;
   /** The band's piano's rhythm, asked as it goes. Default: Mixed (bossa in a Brazilian feel). */
   bandRhythm?: () => Rhythm;
+  /** The chord the band's piano voices for a segment, asked as it goes (Think's dial). Default: the chart's. */
+  bandChord?: (seg: Segment) => Chord;
   /** The band's piano comps (rootless voicings, `bandRhythm`) in place of the backing's plain comping (Lines). */
   bandPiano?: boolean;
   /** Auto-play: semitones to sound it up (12 = an octave), asked as it goes; the graders still hear it as written. */
@@ -347,7 +349,7 @@ export class PracticeSession {
     const cfg = this.cfg;
     const comp = createAutoComper({
       chart: cfg.chart, drill: getVoicingDrill(BAND_COMP_DRILL), range: BAND_COMP_RANGE, choruses: cfg.choruses, suggest: 'plan',
-      rhythm: () => cfg.bandRhythm?.() ?? bandRhythm(cfg.feel), feel: cfg.feel, vary: true,
+      rhythm: () => cfg.bandRhythm?.() ?? bandRhythm(cfg.feel), feel: cfg.feel, vary: true, chord: cfg.bandChord,
     });
     return [{
       hand: 'lh', band: true, feed: () => [], off: () => {}, queue: [],

@@ -9,6 +9,7 @@ export interface Preset {
   template: string; // chart text, in C unless `fixed`
   defaultKey?: string;
   fixed?: boolean; // a real tune in its own key: not transposable
+  home?: string; // a fixed one's key, for its chords' degrees (none: it has no one key)
 }
 
 /** One chord for 16 bars, written out each bar (a % would join the bars on the chart, and hide what each one plays). */
@@ -22,7 +23,7 @@ export const PRESETS: Preset[] = [
   { id: '251-minor', name: 'ii–V–i minor', template: '| Dm7b5 | G7b9 | Cm7 | Cm7 |', defaultKey: 'C' },
   { id: '251-alt', name: 'ii–V–i minor, altered', template: '| Dm7b5 | G7alt | Cm(maj7) | Cm(maj7) |', defaultKey: 'C' },
   { id: 'sus-1', name: 'Sus to I', template: '| G7sus4 | G7sus4 | Cmaj7 | Cmaj7 |', defaultKey: 'C' },
-  { id: 'modal', name: 'Modal minor, up a half step (16 bars)', fixed: true, template: '| Dm7 | % | % | % | % | % | % | % | Ebm7 | % | % | % | Dm7 | % | % | % |' },
+  { id: 'modal', name: 'Modal minor, up a half step (16 bars)', fixed: true, home: 'Dm', template: '| Dm7 | % | % | % | % | % | % | % | Ebm7 | % | % | % | Dm7 | % | % | % |' },
   { id: 'one-minor', name: 'One minor chord (16 bars)', template: '| Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 | Cm7 |', defaultKey: 'D' },
   { id: 'one-major', name: 'One major chord (16 bars)', template: '| Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 | Cmaj7 |', defaultKey: 'C' },
   { id: 'one-lydian', name: 'One lydian chord (16 bars)', template: '| Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 | Cmaj7#11 |', defaultKey: 'F' },
@@ -46,7 +47,7 @@ export const PRESETS: Preset[] = [
   { id: 'blues', name: 'Jazz blues', template: '| C7 | F7 | C7 | Gm7 C7 | F7 | F#dim7 | C7 | A7 | Dm7 | G7 | C7 A7 | Dm7 G7 |', defaultKey: 'F' },
   { id: 'rhythm-a', name: 'Rhythm changes, A section', template: '| Cmaj7 A7 | Dm7 G7 | Em7 A7 | Dm7 G7 | Gm7 C7 | Fmaj7 Bb7 | Em7 A7 | Dm7 G7 |', defaultKey: 'Bb' },
   {
-    id: 'autumn', name: 'Autumn Leaves changes (G minor)', fixed: true,
+    id: 'autumn', name: 'Autumn Leaves changes (G minor)', fixed: true, home: 'Gm',
     template:
       '| Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7 | Gm7 | Gm7 |\n' +
       '| Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7 | Gm7 | Gm7 |\n' +

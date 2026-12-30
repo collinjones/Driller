@@ -40,7 +40,7 @@ export function parseFormPicks(raw: unknown): Record<string, FormPicks> {
  * the dominant they split; an approach chord (added before a change) or a substitute (another chord) maps to none.
  */
 export function writtenIndexes(chart: Chart, written: Chart, offset = 0): (number | null)[] {
-  return chart.segments.map((s) => (s.added === 'approach' || s.added === 'sub' ? null : written.segAt(s.startBeat).index + offset));
+  return chart.segments.map((s) => (s.added === 'approach' || s.added === 'sub' || s.added === 'dark' ? null : written.segAt(s.startBeat).index + offset));
 }
 
 /**

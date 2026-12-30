@@ -75,7 +75,7 @@ export type TensionWhich = 'resolving' | 'all' | 'role';
 export const isTensionWhich = (x: unknown): x is TensionWhich => x === 'resolving' || x === 'all' || x === 'role';
 
 /** Why a chord is in the chart: written there, or put there by a practice option (`sub`: in a written chord's place). */
-export type Added = 'tension' | 'approach' | 'sub';
+export type Added = 'tension' | 'approach' | 'sub' | 'dark' | 'dial';
 
 /** What the V of a V → I becomes: itself, its tritone sub (G7 → D♭7), or the backdoor dominant (G7 → B♭7). */
 export type DomSub = 'off' | 'tritone' | 'backdoor';
@@ -294,7 +294,7 @@ export function reharm(chart: Chart, opts: ReharmOptions): Chart {
     const rs = runs(cells), prevs = rs.map((_, i) => prevRun(rs, i, opts.loop)?.sym);
     for (let i = rs.length - 1; i >= 0; i--) {
       const r = rs[i], next = nextRun(rs, i, opts.loop);
-      const v = r.added === 'approach' || r.added === 'tension' ? null : tensionVerdict(r.sym, r.beats, next?.sym, prevs[i], opts);
+      const v = r.added === 'approach' || r.added === 'tension' || r.added === 'dark' ? null : tensionVerdict(r.sym, r.beats, next?.sym, prevs[i], opts);
       if (v?.whole) { cells = cells.map((c, k) => (k >= r.from && k < r.to ? { ...c, sym: v.whole!, added: 'tension' } : c)); continue; }
       if (v?.why !== 'split') continue;
       const split = v.halves!;
@@ -307,12 +307,36 @@ export function reharm(chart: Chart, opts: ReharmOptions): Chart {
     const rs = runs(cells);
     for (let i = rs.length - 1; i >= 0; i--) {
       const r = rs[i], next = nextRun(rs, i, opts.loop);
-      if (!next || (r.added && r.added !== 'sub') || r.beats < 2) continue;
+      if (!next || (r.added && r.added !== 'sub' && r.added !== 'dark') || r.beats < 2) continue;
       const sym = approachChord(next.sym, r.sym, opts.approach);
       if (sym) cells = splitRun(cells, r, r.beats - 1, (c) => ({ ...c, sym, added: 'approach' }));
     }
   }
   return rebuild(chart, cells);
+}
+
+/**
+ * Think's Darkest setting: a minor 7th going up a 4th turns altered dominant (Gm7 → G7alt before Cm7), for its last bar where
+ * it's held over several. The ii of a written V stays, and so does a chord in `keep` (by segment: the player picked its
+ * scale). One chord for one: the segments keep their places, so picks by position still fit.
+ */
+export function darken(chart: Chart, opts: { loop: boolean; keep?: boolean[] }): Chart {
+  const cells: Cell[] = chart.segments.map((s) => ({ bar: s.bar, sym: s.sym, beats: s.beats, ...(s.added && { added: s.added }) }));
+  const rs = runs(cells);
+  let any = false;
+  rs.forEach((r, i) => {
+    const next = nextRun(rs, i, opts.loop);
+    if (!next || r.added || r.sym.includes('/')) return;
+    const c = parseChord(r.sym), to = parseChord(next.sym);
+    if (c.nc || to.nc || c.type !== 'm7' || to.dominant || up(r.sym, next.sym) !== 5) return;
+    const last = cells[r.to - 1]!.bar;
+    for (let k = r.from; k < r.to; k++) {
+      if (cells[k]!.bar !== last || opts.keep?.[k]) continue;
+      cells[k] = { ...cells[k]!, sym: rootName(r.sym) + '7alt', added: 'dark' };
+      any = true;
+    }
+  });
+  return any ? rebuild(chart, cells) : chart;
 }
 
 /** Whether any of Substitute's or sus's switches is on. */
@@ -392,6 +416,15 @@ function subCells(cells: Cell[], o: SubOptions & { loop: boolean }): Cell[] {
     return out.map((x, k) => (k < r.from || k >= end ? x : x.added ? { bar: x.bar, sym: x.sym, beats: x.beats } : { ...x, sym: sus, added: 'sub' as const }));
   });
   return cells;
+}
+
+/** The chart with each segment's symbol as given, one for one; one changed that no other option added is marked `added`. */
+export function respell(chart: Chart, syms: string[], added: Added): Chart {
+  if (chart.segments.every((s, i) => s.sym === syms[i])) return chart;
+  return rebuild(chart, chart.segments.map((s, i) => {
+    const mark = s.added ?? (s.sym === syms[i] ? undefined : added);
+    return { bar: s.bar, sym: syms[i]!, beats: s.beats, ...(mark && { added: mark }) };
+  }));
 }
 
 function rebuild(chart: Chart, cells: Cell[]): Chart {

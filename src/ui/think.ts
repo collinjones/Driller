@@ -1,6 +1,7 @@
 // Think, drawn: a chord's tag on the chart (the degree it starts on, then the shape: ♭3 F) and the card it opens, which
 // shows the working. Pure markup from core/think.
 import type { Chord } from '../core/chords';
+import { DIALS, dialRows, type Dial } from '../core/think';
 import type { KeyRun, Think, ThinkNote, ThinkShape, WayIn, WaysIn } from '../core/think';
 import { noteLbl, pretty } from './format';
 import { miniKeyboard } from './report';
@@ -21,13 +22,13 @@ const colourTag = (s: ThinkShape): string => {
 };
 
 /** Under a chord's name, two phrases: what to play and where it starts ("Cm triad from b3"), and the scale to play, from
- *  the shape's own root where that is a familiar one ("play C Dorian (= G nat. min)"), else its parent and the chord it is there. `named`: a scale with no parent is on the chart already (the Modes switch), so it isn't said twice.
+ *  the shape's own root where that is a familiar one ("play C Dorian (= G nat. min)"), else its parent and which chord of it this is ("play Bb major (Cm7 is its II)": the scale's II, not the song's). `named`: a scale with no parent is on the chart already (the Modes switch), so it isn't said twice.
  *  `run`: under a bracket, which names the scale once for all its chords: only the note to start on ("start on D"). */
-export function thinkTag(t: Think, named: boolean, run?: KeyRun | null): { html: string; title: string } {
+export function thinkTag(t: Think, sym: string, named: boolean, run?: KeyRun | null): { html: string; title: string } {
   const parent = noteLbl(t.scale.short);
   const home = run ? `<small>start on</small> ${noteLbl(t.shape.root)}` : t.scale.own ? (named ? '' : `<small>play</small> ${parent}`)
     : t.scale.also ? `<small>play</small> ${noteLbl(t.scale.also).replace('natural minor', 'nat. min')} <small>(= ${parent})</small>`
-      : `<small>play</small> ${parent}${t.scale.root === t.shape.root ? '' : ` <small>(${t.scale.step} chord)</small>`}`; // from the triad's own note: nothing to add
+      : `<small>play</small> ${parent}${t.scale.root === t.shape.root ? '' : ` <small>(${pretty(sym)} is its ${t.scale.step})</small>`}`; // from the triad's own note: nothing to add
   return {
     html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
       + (t.colour ? `<div class="th-colour">${colourTag(t.colour)}</div>` : '') + (home && `<div class="th-scale">${home}</div>`),
@@ -86,6 +87,24 @@ const READING: { title: string; by: string; url?: string; why: string }[] = [
   { title: 'The Berklee Book of Jazz Harmony', by: 'Mulholland & Hojnacki', url: 'https://berkleepress.com/theory-ear-training/the-berklee-book-of-jazz-harmony/', why: 'Book: harmony as Berklee teaches it, with notes to avoid.' },
   { title: 'Lydian Chromatic Concept', by: 'George Russell', url: 'https://georgerussell.com/lydian-chromatic-concept', why: 'His official site. The dial borrows the idea of going from inside the key to outside it; its settings are ours.' },
 ];
+
+/** What each setting of the dial means, in a line and the rules it adds. */
+const DIAL_WORDS: Record<Dial, [string, string]> = {
+  mine: ['Play the scale of the key you\'re in.', 'Dm7, G7 and Cmaj7 are all in C major, so play C major over all three. One exception: a dominant that resolves to a minor chord. Over E7 → Am7, play F melodic minor, the melodic minor scale a half step above the E. It gives the E7 its tense notes (♭9 ♯9 ♯11 ♭13), which pull into the Am7.'],
+  colour: ['Swap the notes that clash.', 'A note clashes when it sits a half step above a chord tone: F over Cmaj7 rubs against the E. Major and dominant chords get the ♯11 for the 4th (a dominant going to a minor chord stays altered). Minor 7ths get the 6th for the ♭6, which rubs against the 5th. Half-diminished chords get the 9th for the ♭9, which rubs against the root.'],
+  dark: ['Colourful, with more tension.', 'Every dominant is altered (♭9 ♯9 ♭13), wherever it goes: here the rub is wanted, as it pulls to the next chord. Major chords also get a ♯5.'],
+  darkest: ['Darker chords, too.', 'A minor 7th going up a 4th becomes an altered dominant (Gm7 → Cm7 turns G7alt), unless it is the II before a V. Held over several bars, only its last bar turns. The band plays the new chord. Major 7ths get a ♭6 (harmonic major): pass through it. Half-diminished chords get their ♭9 back.'],
+};
+
+/** The dial explained: each setting's rules, then every kind of chord at all three, the setting in use lit. */
+export function dialCard(dial: Dial): string {
+  const on = (d: Dial) => (d === dial ? ' class="on"' : '');
+  return '<div class="th-card th-dial"><section><h4>How far from the key?</h4><dl>'
+    + DIALS.map((d) => `<div${on(d.id)}><dt>${d.name}</dt><dd><b>${DIAL_WORDS[d.id][0]}</b> ${DIAL_WORDS[d.id][1]}</dd></div>`).join('') + '</dl></section>'
+    + `<section><table><thead><tr><th></th>${DIALS.map((d) => `<th${on(d.id)}>${d.name}</th>`).join('')}</tr></thead><tbody>`
+    + dialRows().map((r) => `<tr><th><b>${pretty(r.sym)}${r.to && ` → ${pretty(r.to)}`}</b><small>${r.kind}</small></th>${r.cells.map((c) => `<td${on(c.dial)}><b${c.same ? ' class="same"' : ''}>${noteLbl(c.parent)}</b><small>${c.swap ? `as ${pretty(c.swap)}` : noteLbl(c.mode)}</small></td>`).join('')}</tr>`).join('')
+    + '</tbody></table></section><section><h5>At every setting</h5><ul><li>On Play and Lines, the band\'s piano plays the setting\'s colours: G7 with a ♯11 on Colourful, altered on Dark.</li><li>In Comping, and in Together under Targets, those are the chords you play, and what is graded. The chart shows them in teal. Shells and guide tones have no colours, so they stay as written, and so do the halves 13 → alt makes.</li><li>A scale you picked yourself stays.</li><li>Notes written in the chord stay: a 7♯11 keeps its ♯11.</li><li>Sus, diminished, augmented and minor 6th chords don\'t change.</li><li>Runs, Solo and Walking play the Inside scales and the chords as written. </li></ul></section></div>';
+}
 
 function readingHtml(): string {
   return '<details class="th-read"><summary>Related reading</summary><p>Think is our own way of organising standard jazz theory. These cover the ideas near it.</p><ul>'

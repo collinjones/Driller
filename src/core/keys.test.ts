@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { allKeysText, chartKeys, chartTextInKey, guessKey, keyName, keyWithTonic, normalizePlay, parseKey, transposeText } from './keys';
+import { parseChartText } from './chart';
+import { parseChord } from './chords';
+import { allKeysText, chartKeys, chordDegree, chordRole, chartTextInKey, guessKey, keyName, keyWithTonic, normalizePlay, parseKey, transposeText } from './keys';
 
 describe('keys', () => {
   it('reads key names', () => {
@@ -9,6 +11,30 @@ describe('keys', () => {
     expect(keyName('Gm')).toBe('G minor');
     expect(keyWithTonic(8, true)).toBe('G#m');
     expect(keyWithTonic(-2, false)).toBe('Bb');
+  });
+
+  it('names a chord by its degree in the key', () => {
+    const deg = (key: string, syms: string) => syms.split(' ').map((s) => chordDegree(parseChord(s), parseKey(key)!.tonic)).join(' ');
+    expect(deg('Eb', 'Cm7 Fm7 Bb7 Ebmaj7 Gm7 Dm7b5')).toBe('vi ii V I iii viiø');
+    expect(deg('C', 'C#dim7 Db7 F#m7b5 Gb7 G7sus4 A7 C/E')).toBe('#i° bII #ivø bV V VI I');
+    expect(deg('Gm', 'Am7b5 D7 Gm6 Bbmaj7 F7')).toBe('iiø V i bIII bVII');
+    expect(deg('Gb', 'F#maj7 Abm7 C#7')).toBe('I ii V'); // spelled against the key
+    expect(deg('C', 'N.C.')).toBe('');
+  });
+
+  it('names secondary dominants and the ii before them', () => {
+    const roles = (key: string, text: string, k: 'full' | 'short' = 'full') => {
+      const c = parseChartText(text);
+      return c.segments.map((_, i) => chordRole(c, i, parseKey(key)!)[k]).join(' | ');
+    };
+    expect(roles('Eb', '| Cm7 | Cm7 | F7 | Fm7 | Bb7 | Ebmaj7 |')).toBe('vi = ii/V | vi = ii/V | V/V | ii | V | I');
+    expect(roles('Eb', '| Cm7 | F7 | Fm7 | Bb7 |', 'short')).toBe('ii/V | V/V | ii | V');
+    expect(roles('Eb', '| Cm7 | Fm7 | Bb7 | Ebmaj7 |')).toBe('vi | ii | V | I');
+    expect(roles('C', '| Gm7 C7 | Fmaj7 | Bm7b5 E7 | Am7 | Em7 A7 | Dm7 Db7 | Cmaj7 |'))
+      .toBe('ii/IV | V/IV | IV | viiø = iiø/vi | V/vi | vi | iii = ii/ii | V/ii | ii | bII | I');
+    expect(roles('F', '| F7 | Bb7 | F7 | Cm7 F7 | Bb7 | F7 | Gm7 C7 |')).toBe('I | IV | I | ii/IV | V/IV | IV | I | ii | V'); // a blues: the I7 is home
+    expect(roles('Gm', '| Cm7 | F7 | Bbmaj7 | Ebmaj7 | Am7b5 | D7 | Gm7 |')).toBe('iv = ii/bIII | V/bIII | bIII | bVI | iiø | V | i');
+    expect(roles('C', '| Cmaj7 | N.C. |')).toBe('I | ');
   });
 
   it('guesses the key from the last chord', () => {

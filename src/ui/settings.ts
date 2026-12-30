@@ -116,7 +116,7 @@ export interface Settings {
   chartBig: boolean; // a phone: the progression two bars to a row, as large as on a wide screen (the magnifier); off: four, smaller
   chartScales: boolean; // every tab: each chord's scale (mode) under it on the chart, clicked to see its notes or pick another (Runs always shows them)
   chartThink: boolean; // every tab: under each chord, the shape to think of over it and where it starts (core/think)
-  thinkDial: Dial; // Think: how far out its scales go (core/think DIALS); Think only, never what's graded
+  thinkDial: Dial; // Think: how far out its scales go (core/think DIALS); Think only, but 'darkest' also swaps chords in the chart as played (app.darkOn)
   chartStitches: boolean; // Lines · Invented solo from real bars: where its pieces come from, a ribbon under the bars
   scoreWords: boolean; // Lines · Invented solo: the jazz words bracketed under the notes on the score
   scoreTab: boolean; // Walking: the bass line as tab (a line per string, fret numbers) instead of on a staff

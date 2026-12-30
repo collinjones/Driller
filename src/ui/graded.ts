@@ -65,6 +65,8 @@ export interface GradedInput {
   approach: { id: Approach; added: number } | null;
   /** Reharm's substitutions and sus (Comping only): whether any is on, and how many chords they put in. */
   subs?: { on: boolean; swapped: number } | null;
+  /** Think's dial, where its colours are voiced: the setting's name and how many chords it coloured. */
+  dial?: { name: string; changed: number } | null;
   /** Chords of this chart with no voicing that keeps every rule in range. */
   exceptions: number;
   /** A session is running: the switches wait for it to end. */
@@ -168,6 +170,12 @@ export function gradedRules(i: GradedInput): GradedRule[] {
     out.push({
       id: 'subs', icon: 'fork', source: 'chart', tier: 'pref', label: 'Substitutions', text: `${s(i.subs.swapped, 'chord')} swapped in`, short: String(i.subs.swapped),
       detail: 'Reharm swaps some written chords for others (secondary dominants, tritone or backdoor, minor iv, sus): you voice the chord shown.',
+    });
+  }
+  if (i.dial) {
+    out.push({
+      id: 'dial', icon: 'spark', source: 'chart', tier: 'pref', label: 'Think dial', text: `${i.dial.name}, ${s(i.dial.changed, 'chord')} coloured`, short: i.dial.name,
+      detail: 'Think\'s dial writes its scale\'s colours into plain chords (G7♯11, G7alt): you voice the chord shown. Inside leaves them as written.',
     });
   }
   if (i.tension) {

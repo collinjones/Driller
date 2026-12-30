@@ -1,6 +1,6 @@
 // Auto-play: the voicings the app suggests, chained change by change, to be played for the player to hear.
 import type { Feel } from './backing';
-import type { Chart } from './chart';
+import type { Chart, Segment } from './chart';
 import type { Chord } from './chords';
 import { barHits, type Hit, type Rhythm } from './compRhythms';
 import { mod } from './notes';
@@ -25,6 +25,8 @@ export interface AutoComper {
 }
 
 export interface AutoCompOptions {
+  /** The chord to voice for a segment, asked as each change comes up (the band's piano: Think's dial). Default: the chart's. */
+  chord?: (seg: Segment) => Chord;
   chart: Chart;
   drill: VoicingDrill;
   range: Range;
@@ -110,7 +112,7 @@ export function createAutoComper(o: AutoCompOptions): AutoComper {
   const per = local.length;
   const total = per * o.choruses;
   const inRange = (c: number) => c >= 0 && c < total;
-  const chordOf = (c: number): Chord => local[mod(c, per)].seg.chord;
+  const chordOf = (c: number): Chord => { const { seg } = local[mod(c, per)]; return o.chord?.(seg) ?? seg.chord; };
   const repeat = (c: number): boolean =>
     c > 0 && (local[mod(c, per)].repeat || (mod(c, per) === 0 && !drill.walk && local[per - 1].seg.sym === local[0].seg.sym));
 

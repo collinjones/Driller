@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'drums', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'stdlist', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'hoverrepeat', 'stacks', 'bandrhythm', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitchalign', 'stitches', 'locks', 'breaths', 'wjdsolo', 'solofilter', 'licks', 'score', 'startat', 'stepper', 'rootmark', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'sowhat', 'upper', 'monitor', 'monstaff', 'scalefinder', 'monscale', 'chordscales', 'think', 'songpath', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'drums', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'stdlist', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'hoverrepeat', 'stacks', 'bandrhythm', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitchalign', 'stitches', 'locks', 'breaths', 'wjdsolo', 'solofilter', 'licks', 'score', 'startat', 'stepper', 'rootmark', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'sowhat', 'upper', 'monitor', 'monstaff', 'scalefinder', 'monscale', 'chordscales', 'think', 'thinkcomp', 'songpath', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -679,11 +679,14 @@ try {
       $('chartText').value = '| C7 | % | F7 | % | % | Bb7 |'; $('chartText').dispatchEvent(new Event('input'));
       const tiles = [...document.querySelectorAll('#chart .bar')].map((b) => [...b.querySelector('.chords').children].map((sp) => sp.firstChild.textContent).join(' ') + '/' + (getComputedStyle(b).gridColumnStart === 'auto' ? '1' : getComputedStyle(b).gridColumnStart)); // the chords, not their scales
       const marks = document.querySelectorAll('#chart .marks i').length;
-      return { tiles, marks };
+      $('chartText').value = '| G7 / / C | C | F / / C | C / F / | F |'; $('chartText').dispatchEvent(new Event('input'));
+      const tied = [...document.querySelectorAll('#chart .bar .chords')].map((b) => [...b.children].map((sp) => sp.firstChild.textContent).join(' ')).join('|');
+      return { tiles, marks, tied };
     })()`);
     await shot('chart-repeats');
     check(JSON.stringify(joined.tiles) === JSON.stringify(['C7/span 2', 'F7/span 2', 'F7/1', 'B♭7/1']) && joined.marks === 24,
       `repeated bars joined: ${JSON.stringify(joined)}`);
+    check(joined.tied === 'G7 C|%|F C|% F|F', `a chord carried over the bar line is a %, its name at a row's start: ${joined.tied}`);
 
   });
 
@@ -1063,13 +1066,17 @@ try {
       const r = { shown: !$('writtenRow').hidden, guess: $('writtenKey').value, asWritten: $('key').selectedOptions[0].textContent };
       set('writtenKey', 'Dm'); r.minorKeys = [...$('key').options].some((o) => o.value === 'Bbm');
       set('writtenKey', 'F'); set('key', 'Bb');
+      const degs = () => [...document.querySelectorAll('#chart .chords b.cn')].map((b) => b.dataset.degree).join(' ');
+      r.degs = degs();
       r.tiles = tiles(); r.text = $('chartText').value; r.sum = $('hdrSongName').textContent + ' · ' + $('hdrKey').textContent;
-      set('key', 'all'); r.bars = document.querySelectorAll('#chart .bar').length;
-      set('preset', '251-long'); r.presetHides = $('writtenRow').hidden; set('key', 'C');
+      set('key', 'all'); r.bars = document.querySelectorAll('#chart .bar').length; r.allDegs = degs();
+      set('preset', '251-long'); r.presetHides = $('writtenRow').hidden; set('key', 'Eb'); r.presetDegs = degs(); set('key', 'C');
+      set('preset', '251-tritone'); r.flatDegs = degs(); set('preset', 'autumn'); r.roles = degs(); set('preset', '251-long');
       return r;
     })()`);
     check(keys.shown && keys.guess === 'C' && keys.asWritten === 'As written (C)' && keys.minorKeys
       && keys.tiles === 'Cm7 F7|B♭maj7' && keys.text === '| Gm7 C7 | Fmaj7 |' && keys.sum === 'Custom chords · in B♭'
+      && keys.degs === 'ii V I' && keys.allDegs === Array(12).fill('ii V I').join(' ') && keys.presetDegs.startsWith('ii V I') && keys.flatDegs.startsWith('♭vi ♭II I') && keys.roles.startsWith('iv = ii/♭III V/♭III ♭III ♭VI iiø V i')
       && keys.bars === 24 && keys.presetHides, `custom chart keys: ${JSON.stringify(keys)}`);
 
   });
@@ -1676,7 +1683,7 @@ try {
       return out;
     })()`);
     await shot('layout-idle');
-    check(r.again.length > 0 && r.again.every((x) => x === 'Cmaj7'), `a chord written again is greyed: ${JSON.stringify(r)}`);
+    check(r.again.length > 0 && r.again.every((x) => x === '%' || x === 'Cmaj7'), `a chord written again is a greyed %: ${JSON.stringify(r)}`);
     check(r.idle[0] === 'idle' && !r.idle[1] && r.idle[2] > 300, `idle: setup, no stats or log, chart capped and scrolls: ${JSON.stringify(r)}`);
     check(r.playing[0] === 'playing' && !r.playing[1] && r.playing[2] > 300 && r.playing[3] === 'auto' && r.playing[4] > 70 && !r.icons,
       `playing: sidebar stays open (only the player compacts it), bigger chord, chart in its own frame: ${JSON.stringify(r)}`);
@@ -2113,6 +2120,12 @@ try {
       const type = (i, v) => { const c = cells()[i]; c.focus(); c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); };
       type(1, 'A7'); type(2, 'Xq'); out.bad = cells()[2].classList.contains('bad') && $('bldOk').disabled;
       out.noPalette = !$('bldRoots') && !$('bldQuals') && !document.querySelector('#builder .bld-palette');
+      // "/" after a chord's name is its slash (left to the box to type); on an empty beat it holds and moves on
+      const slash = (i) => cells()[i].dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+      type(2, 'C'); cells()[2].setSelectionRange(1, 1);
+      out.slashTyped = slash(2) && document.activeElement === cells()[2] && cells()[2].value === 'C';
+      type(2, 'C/E'); out.slashOk = !cells()[2].classList.contains('bad') && $('bldText').textContent.includes('C/E');
+      type(2, ''); out.slashHolds = !slash(2) && document.activeElement === cells()[3];
       type(2, 'Dm7');
       cells()[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       out.movedOn = document.activeElement === cells()[3];
@@ -2146,6 +2159,7 @@ try {
     })()`);
     check(r.open && r.cells === 16 && r.first === 'Dm7' && r.bar2 === 3, `builder opens on the chart, a cell a beat, a meter per bar: ${JSON.stringify(r)}`);
     check(r.bad && r.noPalette && r.movedOn && /A7 Dm7 G7/.test(r.preview), `builder: typing, mistakes flagged, Enter moves on, no palette: ${JSON.stringify({ noPalette: r.noPalette, movedOn: r.movedOn, preview: r.preview })}`);
+    check(r.slashTyped && r.slashOk && r.slashHolds, `builder: "/" types a slash chord after a name, holds on an empty beat: ${JSON.stringify({ typed: r.slashTyped, ok: r.slashOk, holds: r.slashHolds })}`);
     check(r.closed && r.preset === 'custom' && r.text.startsWith('| Dm7 A7 Dm7 G7 | 3/4 ') && r.dense && r.ts.join() === '3/4,4/4',
       `builder writes the chart text; the chart shows meters and dense bars: ${JSON.stringify({ text: r.text, ts: r.ts, dense: r.dense })}`);
     check(r.segs === 'Dm7:1 A7:1 Dm7:1 G7:1' && r.beats2 === 3, `the session plays a chord a beat and the 3/4 bar: ${r.segs} / ${r.beats2}`);
@@ -6014,7 +6028,7 @@ try {
     await evaluate(`(() => { const d = document.getElementById('thinkDial'); d.value = 'mine'; d.dispatchEvent(new Event('change')); })()`);
     await shot('think-run');
     check(dial.run.n >= 2 && dial.run.label === 'C major' && dial.run.first && dial.run.last && dial.run.joined && dial.run.level === 1, `think: ii-V-I bracketed as C major, joined across the bars: ${JSON.stringify(dial.run)}`);
-    check(dial.shown && dial.opts === 'Inside,Colourful,Dark' && dial.dark.includes('A♭ mel. min') && dial.colour.includes('D mel. min') && dial.modes.startsWith('Dorian,Mixolydian,Ionian') && dial.modes.includes('> Dorian,Altered,Lydian ♯5') && dial.noRun === 0 && dial.saved === 'colour', `think: the dial changes Think's scales, and the mode names agree: ${JSON.stringify(dial)}`);
+    check(dial.shown && dial.opts === 'Inside,Colourful,Dark,Darkest' && dial.dark.includes('A♭ mel. min') && dial.colour.includes('D mel. min') && dial.modes.startsWith('Dorian,Mixolydian,Ionian') && dial.modes.includes('> Dorian,Altered,Lydian ♯5') && dial.noRun === 0 && dial.saved === 'colour', `think: the dial changes Think's scales, and the mode names agree: ${JSON.stringify(dial)}`);
     check(dial.pick.first === 'C Lydian augmented suggested, Dark' && dial.pick.on[0] && dial.pick.on.filter(Boolean).length === 1 && dial.pick.mine === 'Inside' && dial.pick.ionian.join() === 'Ionian,true' && dial.pick.think.includes('C major') && dial.pick.back.join() === 'Lydian ♯5,false', `think: the mode picker follows the dial: ${JSON.stringify(dial.pick)}`);
     // ways into the next chord: seen on the keys, heard over the two chords
     const ways = await evaluate(`(async () => {
@@ -6061,17 +6075,17 @@ try {
     check(s11.half === 'Cm triad from ♭3 / play C Dorian (= G nat. min)', `think: Am7♭5 plays C Dorian, from its triad's root: ${s11.half}`);
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     await shot('think-half');
-    // Written in: the song's key decides a VI chord's scale where no cadence is near (Cm7 in E♭, not C Dorian's B♭)
+    // Written in: the song's key decides a VI chord's scale where no cadence is near (Cm7 in E♭, not C Dorian's B♭), a G7 round the repeat or not
     const inKey = await evaluate(`(() => {
       const $ = (id) => document.getElementById(id), S = window.__driller.app.settings, was = [S.preset, S.customChart, S.customKey, S.customPlay];
       const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
       const cm = () => document.querySelector('#chart button.think').textContent + ' ' + (document.querySelector('#chart .keyrun')?.textContent ?? '') + ' ' + document.querySelector('#chart button.sc')?.textContent;
-      Object.assign(S, { customChart: '| Cm7 | Fm7/C | Fm7 | Fm7 |', customKey: '', customPlay: 'default' }); set('preset', 'custom');
-      const out = { guessed: cm() }; set('writtenKey', 'Eb'); out.eb = cm();
+      Object.assign(S, { customChart: '|: Cm7 | Fm7/C | Fm7 | Gm7 | Abmaj7 | Bb7 | Ebmaj7 | G7alt :|', customKey: 'Cm', customPlay: 'default' }); set('preset', 'custom');
+      const out = { cm: cm() }; set('writtenKey', 'Eb'); out.eb = cm(); out.tags = [...document.querySelectorAll('#chart button.think')].slice(0, 4).map((b) => b.textContent);
       [, S.customChart, S.customKey, S.customPlay] = was; set('preset', was[0]);
       return out;
     })()`);
-    check(inKey.guessed.includes('B♭ major') && !inKey.eb.includes('B♭ major') && inKey.eb.includes('E♭ major') && inKey.eb.includes('Aeolian'), `think: the song's key names a VI chord's scale: ${JSON.stringify(inKey)}`);
+    check(inKey.cm.includes('B♭ major (Cm7 is its II)') && !inKey.eb.includes('B♭ major') && inKey.eb.includes('E♭ major') && !inKey.eb.includes('is its II') && inKey.eb.includes('Aeolian'), `think: the song's key names a VI chord's scale: ${JSON.stringify(inKey)}`);
     // what a click does shows before it: ▶ and the dashed box over the chord, neither over Think's tag, which lights instead
     await evaluate(`document.getElementById('scalePick').hidden = true`);
     const over = async (sel) => {
@@ -6104,9 +6118,76 @@ try {
     check(r.card.open && r.card.heads === 'D minor triad,C major,Land on E' && r.card.kbd === 6 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
     check(r.closed && r.monitor && r.tabs.every((n) => n > 0), `think: Escape closes it, every tab but the Monitor: ${JSON.stringify([r.closed, r.monitor, r.tabs])}`);
     check(r.playing.open && r.playing.still, `think: a card opens while the band plays, without stopping it: ${JSON.stringify(r.playing)}`);
+    // Darkest: a minor chord going up a 4th turns altered, on the chart and in the band; as written again on Runs, and off it
+    const darkest = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), D = window.__driller, S = D.app.settings, was = [S.preset, S.customChart, S.customKey, S.customPlay], out = {};
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const dial = (v) => { $('thinkDial').value = v; $('thinkDial').dispatchEvent(new Event('change')); };
+      const syms = () => D.app.chart.segments.map((s) => s.sym).join(' ');
+      Object.assign(S, { customChart: '| Fm7 | Gm7 | Cm7 | F7 |', customKey: 'Eb', customPlay: 'default' }); set('preset', 'custom'); $('tabPlay').click();
+      dial('darkest'); out.play = syms(); out.tag = document.querySelector('#chart .split-tag.dark')?.textContent; out.teal = !!document.querySelector('#chart span.dark');
+      out.think = document.querySelectorAll('#chart button.think')[1].textContent;
+      $('startBtn').click(); await new Promise((r) => setTimeout(r, 200)); out.band = D.session?.cfg.chart.segments[1].sym;
+      D.app.stop(false); dial('colour'); $('startBtn').click(); await new Promise((r) => setTimeout(r, 200)); // the band's piano takes the dial as it goes
+      const piano = () => D.session?.cfg.bandChord(D.session.cfg.chart.segments[3]).sym;
+      out.piano = [piano()]; dial('dark'); out.piano.push(piano()); dial('mine'); out.piano.push(piano()); out.playing = !!D.session; D.app.stop(false); dial('darkest'); $('startBtn').click(); await new Promise((r) => setTimeout(r, 200));
+      dial('dark'); out.stopped = !D.session; out.dark = syms(); dial('darkest');
+      D.app.setLoop([1, 2]); out.loop = syms(); out.loopThink = document.querySelector('#chart button.think').textContent; D.app.setLoop(null);
+      $('tabLines').click(); $('lineRuns').click(); out.runs = syms(); $('lineTargets').click(); out.targets = syms();
+      $('thinkBtn').click(); out.off = syms(); $('thinkBtn').click(); out.on = syms();
+      return Object.assign(out, { was });
+    })()`);
+    await shot('think-darkest');
+    await evaluate(`((was) => { const $ = (id) => document.getElementById(id), S = window.__driller.app.settings; $('thinkDial').value = 'mine'; $('thinkDial').dispatchEvent(new Event('change')); $('tabComping').click();
+      [, S.customChart, S.customKey, S.customPlay] = was; $('preset').value = was[0]; $('preset').dispatchEvent(new Event('input')); })(${JSON.stringify(darkest.was)})`);
+    const swapped = 'Fm7 G7alt Cm7 F7', plain = 'Fm7 Gm7 Cm7 F7';
+    check(darkest.play === swapped && darkest.tag === 'm→alt' && darkest.teal && darkest.think.includes('A♭ mel. min') && darkest.band === 'G7alt' && darkest.piano[0] !== 'F7' && darkest.piano[1] === 'F7alt' && darkest.piano[2] === 'F7' && darkest.playing && darkest.stopped && darkest.dark === plain
+      && darkest.loop === 'G7alt Cm7' && darkest.loopThink.includes('A♭ mel. min') && darkest.runs === plain && darkest.targets === swapped && darkest.off === plain && darkest.on === swapped, `think: Darkest turns Gm7 into G7alt, the band too: ${JSON.stringify(darkest)}`);
+    // an ending's number and the bracket over its bar keep clear of each other, a bracket starting there or running on
+    const endings = `(() => {
+      const $ = (id) => document.getElementById(id), S = window.__driller.app.settings, was = [S.preset, S.customChart, S.customKey, S.customPlay];
+      const set = (v) => { $('preset').value = v; $('preset').dispatchEvent(new Event('input')); };
+      Object.assign(S, { customChart: '|: Fm7 | Gm7 | Dbmaj7 |[1 Cm7 | F7 :|[2 Cm7 | F7 | Bbmaj7 |', customKey: 'Eb', customPlay: 'default' }); set('custom');
+      const gaps = [...document.querySelectorAll('#chart .bar.ending-first')].map((b) => {
+        const on = b.querySelector('.keyrun i.on'), n = b.querySelector('.ending-label').getBoundingClientRect();
+        return on && Math.round((on.getBoundingClientRect().left - n.right) * 10) / 10;
+      });
+      const x = document.querySelector('#chart .rep-times'), run = [...x.closest('.bar').querySelectorAll('.keyrun i.on')].at(-1);
+      gaps.push(run && Math.round((x.getBoundingClientRect().left - run.getBoundingClientRect().right) * 10) / 10); // and the repeat's count
+      window.__endingsWas = was; return gaps;
+    })()`, endingsBack = `(() => { const $ = (id) => document.getElementById(id), S = window.__driller.app.settings, was = window.__endingsWas;
+      [, S.customChart, S.customKey, S.customPlay] = was; $('preset').value = was[0]; $('preset').dispatchEvent(new Event('input')); })()`;
+    const clear = (g) => g.length === 3 && g.every((x) => x !== null && x >= 0);
+    const gaps = await evaluate(endings);
+    await shot('think-endings');
+    await evaluate(endingsBack);
+    check(clear(gaps), `think: the bracket keeps clear of an ending's number and a repeat's count: ${JSON.stringify(gaps)}`);
+    // what the dial's settings mean: the i beside it opens a card, the setting in use lit, and closes it again
+    const dialInfo = `(async () => {
+      const $ = (id) => document.getElementById(id), pop = $('scalePick'), b = $('dialInfo'), out = {};
+      const click = () => { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); };
+      pop.hidden = true; $('thinkDial').value = 'colour'; $('thinkDial').dispatchEvent(new Event('change')); click();
+      const r = pop.getBoundingClientRect();
+      Object.assign(out, { open: !pop.hidden, on: [...pop.querySelectorAll('.on')].map((x) => x.querySelector('dt')?.textContent ?? '').filter(Boolean).join(), lit: pop.querySelectorAll('td.on').length, cells: pop.querySelectorAll('td').length,
+        g7: [...pop.querySelectorAll('tbody tr')].find((x) => x.textContent.startsWith('G7'))?.querySelector('td.on b').textContent, over: pop.scrollWidth - pop.clientWidth, fits: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight });
+      return out;
+    })()`, dialOk = (x) => x.open && x.on === 'Colourful' && x.lit === 6 && x.cells === 24 && x.g7 === 'D mel. min' && x.over <= 0 && x.fits;
+    const dialShut = `(() => { const b = document.getElementById('dialInfo'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); const d = document.getElementById('thinkDial'); d.value = 'mine'; const shut = document.getElementById('scalePick').hidden; d.dispatchEvent(new Event('change')); return shut; })()`;
+    const info = await evaluate(dialInfo);
+    await shot('think-dial-info');
+    const shut = await evaluate(dialShut);
+    check(dialOk(info) && shut, `think: the dial explains its settings: ${JSON.stringify({ info, shut })}`);
     await resize(390, 844);
     await evaluate(`(() => { document.getElementById('scalePick').hidden = true; document.getElementById('chart').scrollIntoView(); })()`);
     await sleep(200);
+    const infoPhone = await evaluate(dialInfo);
+    await shot('think-dial-info-phone');
+    await evaluate(dialShut);
+    check(dialOk(infoPhone), `think: and on a phone: ${JSON.stringify(infoPhone)}`);
+    const gapsPhone = await evaluate(endings);
+    await shot('think-endings-phone');
+    await evaluate(endingsBack);
+    check(clear(gapsPhone), `think: and clear of them on a phone: ${JSON.stringify(gapsPhone)}`);
     await shot('think-phone');
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     const readPhone = await evaluate(reading);
@@ -6258,6 +6339,44 @@ try {
     check(r.aheadSeen && !r.aheadAuto.length, `walkneck: under Auto-play the next note is always the tab's next, between beats too: ${r.aheadAuto.join(' / ')}`);
     check(r.auto.lit > 2 && !r.auto.offHeard.length && r.auto.hidden, `walkneck: Auto-play's bass lights the notes it sounds, Up an octave or not (and the switch is off Walking): ${JSON.stringify(r.auto)}`);
     check(r.back.scale > 0, `walkneck: back on the Monitor, its scale again: ${JSON.stringify(r.back)}`);
+  });
+
+  // Think's dial in Comping: its colours are the chords voiced, shown and graded (Together's left hand under Targets too)
+  await section('thinkcomp', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), D = window.__driller, S = D.app.settings, out = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const dial = (v) => { $('thinkDial').value = v; $('thinkDial').dispatchEvent(new Event('change')); };
+      const syms = () => D.app.chart.segments.map((s) => s.sym).join(' ');
+      const modes = () => [...document.querySelectorAll('#chart button.sc')].map((b) => b.textContent).join();
+      $('tabComping').click(); set('exercise', 'lh-rootless-4'); $('thinkBtn').click(); out.inside = syms(); out.note = [$('dialNote').hidden];
+      dial('colour'); out.colour = syms(); out.modes = modes(); out.teal = document.querySelectorAll('#chart span.dial').length;
+      out.sharp = D.app.shapeCache.voicings[1].some((m) => m % 12 === 1); out.graded = $('gradedStrip').textContent.includes('Colourful');
+      document.querySelectorAll('#chart button.sc')[1].click(); // the picker still offers what the written chord takes
+      const mixo = $('scalePick').querySelector('[data-scale="mixolydian"]'); out.offers = !!mixo; mixo?.click(); out.picked = syms();
+      document.querySelectorAll('#chart button.sc')[1].click(); $('scalePick').querySelector('[data-scale="lydian-dom"]').click(); out.unpicked = syms(); out.picks = JSON.stringify(S.scalePicks[S.preset] ?? {});
+      dial('dark'); out.dark = syms(); out.flat = D.app.shapeCache.voicings[1].some((m) => m % 12 === 3 || m % 12 === 8);
+      $('tension').click(); out.split = syms(); $('tension').click();
+      $('startBtn').click(); await wait(200); out.session = D.session?.cfg.chart.segments[1].sym; dial('colour'); out.stopped = !D.session; dial('dark');
+      set('exercise', 'lh-shells-3'); out.shells = syms(); out.note.push($('dialNote').hidden);
+      $('tabTogether').click(); $('lineTargets').click(); const lh = S.togetherLh;
+      set('togetherLh', 'lh-rootless-4'); out.targets = syms(); set('togetherLh', 'lh-guide-pairs'); out.guides = syms(); set('togetherLh', 'lh-rootless-4'); $('lineRuns').click(); out.runs = syms(); set('togetherLh', lh);
+      $('tabLines').click(); $('lineTargets').click(); out.lines = syms();
+      $('tabComping').click(); set('exercise', 'lh-rootless-4'); dial('colour');
+      return out;
+    })()`);
+    await shot('think-comping');
+    const plain = 'Dm7 G7 Cmaj7 Cmaj7', col = 'Dm7 G7#11 Cmaj7#11 Cmaj7#11', alt = 'Dm7 G7alt Cmaj7#5 Cmaj7#5';
+    const bare = (x) => x.replace(/ (Cmaj7\S*) \1$/, ' $1');
+    check(bare(r.inside) === bare(plain) && bare(r.colour) === bare(col) && bare(r.dark) === bare(alt) && r.teal >= 2 && r.sharp && r.flat && r.graded, `thinkcomp: the dial's colours are the chords to comp: ${JSON.stringify(r)}`);
+    check(r.offers && bare(r.picked) === bare('Dm7 G7 Cmaj7#11 Cmaj7#11') && r.unpicked === r.colour && r.picks === '{}', `thinkcomp: a scale picked over it stands, and can be put back: ${JSON.stringify([r.offers, r.picked, r.unpicked, r.picks])}`);
+    check(r.split.includes('G13 G7alt'), `thinkcomp: 13 → alt keeps its natural half: ${r.split}`);
+    check(r.session === 'G7alt' && r.stopped, `thinkcomp: the band plays them, and stops for another setting: ${JSON.stringify([r.session, r.stopped])}`);
+    check(bare(r.shells) === bare(plain) && r.note.join() === 'true,false', `thinkcomp: shells stay as written, and a note says why: ${JSON.stringify([r.shells, r.note])}`);
+    check(bare(r.targets) === bare(alt) && [r.guides, r.runs, r.lines].every((x) => bare(x) === bare(plain)), `thinkcomp: Together's Targets too, not Runs or Lines: ${JSON.stringify([r.targets, r.guides, r.runs, r.lines])}`);
+    await evaluate(`(() => { const el = document.getElementById('exercise'); el.value = 'lh-shells-3'; el.dispatchEvent(new Event('input')); })()`);
+    await shot('think-comping-shells');
+    await evaluate(`(() => { const d = document.getElementById('thinkDial'); d.value = 'mine'; d.dispatchEvent(new Event('change')); document.getElementById('thinkBtn').click(); })()`);
   });
 
   // Lessons: the course sets the sidebar up for a lesson; the routine's calendar, its editor, the timer, and a graded result

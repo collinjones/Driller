@@ -29,6 +29,7 @@ export const SCALES: Scale[] = [
   S('locrian', 'Locrian', [0, 1, 3, 5, 6, 8, 10]),
   S('melodic-minor', 'Melodic minor', [0, 2, 3, 5, 7, 9, 11]),
   S('harmonic-minor', 'Harmonic minor', [0, 2, 3, 5, 7, 8, 11]),
+  S('harmonic-major', 'Harmonic major', [0, 2, 4, 5, 7, 8, 11]),
   S('locrian-2', 'Locrian ♮2', [0, 2, 3, 5, 6, 8, 10]),
   S('lydian-aug', 'Lydian augmented', [0, 2, 4, 6, 8, 9, 11]),
   S('lydian-dom', 'Lydian dominant', [0, 2, 4, 6, 7, 9, 10]),
@@ -50,7 +51,7 @@ export function getScale(id: string): Scale {
 
 /** Short names for the chart, under each chord. */
 const SHORT: Record<string, string> = {
-  ionian: 'Ionian', aeolian: 'Aeolian', 'melodic-minor': 'Mel. minor', 'harmonic-minor': 'Harm. minor', 'lydian-aug': 'Lydian ♯5',
+  ionian: 'Ionian', aeolian: 'Aeolian', 'melodic-minor': 'Mel. minor', 'harmonic-minor': 'Harm. minor', 'harmonic-major': 'Harm. major', 'lydian-aug': 'Lydian ♯5',
   'lydian-dom': 'Lydian ♭7', 'phrygian-dom': 'Phryg. dom.', 'mixolydian-b13': 'Mixo ♭13', 'half-whole': 'H–W dim', 'whole-half': 'W–H dim',
 };
 export const shortName = (id: string): string => SHORT[id] ?? getScale(id).name;
@@ -155,7 +156,8 @@ const CADENCE_NEAR = 8;
 
 /**
  * The key a segment sits in: the next cadence, a dominant resolving down a fifth to a major or minor chord (looking
- * from this chord on, round the form). `home`, the song's key, stands where no cadence comes within `CADENCE_NEAR` bars;
+ * from this chord on, round the form). `home`, the song's key, stands where no cadence comes within `CADENCE_NEAR` bars,
+ * and where the cadence is only to its own ii or vi (G7 to Cm7 in Eb: a secondary dominant, still Eb);
  * with no key to go by (a chart in all 12 keys), the next cadence however far, else the chart's last chord.
  */
 export function localKey(chart: Chart, i: number, home?: KeyContext): KeyContext {
@@ -169,7 +171,10 @@ export function localKey(chart: Chart, i: number, home?: KeyContext): KeyContext
     const c = segs[j].chord;
     const prev = segs[(j - 1 + n) % n].chord;
     const tonic = c.type === 'maj7' || c.type === '6' || MINOR.has(c.type);
-    if (tonic && prev.dominant && mod(c.root.pc - prev.root.pc, 12) === 5) return { tonic: c.root.pc, minor: MINOR.has(c.type) };
+    if (tonic && prev.dominant && mod(c.root.pc - prev.root.pc, 12) === 5) {
+      const minor = MINOR.has(c.type);
+      return home && !home.minor && c.type === 'm7' && [2, 9].includes(mod(c.root.pc - home.tonic, 12)) ? home : { tonic: c.root.pc, minor };
+    }
   }
   if (home) return home;
   const last = segs[n - 1].chord;

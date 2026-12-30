@@ -3,11 +3,12 @@
 // a mode of (Dm7, G7 and Cmaj7: the II, V and I of C major). Each comes with how it was reached: where it starts over the chord, what each of its notes
 // is there, which of the notes between the chord tones can be held (open) and which want to move (tense), and where
 // the shape's notes go in the next chord. Pure data; `ui/think` draws it.
-import type { Chart } from './chart';
-import { describe, type Chord } from './chords';
+import { parseChartText, type Chart } from './chart';
+import { describe, parseChord, type Chord } from './chords';
 import { APPROACH_CELLS } from './licks';
+import { darken, respell } from './reharm';
 import { mod, parseNote, simpleName, spell } from './notes';
-import { fits, getScale, scaleLabels, shortName, type KeyContext, type Scale, type ScaleChoice } from './scales';
+import { chartScales, fits, getScale, localKey, scaleLabels, shortName, type KeyContext, type Scale, type ScaleChoice } from './scales';
 
 type ShapeKind = 'major' | 'minor' | 'dim7' | 'aug' | 'm7b5' | '7b9';
 /** Steps over the shape's own root (semitones, letter degree), what it's called, and its chord symbol's ending. */
@@ -20,18 +21,19 @@ const SHAPES: Record<ShapeKind, { steps: [number, number][]; name: string; suffi
   '7b9': { steps: [[0, 1], [4, 3], [7, 5], [10, 7], [1, 2]], name: '7b9', suffix: '7b9' },
 };
 
-type Family = 'major' | 'melodic' | 'harmonic' | 'natural';
+type Family = 'major' | 'melodic' | 'harmonic' | 'harmonicMajor' | 'natural';
 const FAMILIES: Record<Family, { scale: string; name: string; short: string }> = {
   major: { scale: 'ionian', name: 'major', short: 'major' },
   natural: { scale: 'aeolian', name: 'natural minor', short: 'nat. min' }, // a major family's name in its relative minor key
   melodic: { scale: 'melodic-minor', name: 'melodic minor', short: 'mel. min' },
   harmonic: { scale: 'harmonic-minor', name: 'harmonic minor', short: 'harm. min' },
+  harmonicMajor: { scale: 'harmonic-major', name: 'harmonic major', short: 'harm. maj' },
 };
 /** Each mode's parent: the family, and how far up from the chord's root its tonic is. Not here (diminished, whole tone): no parent. */
 const PARENT: Record<string, [number, Family]> = {
   ionian: [0, 'major'], dorian: [10, 'major'], phrygian: [8, 'major'], lydian: [7, 'major'], mixolydian: [5, 'major'], aeolian: [3, 'major'], locrian: [1, 'major'],
   'melodic-minor': [0, 'melodic'], 'lydian-aug': [9, 'melodic'], 'lydian-dom': [7, 'melodic'], 'mixolydian-b13': [5, 'melodic'], 'locrian-2': [3, 'melodic'], altered: [1, 'melodic'],
-  'harmonic-minor': [0, 'harmonic'], 'phrygian-dom': [5, 'harmonic'],
+  'harmonic-minor': [0, 'harmonic'], 'phrygian-dom': [5, 'harmonic'], 'harmonic-major': [0, 'harmonicMajor'],
 };
 /** Modes that are also a familiar scale from the shape's own root, so shape and scale start on one note. */
 const FROM_SHAPE: Record<string, [number, string]> = { lydian: [4, 'natural minor'], mixolydian: [7, 'Dorian'], locrian: [3, 'Dorian'] };
@@ -102,24 +104,71 @@ function buildShape(c: Chord, at: number, kind: ShapeKind, ownNames = false): Th
   return { ...start, kind, sym: start.root + def.suffix, name: `${start.root}${kind === '7b9' ? '' : ' '}${def.name}`, notes };
 }
 
-/** How far out Think goes (after Russell's ladder of scales), from `mine`, the player's own system and the scales the chart suggests, to the darkest. */
-export type Dial = 'mine' | 'colour' | 'dark';
+/** How far out Think goes (after Russell's ladder of scales), from `mine`, the player's own system and the scales the chart suggests, to the darkest, which also swaps chords (`reharm.darken`: the app does it to the chart). */
+export type Dial = 'mine' | 'colour' | 'dark' | 'darkest';
 export const DIALS: { id: Dial; name: string }[] = [
-  { id: 'mine', name: 'Inside' }, { id: 'colour', name: 'Colourful' }, { id: 'dark', name: 'Dark' },
+  { id: 'mine', name: 'Inside' }, { id: 'colour', name: 'Colourful' }, { id: 'dark', name: 'Dark' }, { id: 'darkest', name: 'Darkest' },
 ];
 
 /** The scale to think of over a chord at a dial setting. The player's own pick stands, and so does a chord's written colour. */
 export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial): Scale {
   if (dial === 'mine' || choice.overridden) return choice.scale;
   const major = c.type === 'maj7' || c.type === '6', altered = Object.values(c.flags).some(Boolean) || !c.fifths.includes(7);
+  const dark = dial === 'dark' || dial === 'darkest';
   let id: string | undefined;
-  if (major) id = dial === 'dark' && !altered ? 'lydian-aug' : 'lydian';
-  else if (c.type === 'm7b5') id = 'locrian-2';
+  if (major) id = !dark || altered ? 'lydian' : dial === 'darkest' && c.type === 'maj7' ? 'harmonic-major' : 'lydian-aug';
+  else if (c.type === 'm7b5') id = dial === 'darkest' ? 'locrian' : 'locrian-2';
   else if (c.type === 'm7') id = 'dorian';
-  else if (c.type === '7' && c.third === 4) id = dial === 'dark' ? 'altered' : choice.suggested === 'altered' ? undefined : 'lydian-dom';
+  else if (c.type === '7' && c.third === 4) id = dark ? 'altered' : choice.suggested === 'altered' ? undefined : 'lydian-dom';
   const scale = id ? getScale(id) : null;
   if (!scale || (c.bass && !scale.rels.includes(mod(c.bass.pc - c.root.pc, 12)))) return choice.scale;
   return fits(scale, c) || id === 'lydian-aug' ? scale : choice.scale; // Lydian augmented raises a plain major chord's 5th
+}
+
+/**
+ * A plain chord with the dial's scale written into it, for the band's piano to voice: G7 on Lydian dominant is G7#11, on
+ * altered G7alt; Cmaj7 on Lydian Cmaj7#11, on Lydian augmented Cmaj7#5. One with colours of its own stays, and so does one
+ * whose plain voicing already keeps to the scale (minor 7ths, half-diminished, harmonic major).
+ */
+export function dialChord(c: Chord, scale: Scale): Chord {
+  const { n9: _n9, ...colours } = c.flags;
+  if (c.nc || c.fifths.length !== 1 || c.fifths[0] !== 7 || Object.values(colours).some(Boolean)) return c;
+  const q = c.type === '7' && c.third === 4 ? ({ 'lydian-dom': '7#11', altered: '7alt' } as Record<string, string>)[scale.id]
+    : c.type === 'maj7' ? ({ lydian: 'maj7#11', 'lydian-aug': 'maj7#5' } as Record<string, string>)[scale.id] : undefined;
+  if (!q) return c;
+  return { ...parseChord(`${c.root.name}${q}${c.bass ? `/${c.bass.name}` : ''}`), ...(c.form && { form: c.form }) };
+}
+
+/**
+ * The chart to voice on the dial (Comping, and Together's left hand under Targets): every plain chord in its colours, so what
+ * is suggested, shown and graded is the scale named under it. One chord for one (positions still fit). 13 → alt's halves stay
+ * as Reharm made them: Dark would alter the natural one. `choices`: the chart's scales, the player's picks in them.
+ */
+export function dialChart(chart: Chart, choices: ScaleChoice[], dial: Dial): Chart {
+  if (dial === 'mine') return chart;
+  return respell(chart, chart.segments.map((s, i) => (s.added === 'tension' ? s.sym : dialChord(s.chord, dialScale(s.chord, choices[i]!, dial)).sym)), 'dial');
+}
+
+/** The dial's rules by example: a kind of chord, one in a cadence, and its scale at each setting (worked out, never written down here). */
+export interface DialRow { kind: string; sym: string; to: string; cells: { dial: Dial; mode: string; parent: string; same: boolean; /** The chord it turns into there. */ swap?: string }[] }
+const DIAL_EXAMPLES: [kind: string, text: string, at: number][] = [
+  ['Major', '| Dm7 | G7 | Cmaj7 |', 2],
+  ['Minor 7th, the II', '| Dm7 | G7 | Cmaj7 |', 0],
+  ['Minor 7th, the VI', '| Am7 | Dm7 | G7 | Cmaj7 |', 0],
+  ['Dominant, to major', '| Dm7 | G7 | Cmaj7 |', 1],
+  ['Dominant, to minor', '| Bm7b5 | E7 | Am7 |', 1],
+  ['Half-diminished', '| Bm7b5 | E7 | Am7 |', 0],
+];
+export function dialRows(): DialRow[] {
+  return DIAL_EXAMPLES.map(([kind, text, at]) => {
+    const written = parseChartText(text), was = written.segments[at]!.chord, inside = chartScales(written)[at]!.scale;
+    const next = written.segments[at + 1]?.chord;
+    return { kind, sym: was.sym, to: (was.dominant || at === 0 && was.type === 'm7') && next ? next.sym : '', cells: DIALS.map(({ id }) => {
+      const chart = id === 'darkest' ? darken(written, { loop: false }) : written, c = chart.segments[at]!.chord;
+      const sc = dialScale(c, chartScales(chart)[at]!, id);
+      return { dial: id, mode: `${c.root.name} ${shortName(sc.id)}`, parent: thinkOf(c, sc, next, localKey(chart, at), id).scale.short, same: sc === inside, ...(c.sym !== was.sym && { swap: c.sym }) };
+    }) };
+  });
 }
 
 /** A stretch of different chords with one parent scale: a segment's part in it. */
