@@ -155,12 +155,12 @@ function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string
 const CADENCE_NEAR = 8;
 
 /**
- * The key a segment sits in: the next cadence, a dominant resolving down a fifth to a major or minor chord (looking
+ * The key the cadences say a segment sits in: the next one, a dominant resolving down a fifth to a major or minor chord (looking
  * from this chord on, round the form). `home`, the song's key, stands where no cadence comes within `CADENCE_NEAR` bars,
  * and where the cadence is only to its own ii or vi (G7 to Cm7 in Eb: a secondary dominant, still Eb);
  * with no key to go by (a chart in all 12 keys), the next cadence however far, else the chart's last chord.
  */
-export function localKey(chart: Chart, i: number, home?: KeyContext): KeyContext {
+export function cadenceKey(chart: Chart, i: number, home?: KeyContext): KeyContext {
   const segs = chart.segments;
   const n = segs.length;
   // a minor 7th held over bars is one chord: its last bar isn't already in the key that comes next
@@ -179,6 +179,23 @@ export function localKey(chart: Chart, i: number, home?: KeyContext): KeyContext
   if (home) return home;
   const last = segs[n - 1].chord;
   return { tonic: last.root.pc, minor: MINOR.has(last.type) };
+}
+
+/** Whether a chord is made of a key's own notes (natural minor's in a minor key). */
+const inKey = (c: Chord, key: KeyContext): boolean => c.tonePcs.every((pc) => getScale(key.minor ? 'aeolian' : 'ionian').rels.includes(mod(pc - key.tonic, 12)));
+
+/**
+ * The key a segment sits in: `cadenceKey`, but its parallel major or minor where the chord is foreign to the one and at
+ * home in the other, and so is a chord beside it. Windows ends Emaj7 D#m7 C#m7, IV iii ii of B major, though the next
+ * cadence, back at the top, is to Bm. Major and minor 7ths (and 6ths) only: a dominant is foreign to its key as often as not.
+ */
+export function localKey(chart: Chart, i: number, home?: KeyContext): KeyContext {
+  const key = cadenceKey(chart, i, home), segs = chart.segments, c = segs[i]!.chord;
+  if (c.nc || !['maj7', '6', 'm7'].includes(c.type)) return key;
+  const other = { tonic: key.tonic, minor: !key.minor }, moved = (x?: Chord) => !!x && !x.nc && inKey(x, other) && !inKey(x, key);
+  if (!moved(c)) return key;
+  const beside = (step: 1 | -1) => { let j = i + step; while (segs[j]?.sym === segs[i]!.sym) j += step; return segs[j]?.chord; };
+  return moved(beside(-1)) || moved(beside(1)) ? other : key;
 }
 
 /** A segment's scale: the one in use, and the one suggested. */

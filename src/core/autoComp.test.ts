@@ -247,6 +247,16 @@ describe('a chord repeated over bars moves between good voicings', () => {
     for (const x of v.slice(0, 4)) expect(near(x, v[0])).toBe(true);
   });
 
+  it('its last bar takes the voicing that leads on best, however many bars it lasts; a one-bar opening looks on too', () => {
+    const drill = getVoicingDrill('lh-rootless-alt');
+    for (const suggest of ['plan', 'smoothest'] as const) for (const bars of [2, 3, 4, 5]) {
+      const v = suggestedVoicings(parseChartText(`Bm7 | ${'% | '.repeat(bars - 1)}G#m7b5 | C#7 | F#m7`), drill, LH_RANGE, suggest);
+      expect([v[bars - 1], v[bars]], `${suggest} ${bars}`).toEqual([[57, 61, 62, 66], [59, 61, 62, 66]]); // A C# D F# to B C# D F#: one note moves
+    }
+    expect(suggestedVoicings(parseChartText('Bm7 | G#m7b5 | C#7 | F#m7'), drill, LH_RANGE, 'plan')[0]).toEqual([57, 61, 62, 66]);
+    expect(suggestedVoicings(parseChartText('Bm7 | % | % | % | G#m7b5'), drill, LH_RANGE, 'plan')[0]).toEqual([50, 54, 57, 61]); // four bars to go: the best-sounding one
+  });
+
   it('Auto-play comps the same voicings the chart shows', () => {
     const chart = parseChartText('Dm7 | % | % | % | Ebm7 | % | % | %');
     const drill = getVoicingDrill('wide-so-what');

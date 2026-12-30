@@ -1,7 +1,7 @@
 // The chart grid: bars, chord names, one mark per graded beat, current-position highlight.
 import type { KeyRun } from '../core/think';
 import { barGroups, pageBars, pageBeat, type Bar, type Chart } from '../core/chart';
-import { pretty } from './format';
+import { noteLbl, pretty } from './format';
 import { fillIcons } from './icons';
 import { WORD_SHORT, wordInk } from './wordInk';
 
@@ -326,6 +326,7 @@ export class ChartView {
     let prevSym = '';
     const page = pageBars(chart), form = chart.form?.written;
     const perRow = this.perRow;
+    let pool: { el: HTMLElement; bars: number; cell: number } | null = null; // the bracket's label being laid out: how far its stretch runs in this row
     for (const group of barGroups(chart, perRow)) {
       const first = group.bars[0];
       const n = group.bars.length;
@@ -496,7 +497,17 @@ export class ChartView {
           const a = keys[chart.segAt(l.start).index], z = keys[chart.segAt(l.start + l.beats - 0.25).index];
           if (a) {
             cell.className = 'on' + (a.first ? ' first' : '') + (z?.last ? ' last' : '');
-            if (a.first || (k === 0 && w0 % perRow === 0)) { const t = document.createElement('b'); t.textContent = pretty(a.label); cell.appendChild(t); cell.title = `One scale over all of these: ${pretty(a.label)}`; }
+            const bars = n * l.beats / group.labels.reduce((x, y) => x + y.beats, 0); // its width, in bars
+            if (a.first || (k === 0 && w0 % perRow === 0)) {
+              const t = document.createElement('b'), part = (cls: string, text: string) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; t.appendChild(e); };
+              part('kr-name', pretty(a.label));
+              part('kr-notes', a.notes.map(noteLbl).join(' '));
+              part('kr-for', 'notes for all these chords');
+              cell.appendChild(t);
+              pool = { el: t, bars: 0, cell: bars };
+            }
+            cell.title = `Notes to play over all of these chords: ${a.notes.map(noteLbl).join(' ')} (${pretty(a.label)})`;
+            if (pool) { pool.bars += bars; pool.el.style.setProperty('--run', String(pool.bars / pool.cell)); }
           }
           row.appendChild(cell);
         });

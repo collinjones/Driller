@@ -447,7 +447,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   /** The voicing suggested for change c from `prev` (none: a starting voicing). */
   function bestFor(c: number, prev: number[] | null, suggest: Suggest): number[] {
     const ch = change(c);
-    return (!prev || drill.walk ? startingVoicing(ch.chord, drill, range, nextOf(c))
+    return (!prev || drill.walk ? startingVoicing(ch.chord, drill, range, nextOf(c), suggest === 'plan' ? aheadOf(c) : [])
       : suggest === 'plan' ? plannedVoicing(prev, [ch.chord, ...aheadOf(c)], drill, range)
       : smoothest(prev, ch.chord, drill, range, nextOf(c))?.voicings[0]) ?? [];
   }
@@ -475,7 +475,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     if (!home.length || !holdsOver(home, change(c).chord, drill)) return null;
     // a walk goes on from the voicing before, wherever that got to
     const before = drill.walk && depth > 0 ? suggestedAt(c - 1, suggest, depth - 1) : undefined;
-    return repeatVoicing(home, change(c).chord, drill, range, nextOf(c), c - run, before);
+    return repeatVoicing(home, change(c).chord, drill, range, nextOf(c), c - run, before, Array.from({ length: suggest === 'plan' ? LOOKAHEAD : 1 }, (_, j) => change(c + 1 + j).chord)); // round the form, as the shapes do
   }
 
   function upcomingFor(t: number, suggest: Suggest = 'smoothest'): VoicingHint {

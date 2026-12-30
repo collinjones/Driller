@@ -42,10 +42,13 @@ export interface AutoCompOptions {
 
 /** The suggestion for chords[0]: a starting voicing, or the planned (or smoothest) move from `from`. */
 function suggestion(from: number[] | null, chords: Chord[], next: Chord | undefined, drill: VoicingDrill, range: Range, suggest: Suggest): number[] {
-  return (!from || drill.walk ? startingVoicing(chords[0], drill, range, next)
+  return (!from || drill.walk ? startingVoicing(chords[0], drill, range, next, suggest === 'plan' ? chords.slice(1) : [])
     : suggest === 'plan' ? plannedVoicing(from, chords, drill, range)
     : smoothest(from, chords[0], drill, range, next)?.voicings[0]) ?? [];
 }
+
+/** The changes a held chord's last bar looks to: the plan's, or with Smoothest only the next. */
+const leadInto = (chords: Chord[], suggest: Suggest): Chord[] => chords.slice(1, suggest === 'plan' ? undefined : 2);
 
 /**
  * The suggested voicing for each change of one chorus (in `chartChanges` order), the form looping round. Each leads
@@ -61,7 +64,7 @@ export function suggestedVoicings(chart: Chart, drill: VoicingDrill, range: Rang
   for (let k = 0; k < local.length; k++) {
     const c = changeContext(local, k, out, played, drill);
     if (!(k > 0 && local[k].repeat)) run = k;
-    if (c.held && k > run) out.push(repeatVoicing(played(run) ?? out[run], c.chords[0], drill, range, c.next, k - run, c.from!));
+    if (c.held && k > run) out.push(repeatVoicing(played(run) ?? out[run], c.chords[0], drill, range, c.next, k - run, c.from!, leadInto(c.chords, suggest)));
     else out.push(c.held ? c.from! : suggestion(c.from, c.chords, c.next, drill, range, suggest));
   }
   return out;
@@ -129,10 +132,10 @@ export function createAutoComper(o: AutoCompOptions): AutoComper {
       let v: number[];
       if (!repeat(k) || mod(k, per) === 0) run = k; // each chorus waves as the chart's shapes show it
       // a repeated chord moves between the good voicings near the run's first, as the chart's shapes show
-      if (repeat(k) && prev.length && holdsOver(prev, chordOf(k), drill)) v = repeatVoicing(cache.get(run) ?? prev, chordOf(k), drill, range, next, k - run, prev);
+      const chords = [chordOf(k)];
+      for (let j = k + 1; j <= k + LOOKAHEAD && inRange(j); j++) chords.push(chordOf(j));
+      if (repeat(k) && prev.length && holdsOver(prev, chordOf(k), drill)) v = repeatVoicing(cache.get(run) ?? prev, chordOf(k), drill, range, next, k - run, prev, leadInto(Array.from({ length: LOOKAHEAD + 1 }, (_, j) => chordOf(k + j)), o.suggest)); // round the form, as the shapes do, on the last chorus too
       else {
-        const chords = [chordOf(k)];
-        for (let j = k + 1; j <= k + LOOKAHEAD && inRange(j); j++) chords.push(chordOf(j));
         const from = prev.length ? prev : null;
         v = suggestion(from, chords, next, drill, range, o.suggest);
       }

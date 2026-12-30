@@ -76,6 +76,17 @@ suite('chord scales', () => {
     expect([far(8), far(9)]).toEqual([7, 3]);
   });
 
+  it('the parallel key, where a chord and one beside it are at home there and foreign to the key the cadence says', () => {
+    // Windows' last line: the next V is F#7 to Bm, back at the top, but these are IV iii ii of B major
+    const c = parseChartText('| Bm7 | C#m7b5 | F#7 | Bm7 | Emaj7 | D#m7 | C#m7 | C7#11 |');
+    expect(chartScales(c).slice(4).map((x) => x.scale.id)).toEqual(['lydian', 'phrygian', 'dorian', 'lydian-dom']);
+    expect([0, 4, 5, 6, 7].map((i) => localKey(c, i).minor)).toEqual([true, false, false, false, true]);
+    // borrowed chords come in company: two from C minor, one on its own stays as it was
+    const C = { tonic: 0, minor: false };
+    expect(localKey(parseChartText('| Cmaj7 | Ebmaj7 | Abmaj7 | G7 |'), 2, C).minor).toBe(true);
+    expect(localKey(parseChartText('| Cmaj7 | Abmaj7 | G7 |'), 1, C).minor).toBe(false);
+  });
+
   it("keeps the player's pick while the chord's quality is the same, in any key", () => {
     const chart = parseChartText('| Dm7 | G7 | Cmaj7 | Cmaj7 |');
     const choices = chartScales(chart);

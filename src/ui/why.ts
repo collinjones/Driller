@@ -38,7 +38,7 @@ const word = (p: Part) => WHY_PARTS.find((w) => w.id === p)!.word;
 
 /** How the suggestion ranks, in a few words (the chip at the top). */
 function modeChip(why: VoicingWhy, ahead: number): { text: string; tip: string } {
-  if (why.mode === 'start') return { text: 'Fresh start', tip: 'Nothing to move from: the best-sounding voicing near where this style sits, compact' };
+  if (why.mode === 'start') return { text: 'Fresh start', tip: 'Nothing to move from: the best-sounding voicing near where this style sits, compact; if the chord lasts one bar, how well it leads on counts too' };
   if (why.mode === 'smoothest') return { text: 'Smoothest', tip: 'Suggest: Smoothest. The least movement wins; how it sounds only breaks ties' };
   return { text: `Best · ${ahead} ahead`, tip: `Suggest: Best voicing. Movement plus sound, now and through the next ${ahead} changes: the lowest total wins` };
 }
@@ -93,7 +93,7 @@ export function whyCard(o: WhyCardInput): { html: string; rows: number[][] } {
     return { html, rows: [] };
   }
   if (o.varied) {
-    html += `<p class="wy-note">Same chord as the bar before${from ? ` (${names(from)})` : ''}: re-voiced, to another good voicing near it, so a chord held for bars keeps moving: up a step and back, down and back (another inversion, the other A/B form, the shape up or down the scale). Holding it counts too.</p>`;
+    html += `<p class="wy-note">Same chord as the bar before${from ? ` (${names(from)})` : ''}: re-voiced, to another good voicing near it, so a chord held for bars keeps moving: up a step and back, down and back (another inversion, the other A/B form, the shape up or down the scale). Its last bar takes the one that leads best into the next chord. Holding it counts too.</p>`;
     return { html, rows: [] };
   }
   if (!why.options.length) {

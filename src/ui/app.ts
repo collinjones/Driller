@@ -20,7 +20,7 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { dialChart, dialChord, DIALS, dialScale, keyRuns, waysInto, thinkOf, type Dial, type Think } from '../core/think';
+import { dialChart, dialChord, DIALS, dialScale, keyRuns, raises, waysInto, thinkOf, type Dial, type Think } from '../core/think';
 import { dialCard, heardWay, thinkCard, thinkTag, wayKeyboard } from './think';
 import { chartScales, getScale, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type KeyContext, type Scale, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
@@ -1464,7 +1464,7 @@ export class App {
       this.fullPlayed = played;
       this.written = c;
       const plain = this.withPractice(played === full ? c : cut(played));
-      const voiced = this.dialOn() ? dialChart(plain, this.scaleChoices(plain), this.settings.thinkDial) : plain;
+      const voiced = this.dialOn() ? dialChart(plain, this.scaleChoices(plain), this.settings.thinkDial, this.homeKey()) : plain;
       if (voiced !== plain) this.undialled.set(voiced, plain);
       // the player's A/B picks, kept by position in the whole chart, on the chords as played
       return applyFormPicks(voiced, this.settings.formPicks[this.settings.preset], c, full, this.loopOffset().seg);
@@ -2342,16 +2342,20 @@ export class App {
 
   /** Think's scale over a chord, as far out as the dial is set. */
   private dialled(chart: Chart, i: number, ch: ScaleChoice): Scale {
-    return dialScale((this.undialled.get(chart) ?? chart).segments[i]!.chord, ch, this.settings.thinkDial);
+    if (this.settings.thinkDial === 'mine' && this.chartsOwn()) return ch.scale; // what is played there, and graded
+    const c = this.undialled.get(chart) ?? chart;
+    return dialScale(c.segments[i]!.chord, ch, this.settings.thinkDial, raises(c, i, this.homeKey()));
   }
+
+  /** A run, a solo or a bass line: played on the chart's own scales, whatever the dial says. */
+  private chartsOwn(): boolean { const s = this.settings; return runsOn(s) || soloOn(s) || s.mode === 'walking'; }
 
   /**
    * The mode named under a chord: with Think on, the one its scale is from the chord's root, so the two lines agree (Bm7b5
    * on the Colourful dial: Locrian ♮2, D melodic minor). The chart's own where the drill plays it: a run, a solo, a bass line.
    */
   private modeShown(chart: Chart, i: number, ch: ScaleChoice): Scale {
-    const s = this.settings;
-    return !s.chartThink || runsOn(s) || soloOn(s) || s.mode === 'walking' ? ch.scale : this.dialled(chart, i, ch);
+    return !this.settings.chartThink || this.chartsOwn() ? ch.scale : this.dialled(chart, i, ch);
   }
 
   /** The scale picker under a chord: the scales that fit it, the suggested one marked. */
@@ -2365,6 +2369,7 @@ export class App {
     // what each chord gets with nothing picked: the dial's scale where the mode follows it, else the chart's
     const unpicked = (j: number) => this.modeShown(chart, j, { ...choices[j]!, scale: getScale(choices[j]!.suggested), overridden: false });
     const base = unpicked(i), dial = base.id === ch.suggested ? '' : DIALS.find((d) => d.id === this.settings.thinkDial)!.name;
+    const inside = dialScale(seg.chord, { ...ch, scale: getScale(ch.suggested), overridden: false }, 'mine', false).id;
     // the dial's first, though it bends the chord (Lydian augmented over a plain maj7)
     const list = [base, ...scalesFor(seg.chord, ch.suggested).filter((sc) => sc !== base)];
     if (!list.includes(shown)) list.push(shown);
@@ -2376,7 +2381,7 @@ export class App {
     pop.innerHTML = `<h3>${esc(pretty(seg.sym))} · ${runsOn(this.settings) ? 'scale for the run' : 'scale'}${playing ? ` <small>${added ? 'suggested over the practice chords' : 'stop to pick another'}</small>` : ''}</h3>`
       + list.filter((sc) => !playing || sc === shown).map((sc) =>
         `<button type="button" data-scale="${sc.id}" class="${sc === shown ? 'on' : ''}"${playing ? ' disabled' : ''}>`
-        + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc === base ? ` <small>suggested${dial && `, ${dial}`}</small>` : dial && sc.id === ch.suggested ? ' <small>Inside</small>' : ''}</span>`
+        + `<span class="nm">${noteLbl(seg.chord.root.name)} ${sc.name}${sc === base ? ` <small>suggested${dial && `, ${dial}`}</small>` : dial && sc.id === inside ? ' <small>Inside</small>' : ''}</span>`
         + `<span class="sp-deg">${degreeStrip({ labels: scaleLabels(sc) })}</span>`
         + `<span class="nt">${noteStrip(scaleNames(sc, seg.chord))}</span></button>`).join('');
     pop.hidden = false;

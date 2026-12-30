@@ -587,15 +587,18 @@ body.together .bar.cur { background: #16282d; }
 .bar .chords button.sc:hover, .bar .chords button.sc:focus-visible { color: var(--text); border-bottom-color: var(--dim); }
 .bar .chords button.sc.own { color: var(--accent); }
 .think-dial { width: auto; margin-left: 4px; padding: 1px 4px; font-size: 11px; font-weight: 600; }
-/* Think: one scale over several chords, a bracket above their names, joined across the bars */
-#chart .keyrun { display: flex; height: 14px; margin: 0 -12px 5px; }
+/* Think: one scale over several chords, a band above their names, joined across the bars: the scale, its notes, and what they're for
+   (--run: how many of its first cell's widths the stretch runs in this row; what doesn't fit there is left out, the last part first) */
+#chart .keyrun { display: flex; height: 20px; margin: 0 -12px 5px; }
 #chart .bar.ending-first .keyrun { margin-left: 4px; } /* after the ending's number */
 #chart .bar:has(> .rep-times) .keyrun { margin-right: 24px; } /* before the repeat's count */
 #chart .keyrun i { min-width: 0; position: relative; font-style: normal; }
-#chart .keyrun i.on::before { content: ''; position: absolute; inset: 7px -1px 0 0; border-top: 1.5px solid var(--accent); opacity: .55; }
-#chart .keyrun i.first::before { left: 8px; border-left: 1.5px solid var(--accent); border-top-left-radius: 4px; }
-#chart .keyrun i.last::before { right: 8px; border-right: 1.5px solid var(--accent); border-top-right-radius: 4px; }
-#chart .keyrun b { position: absolute; left: 16px; top: 0; z-index: 1; padding: 0 5px; background: var(--bg); color: var(--accent); font-size: 10.5px; line-height: 14px; font-weight: 600; white-space: nowrap; }
+#chart .keyrun i.on::before { content: ''; position: absolute; inset: 0 -1px 0 0; background: color-mix(in srgb, var(--accent) 15%, var(--bg)); border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--bg)); }
+#chart .keyrun i.first::before { left: 8px; border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+#chart .keyrun i.last::before { right: 8px; border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+#chart .keyrun b { position: absolute; left: 16px; top: 0; z-index: 1; display: flex; flex-wrap: wrap; column-gap: 10px; width: max-content; max-width: calc(var(--run, 1) * 100% - 30px); height: 19px; overflow: hidden; color: var(--accent); font-size: 11px; line-height: 19px; font-weight: 700; white-space: nowrap; }
+#chart .keyrun .kr-notes { color: var(--text); font-weight: 600; word-spacing: .3em; }
+#chart .keyrun .kr-for { color: var(--dim); font-weight: 500; }
 .bar .chords button.think { all: unset; cursor: pointer; display: block; width: fit-content; max-width: 100%; box-sizing: border-box; position: relative; margin-top: 4px; padding: 3px 22px 4px 7px; border-radius: 6px; background: color-mix(in srgb, var(--text) 6%, transparent); font-size: 13px; font-weight: 600; line-height: 1.3; letter-spacing: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .chords button.think div { overflow: hidden; text-overflow: ellipsis; }
 .bar .chords button.think small { font-size: .82em; font-weight: 500; color: var(--dim); }
@@ -2603,7 +2606,8 @@ body.play #rangeCtl { display: none !important; }
   body:not(.chart-big) #chart .keyrun { margin-left: -5px; margin-right: -4px; }
   body:not(.chart-big) #chart .bar.ending-first .keyrun { margin-left: 10px; }
   body:not(.chart-big) #chart .bar:has(> .rep-times) .keyrun { margin-right: 18px; }
-  body:not(.chart-big) #chart .keyrun b { left: 10px; padding: 0 3px; font-size: 9px; }
+  body:not(.chart-big) #chart .keyrun b { left: 11px; column-gap: 6px; max-width: calc(var(--run, 1) * 100% - 20px); font-size: 9px; }
+  body:not(.chart-big) #chart .keyrun .kr-notes { word-spacing: 0; }
   body:not(.chart-big) .bar .chords button.think .th-scale { font-size: 9.5px; letter-spacing: -.02em; white-space: normal; line-height: 1.2; }
   body:not(.chart-big) .bar .chords button.think .th-colour { font-size: 10px; }
   body:not(.chart-big) .bar .chords button.think .tri { display: none; }

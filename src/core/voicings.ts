@@ -1285,14 +1285,15 @@ export function candidateVoicings(chord: Chord, drill: VoicingDrill, range: Rang
  * rules, the same number of notes, every voice within `REPEAT_REACH` of the first bar's (`home`), sounding within
  * `REPEAT_TASTE` of the best of them; in order up the keyboard. Bar `r` of the run (0 = the change itself) takes the
  * one `REPEAT_WAVE` steps from home: up one, back, down one, back; with five or more to choose from, up two and down
- * two. A wave that runs off an end turns back. Pure, the same every time.
+ * two. A wave that runs off an end turns back. The run's last bar (`ahead`, the changes after it, starts on another
+ * chord) takes the one that leads on best instead, how it sounds counted in. Pure, the same every time.
  */
 export const REPEAT_REACH = 7; // a 5th: the other A/B form is an inversion away
 export const REPEAT_TASTE = 4;
 export const REPEAT_WAVE: readonly number[] = [0, 1, 0, -1];
 export const REPEAT_WAVE_WIDE: readonly number[] = [0, 1, 2, 1, 0, -1, -2, -1];
 
-export function repeatVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: Range, next: Chord | undefined, r: number, prev?: number[]): number[] {
+export function repeatVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: Range, next: Chord | undefined, r: number, prev?: number[], ahead: Chord[] = []): number[] {
   if (drill.walk) return walkVoicing(home, chord, drill, range, r, prev);
   const all = candidates(chord, drill, range, next).filter((c) => !c.pen && c.v.length === home.length);
   if (!all.length) return home;
@@ -1304,6 +1305,11 @@ export function repeatVoicing(home: number[], chord: Chord, drill: VoicingDrill,
   const list = near.filter((v) => !seen.has(key(v)) && !!seen.add(key(v)))
     .sort((x, y) => x[x.length - 1] - y[y.length - 1] || meanOf(x) - meanOf(y));
   if (list.length < 2) return home;
+  if (r > 0 && leadsOn(chord, ahead)) {
+    const togo = costToGo(ahead, drill, range), costs = new Map(all.map((c) => [key(c.v), c.cost]));
+    const total = (v: number[]) => (costs.get(key(v)) ?? 0) + togo(v);
+    return list.reduce((a, b) => (total(b) < total(a) - 1e-9 ? b : a));
+  }
   const wave = list.length >= 5 ? REPEAT_WAVE_WIDE : REPEAT_WAVE;
   const at = list.findIndex((v) => key(v) === key(home));
   const step = wave[mod(r, wave.length)];
@@ -1378,17 +1384,24 @@ export function smoothest(prev: number[], chord: Chord, drill: VoicingDrill, ran
   return best;
 }
 
-/** A sensible first voicing with nothing to move from: good-sounding, centred where the style sits, compact. */
-export function startingVoicing(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): number[] | null {
+/** Whether the changes after a chord start on another one: this is its last bar. */
+const leadsOn = (chord: Chord, ahead: Chord[]): boolean => !!ahead[0] && !ahead[0].nc && ahead[0].sym !== chord.sym;
+
+/**
+ * A sensible first voicing with nothing to move from: good-sounding, centred where the style sits, compact. With the
+ * changes `ahead`, and the chord lasting this one change, how well it leads on counts too.
+ */
+export function startingVoicing(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord, ahead: Chord[] = []): number[] | null {
   if (drill.walk) return walkHome(chord, drill, range);
   const centre = centreIn(drill, range);
   let best: number[] | null = null;
   let score = Infinity;
+  const togo = leadsOn(chord, ahead) ? costToGo(ahead, drill, range) : () => 0;
   // with nothing to move from, a bend saves nothing: keep the rules (unless only bends fit)
   const all = candidates(chord, drill, range, next);
   const kept = all.filter((c) => !c.pen);
   for (const { v, cost } of kept.length ? kept : all) {
-    const sc = Math.abs(meanOf(v) - centre) + 0.1 * (v[v.length - 1] - v[0]) + cost;
+    const sc = Math.abs(meanOf(v) - centre) + 0.1 * (v[v.length - 1] - v[0]) + cost + togo(v);
     if (sc < score) { score = sc; best = v; }
   }
   return best;
@@ -1453,7 +1466,7 @@ export function lookahead(prev: number[], chord: Chord, ahead: Chord[], drill: V
 export function plannedVoicing(prev: number[] | null, chords: Chord[], drill: VoicingDrill, range: Range): number[] | null {
   if (drill.walk) return walkHome(chords[0]!, drill, range); // a new chord starts at home
   if (!chords.length) return null;
-  if (!prev) return startingVoicing(chords[0], drill, range, nextDifferent(chords[0], chords.slice(1)));
+  if (!prev) return startingVoicing(chords[0], drill, range, nextDifferent(chords[0], chords.slice(1)), chords.slice(1));
   return lookahead(prev, chords[0], chords.slice(1), drill, range).suggestion;
 }
 
@@ -1465,7 +1478,7 @@ export type WhyMode = 'start' | 'smoothest' | 'plan';
 /**
  * What a voicing costs, part by part, in semitone-equivalents (the same numbers the suggestion is chosen by).
  * `move`: semitones the hand moves from the voicing before; `top`: a top-note leap past a whole step;
- * `register`, `rough`, `colour`, `bend`: `soundParts`; `ahead`: the least cost of the changes after it (plan only);
+ * `register`, `rough`, `colour`, `bend`: `soundParts`; `ahead`: the least cost of the changes after it (plan only; at a start, where the chord lasts one change);
  * `centre`: at a start, how far it sits from where the style lives, and how spread out it is.
  */
 export interface WhyParts { move: number; top: number; register: number; rough: number; colour: number; bend: number; ahead: number; centre: number }
@@ -1508,7 +1521,7 @@ export function explainVoicing(prev: number[] | null, chords: Chord[], next: Cho
   // the plan reads the next chord off the chords ahead, as `lookahead` does
   const nx = mode === 'plan' ? nextDifferent(chord, ahead) : next;
   const set = candidateSet(chord, drill, range, nx);
-  const togo = mode === 'plan' ? costToGo(ahead, drill, range) : () => 0;
+  const togo = mode === 'plan' || (mode === 'start' && suggest === 'plan' && leadsOn(chord, ahead)) ? costToGo(ahead, drill, range) : () => 0;
   const centre = centreIn(drill, range);
   let list = set.list;
   if (mode === 'start') { const kept = list.filter((c) => !c.pen); if (kept.length) list = kept; }
@@ -1536,7 +1549,7 @@ export function explainVoicing(prev: number[] | null, chords: Chord[], next: Cho
   }
   options.sort((a, b) => (Math.abs(a.score - b.score) > 1e-9 ? a.score - b.score : a.tie - b.tie));
   // the suggestion itself first, whatever ties the sort left
-  const chosen = mode === 'start' ? startingVoicing(chord, drill, range, next)
+  const chosen = mode === 'start' ? startingVoicing(chord, drill, range, next, suggest === 'plan' ? ahead : [])
     : mode === 'plan' ? lookahead(prev!, chord, ahead, drill, range).suggestion
     : smoothest(prev!, chord, drill, range, next)?.voicings[0] ?? null;
   const at = chosen ? options.findIndex((o) => o.v.join() === chosen.join()) : -1;

@@ -182,9 +182,9 @@ suite('voicing grader', () => {
     strike(g, sug, 0); // play just what it suggested
     expect(g.upcomingFor(1).best).toEqual(before.best); // so G7's voicing stays put
     expect(g.upcomingFor(5)).toMatchObject({ chord: { sym: 'Cmaj7' }, ahead: true }); // G7 sounding: Cmaj7 next
-    const bar4 = g.upcomingFor(9); // Cmaj7 sounding, held into bar 4: that bar's re-voicing is next
-    expect(bar4).toMatchObject({ chord: { sym: 'Cmaj7' }, ahead: true });
-    expect(bar4.best).toEqual(suggestedVoicings(chart, getVoicingDrill('lh-rootless-4'), LH_RANGE, 'smoothest')[3]);
+    const shapes = suggestedVoicings(chart, getVoicingDrill('lh-rootless-4'), LH_RANGE, 'smoothest');
+    expect(shapes[3]).toEqual(shapes[2]); // bar 4 holds Cmaj7: it leads back to the top's Dm7 best
+    expect(g.upcomingFor(9)).toMatchObject({ chord: { sym: 'Cmaj7' }, last: true }); // so nothing new is coming
     expect(g.upcomingFor(13)).toMatchObject({ last: true }); // nothing after the last chord
   });
 
@@ -194,11 +194,13 @@ suite('voicing grader', () => {
     const g = createVoicingGrader({ chart: vamp, drillId: 'lh-rootless-4', tempoMap: map, range: LH_RANGE });
     const shapes = suggestedVoicings(vamp, drill, LH_RANGE, 'smoothest');
     expect(shapes[1].join()).not.toEqual(shapes[0].join()); // So What's Dm7 moves bar to bar
-    for (const bar of [0, 1, 2]) {
+    for (const bar of [0, 1]) {
       const h = g.upcomingFor(bar * 4 + 1);
       expect(h).toMatchObject({ chord: { sym: 'Dm7' }, ahead: true });
       expect(h.best).toEqual(shapes[bar + 1]);
     }
+    expect(shapes[3]).toEqual(shapes[2]); // the last bar holds: from there it's a half step to Ebm7
+    expect(g.upcomingFor(9)).toMatchObject({ chord: { sym: 'Ebm7' }, ahead: true }); // so Ebm7 is next already
     expect(g.upcomingFor(13)).toMatchObject({ chord: { sym: 'Ebm7' }, ahead: true }); // the last Dm7 bar: Ebm7 next
   });
 
