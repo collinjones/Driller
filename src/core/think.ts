@@ -1,5 +1,5 @@
 // Think: a chord renamed as a shape already known. Drop the root (the bass has it) and see what is left: over Dm7, F
-// major, which starts on the chord's b3; over G7alt, A flat minor, on its b9. The chord's scale goes back to the parent it is
+// major, which starts on the chord's b3; over G7, B diminished, on its 3rd; over G7alt, A flat minor, on its b9. The chord's scale goes back to the parent it is
 // a mode of (Dm7, G7 and Cmaj7: the II, V and I of C major). Each comes with how it was reached: where it starts over the chord, what each of its notes
 // is there, which of the notes between the chord tones can be held (open) and which want to move (tense), and where
 // the shape's notes go in the next chord. Pure data; `ui/think` draws it.
@@ -10,12 +10,13 @@ import { darken, respell } from './reharm';
 import { mod, parseNote, simpleName, spell } from './notes';
 import { chartScales, fits, getScale, localKey, scaleLabels, shortName, type KeyContext, type Scale, type ScaleChoice } from './scales';
 
-type ShapeKind = 'major' | 'minor' | 'dim7' | 'aug' | 'm7b5' | '7b9';
+type ShapeKind = 'major' | 'minor' | 'dim' | 'dim7' | 'aug' | 'm7b5' | '7b9';
 /** Steps over the shape's own root (semitones, letter degree), what it's called, and its chord symbol's ending. */
 const SHAPES: Record<ShapeKind, { steps: [number, number][]; name: string; suffix: string }> = {
   major: { steps: [[0, 1], [4, 3], [7, 5]], name: 'major triad', suffix: '' },
   minor: { steps: [[0, 1], [3, 3], [7, 5]], name: 'minor triad', suffix: 'm' },
-  dim7: { steps: [[0, 1], [3, 3], [6, 5], [9, 7]], name: 'diminished 7th', suffix: 'dim7' },
+  dim: { steps: [[0, 1], [3, 3], [6, 5]], name: 'diminished triad', suffix: '°' },
+  dim7: { steps: [[0, 1], [3, 3], [6, 5], [9, 7]], name: 'diminished 7th', suffix: '°7' },
   aug: { steps: [[0, 1], [4, 3], [8, 5]], name: 'augmented triad', suffix: '+' },
   m7b5: { steps: [[0, 1], [3, 3], [6, 5], [10, 7]], name: 'half-diminished', suffix: 'm7b5' },
   '7b9': { steps: [[0, 1], [4, 3], [7, 5], [10, 7], [1, 2]], name: '7b9', suffix: '7b9' },
@@ -36,7 +37,7 @@ const PARENT: Record<string, [number, Family]> = {
   'harmonic-minor': [0, 'harmonic'], 'phrygian-dom': [5, 'harmonic'], 'harmonic-major': [0, 'harmonicMajor'],
 };
 /** Modes that are also a familiar scale from the shape's own root, so shape and scale start on one note. */
-const FROM_SHAPE: Record<string, [number, string]> = { lydian: [4, 'natural minor'], mixolydian: [7, 'Dorian'], locrian: [3, 'Dorian'] };
+const FROM_SHAPE: Record<string, [number, string]> = { lydian: [4, 'natural minor'], locrian: [3, 'Dorian'] };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
 /** Dominant scales with no note to avoid (Levine, The Jazz Piano Book ch. 9): every note can be leaned on. */
@@ -47,7 +48,7 @@ export interface ThinkNote { pc: number; name: string; /** What it is over the c
 export interface Start { root: string; label: string; interval: string }
 export interface ThinkShape extends Start { kind: ShapeKind; sym: string; name: string; notes: ThinkNote[] }
 /** The parent the chord's scale is a mode of, and which step of it the chord is on (G7: V of C major). `own`: no parent, the scale itself. */
-export interface ThinkScale { root: string; step: string; name: string; short: string; notes: ThinkNote[]; own: boolean; /** The same notes from the shape's root (G7: D Dorian). */ also?: string }
+export interface ThinkScale { root: string; step: string; name: string; short: string; notes: ThinkNote[]; own: boolean; /** The same notes from the shape's root (Am7b5: C Dorian). */ also?: string }
 /** A scale note between the chord tones: open (hold it) or tense (pass through it, or resolve it). */
 export interface GapNote extends ThinkNote { tense: boolean }
 /** One of the shape's notes going to the nearest chord tone of the next chord (`by`: semitones, 0 stays). */
@@ -67,7 +68,7 @@ function shapeOf(c: Chord, scale: Scale): [number, ShapeKind] {
     if (scale.id === 'altered') return [1, 'minor']; // b9 3 b13
     if (has(1)) return [1, 'dim7']; // b9 3 5 b7
     if (c.fifths.includes(8) || !has(7)) return [0, 'aug'];
-    return [7, 'minor']; // 5 b7 9
+    return [4, 'dim']; // 3 5 b7
   }
   if (c.type === 'm6') return [9, 'm7b5']; // the same four notes
   if (c.type === 'mMaj7') return [3, 'aug'];

@@ -31,7 +31,7 @@ Em7b5 = E G Bb D. Drop the E and you have **G minor**.
 |---|---|
 | Major | minor triad from the 3rd |
 | Minor | major triad from the 3rd |
-| Dominant | minor from the 5th |
+| Dominant | diminished triad from the 3rd |
 | Half-diminished | minor from the 3rd |
 | Altered dominant | melodic minor a half step up |
 
@@ -43,7 +43,7 @@ Learn minor, dominant, major and half-diminished first, then altered.
 | Cmaj7 | C E G B | Ionian | E minor triad | F is tense; F# gives Lydian |
 | Cm7 | C Eb G Bb | Dorian | Eb major triad | All gaps open |
 | CmMaj7 | C Eb G B | Melodic minor | C melodic minor | All gaps open |
-| C7 | C E G Bb | Mixolydian | G Dorian | F is tense; F# gives G melodic minor |
+| C7 | C E G Bb | Mixolydian | E° triad | F is tense; F# gives G melodic minor |
 | C7sus | C F G Bb | Mixolydian | Bb major triad | Sitting on E spoils the sus sound |
 | C7alt | C E Bb + b9 #9 b5 b13 | Altered | Db melodic minor | Avoid plain D, G and A |
 | C13b9 | C E G Bb Db A | Half-whole diminished | Dbdim7 | Natural 5th and 13th |

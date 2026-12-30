@@ -23,15 +23,15 @@ describe('think: a chord as a shape already known', () => {
     ['Cmaj7', 'lydian', 'Em', '3', '3 5 maj7', 'IV G major'],
     ['Cm7', 'dorian', 'Eb', 'b3', 'b3 5 b7', 'II Bb major'],
     ['CmMaj7', 'melodic-minor', 'Eb+', 'b3', 'b3 5 maj7', 'I C melodic minor'],
-    ['C7', 'mixolydian', 'Gm', '5', '5 b7 9', 'V F major'],
-    ['C7', 'lydian-dom', 'Gm', '5', '5 b7 9', 'IV G melodic minor'],
+    ['C7', 'mixolydian', 'E°', '3', '3 5 b7', 'V F major'],
+    ['C7', 'lydian-dom', 'E°', '3', '3 5 b7', 'IV G melodic minor'],
     ['C7sus', 'mixolydian', 'Bb', 'b7', 'b7 9 4', 'V F major'],
     ['C7alt', 'altered', 'Dbm', 'b9', 'b9 3 b13', 'VII Db melodic minor'],
-    ['C13b9', 'half-whole', 'Dbdim7', 'b9', 'b9 3 5 b7', ' C Half-whole diminished'],
+    ['C13b9', 'half-whole', 'Db°7', 'b9', 'b9 3 5 b7', ' C Half-whole diminished'],
     ['C7#5', 'whole-tone', 'C+', 'R', 'R 3 b13', ' C Whole tone'],
     ['Cm7b5', 'locrian', 'Ebm', 'b3', 'b3 b5 b7', 'VII Db major'],
     ['Cm7b5', 'locrian-2', 'Ebm', 'b3', 'b3 b5 b7', 'VI Eb melodic minor'],
-    ['A7b9', 'phrygian-dom', 'Bbdim7', 'b9', 'b9 3 5 b7', 'V D harmonic minor'],
+    ['A7b9', 'phrygian-dom', 'Bb°7', 'b9', 'b9 3 5 b7', 'V D harmonic minor'],
   ])('%s over %s: %s from the %s', (sym, scale, shape, from, over, name) => {
     const t = think(sym, scale);
     expect([t.shape.sym, t.shape.label, labels(t.shape.notes), `${t.scale.step} ${t.scale.name}`]).toEqual([shape, from, over, name]);
@@ -41,9 +41,14 @@ describe('think: a chord as a shape already known', () => {
     expect(think('Cdim7').shape).toMatchObject({ sym: 'B7b9', interval: 'a half step down' });
   });
 
+  it('a plain dominant is the diminished triad on its 3rd, which leads into the next chord', () => {
+    expect(['F7', 'G13', 'E7', 'C#7'].map((s) => { const t = think(s, 'mixolydian').shape; return `${t.sym} ${notes(t.notes)}`; })).toEqual(['A° A C Eb', 'B° B D F', 'G#° G# B D', 'F° F Ab Cb']);
+    expect(think('F7', 'mixolydian', 'Bb6').moves.map((m) => [m.from.name, m.to.name, m.by])).toContainEqual(['A', 'Bb', 1]);
+  });
+
   it('G7b9 with half-whole picked: nothing in it to avoid', () => {
     const t = think('G7b9', 'half-whole');
-    expect([t.shape.sym, t.mode.name, t.scale.own]).toEqual(['Abdim7', 'G Half-whole diminished', true]);
+    expect([t.shape.sym, t.mode.name, t.scale.own]).toEqual(['Ab°7', 'G Half-whole diminished', true]);
     expect(t.mode.notes.some((n) => n.tense)).toBe(false);
   });
 
@@ -115,7 +120,7 @@ describe('think: a chord as a shape already known', () => {
   });
 
   it('the same notes from the shape\'s root, where that is a familiar scale', () => {
-    expect(['Gbmaj7#11', 'G7', 'Am7b5', 'Dm7', 'G7alt'].map((s) => think(s).scale.also)).toEqual(['Bb natural minor', 'D Dorian', 'C Dorian', undefined, undefined]);
+    expect(['Gbmaj7#11', 'G7', 'Am7b5', 'Dm7', 'G7alt'].map((s) => think(s).scale.also)).toEqual(['Bb natural minor', undefined, 'C Dorian', undefined, undefined]);
   });
 
   it('a ii-V-I is one parent, C major; in a minor key the V borrows melodic minor a half step up', () => {

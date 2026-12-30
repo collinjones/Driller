@@ -6114,8 +6114,8 @@ try {
     await shot('think-reading');
     check(readOk(read), `think: related reading opens in the card: ${JSON.stringify(read)}`);
     check(r.before.tags === 0 && r.before.shown, `think: off until asked for: ${JSON.stringify(r.before)}`);
-    check(r.on.tags === 'F triad from ♭3 / start on F,Dm triad from 5 / start on D,Em triad from 3 / start on E' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: under the bracket each says its shape and where to start, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
-    check(r.card.open && r.card.heads === 'D minor triad,C major,Land on E' && r.card.kbd === 6 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
+    check(r.on.tags === 'F triad from ♭3 / start on F,B° triad from 3 / start on B,Em triad from 3 / start on E' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: under the bracket each says its shape and where to start, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
+    check(r.card.open && r.card.heads === 'B diminished triad,C major,Land on E' && r.card.kbd === 6 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
     check(r.closed && r.monitor && r.tabs.every((n) => n > 0), `think: Escape closes it, every tab but the Monitor: ${JSON.stringify([r.closed, r.monitor, r.tabs])}`);
     check(r.playing.open && r.playing.still, `think: a card opens while the band plays, without stopping it: ${JSON.stringify(r.playing)}`);
     // Darkest: a minor chord going up a 4th turns altered, on the chart and in the band; as written again on Runs, and off it
