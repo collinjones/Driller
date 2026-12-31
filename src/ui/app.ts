@@ -20,7 +20,7 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { bluesOver, dialChart, DIALS, dialScale, voicedChord, keyRuns, raises, scaleStart, waysInto, thinkOf, type Dial, type Think } from '../core/think';
+import { bluesOver, dialChart, DIALS, dialScale, voicedChord, keyRuns, raises, scaleStart, oneScale, waysInto, thinkOf, type Dial, type Think } from '../core/think';
 import { dialCard, heardWay, thinkCard, thinkTag, wayKeyboard } from './think';
 import { chartScales, getScale, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type KeyContext, type Scale, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
@@ -1518,7 +1518,7 @@ export class App {
     return (seg) => {
       const s = this.settings, dial = s.thinkDial;
       if (!s.chartThink || runsOn(s) || soloOn(s) || (dial === 'mine' && this.chartsOwn())) return seg.chord;
-      if (!made.has(dial)) { const choices = this.scaleChoices(chart); const c = this.undialled.get(chart) ?? chart; made.set(dial, chart.segments.map((x, i) => voicedChord(x.chord, choices[i]!, dial, raises(c, i, this.homeKey())))); }
+      if (!made.has(dial)) { const choices = this.scaleChoices(chart); const c = this.undialled.get(chart) ?? chart; made.set(dial, chart.segments.map((x, i) => voicedChord(x.chord, choices[i]!, dial, raises(c, i, this.homeKey()), oneScale(c, i, dial)))); }
       return made.get(dial)![seg.index] ?? seg.chord;
     };
   }
@@ -2351,7 +2351,7 @@ export class App {
   private dialled(chart: Chart, i: number, ch: ScaleChoice): Scale {
     if (this.settings.thinkDial === 'mine' && this.chartsOwn()) return ch.scale; // what is played there, and graded
     const c = this.undialled.get(chart) ?? chart;
-    return dialScale(c.segments[i]!.chord, ch, this.settings.thinkDial, raises(c, i, this.homeKey()));
+    return dialScale(c.segments[i]!.chord, ch, this.settings.thinkDial, raises(c, i, this.homeKey()), oneScale(c, i, this.settings.thinkDial));
   }
 
   /** A run, a solo or a bass line: played on the chart's own scales, whatever the dial says. */
@@ -2423,7 +2423,7 @@ export class App {
 
   /** The one blues scale over a stretch, by segment; none where the chart's own scales are what's played and graded. */
   private bluesAt(chart: Chart): ReturnType<typeof bluesOver> | null {
-    return this.chartsOwn() ? null : bluesOver(chart, this.settings.thinkDial);
+    return this.chartsOwn() ? null : bluesOver(chart, this.settings.thinkDial, (i) => this.songKeyAt(chart.segments[i]!.bar)?.tonic.pc);
   }
 
   /** Think's card under a chord: the shape and scale to think of over it, and how each is reached. */

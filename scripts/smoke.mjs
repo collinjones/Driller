@@ -6236,6 +6236,9 @@ try {
       const $ = (id) => document.getElementById(id), S = window.__driller.app.settings, pop = $('scalePick'), out = {}; window.__endingsWas = [S.preset, S.customChart, S.customKey, S.customPlay];
       const dial = (v) => { $('thinkDial').value = v; $('thinkDial').dispatchEvent(new Event('change')); }, tags = () => [...document.querySelectorAll('#chart .th-blues')].map((e) => e.textContent).join();
       Object.assign(S, { customChart: '| Ab7 | A7 | Ab7 | A7 | Emaj7 | % | C#m7 | % |', customKey: 'B', customPlay: 'default' }); $('preset').value = 'custom'; $('preset').dispatchEvent(new Event('input'));
+      { const now = $('chartText').value, set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input')); }; dial('dark'); set('chartText', '| Bbm7 Eb7 | Bbm7 Eb7 | Bbmaj7 |'); out.vamp = [...document.querySelectorAll('#chart .keyrun .kr-name')][0].textContent + ' ' + document.querySelectorAll('#chart .keyrun i.first').length; dial('mine'); set('chartText', now); }
+      { const now = $('chartText').value, set = (v) => { $('chartText').value = v; $('chartText').dispatchEvent(new Event('input')); }; set('| B7 | E7 | B7 | B7 |'); out.i4 = tags(); set(now); }
+      { const now = $('preset').value, set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input')); }; set('preset', 'blues'); const k = $('key').value; set('key', 'all'); out.keys = new Set(tags().split(',')).size; set('key', k); set('preset', now); }
       out.tags = tags(); dial('dark'); out.dark = tags(); dial('mine');
       $('tabLines').click(); $('lineRuns').click(); out.runs = tags(); $('lineTargets').click(); $('tabComping').click();
       document.querySelectorAll('#chart button.think')[1].click();
@@ -6246,6 +6249,8 @@ try {
     await shot('think-blues');
     await evaluate(`document.getElementById('scalePick').hidden = true`);
     await evaluate(endingsBack);
+    check(blues.i4 === Array(4).fill('or B blues').join() && blues.keys === 12, `think: a blues's I7 and IV7, one blues scale, in every key: ${blues.i4} ${blues.keys}`);
+    check(blues.vamp === 'B♭ mel. min 2', `think: Dark keeps a ii-V vamp on one scale: ${blues.vamp}`);
     check(blues.tags === Array(4).fill('or A♭ blues').join() && !blues.dark && !blues.runs && blues.card?.includes('end on C♯, the 3rd of A7') && blues.tense === 2 && blues.over <= 0, `think: A♭7 and A7 there and back, one blues scale over both: ${JSON.stringify(blues)}`);
     // what the dial's settings mean: the i beside it opens a card, the setting in use lit, and closes it again
     const dialInfo = `(async () => {
@@ -6463,7 +6468,7 @@ try {
     check(bare(r.inside) === bare(plain) && bare(r.colour) === bare(col) && bare(r.dark) === bare(alt) && r.teal === 1 && r.sharp && r.flat && r.graded, `thinkcomp: the dial's colours are the chords to comp: ${JSON.stringify(r)}`);
     check(r.offers && bare(r.picked) === bare(plain) && r.unpicked === r.colour && r.picks === '{}', `thinkcomp: a scale picked over it stands, and can be put back: ${JSON.stringify([r.offers, r.picked, r.unpicked, r.picks])}`);
     check(r.home === 'Cmaj7 Fmaj7#11 Abmaj7#11 G7#11 Cmaj7 / Ionian,Lydian,Lydian,Lydian ♭7,Ionian', `thinkcomp: Colourful raises the 4th where it is in the key, not at home: ${r.home}`);
-    check(r.minor === 'Bbm7b5 Eb7b9b13/G Eb7b9b13 Abm7 / Locrian,Phryg. dom.,Phryg. dom.,Dorian / 2', `thinkcomp: Inside: a V into a minor chord is voiced in its harmonic minor: ${r.minor}`);
+    check(r.minor === 'Bbm7b5 Eb7b9b13/G Eb7b9b13 Abm7 / Locrian ♮6,Phryg. dom.,Phryg. dom.,Dorian / 2', `thinkcomp: Inside: a V into a minor chord is voiced in its harmonic minor: ${r.minor}`);
     check(r.moves === '2nd ↓', `thinkcomp: a band says how far it is from the one before, nothing on the same root: ${r.moves}`);
     check(r.split.includes('G13 G7alt'), `thinkcomp: 13 → alt keeps its natural half: ${r.split}`);
     check(r.session === 'G7alt' && r.stopped, `thinkcomp: the band plays them, and stops for another setting: ${JSON.stringify([r.session, r.stopped])}`);

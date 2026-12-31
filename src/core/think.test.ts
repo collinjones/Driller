@@ -7,7 +7,7 @@ import { darken, reharm } from './reharm';
 import { createAutoComper, suggestedVoicings } from './autoComp';
 import { BAND_COMP_DRILL, BAND_COMP_RANGE } from './band';
 import { getVoicingDrill, LH_RANGE, VOICING_DRILLS, WIDE_RANGE } from './voicings';
-import { bluesOver, dialChart, dialChord, DIALS, dialRows, dialScale, keyRuns, raises, scaleStart, thinkOf, waysInto, type Dial } from './think';
+import { bluesOver, dialChart, dialChord, DIALS, dialRows, dialScale, keyRuns, oneScale, raises, scaleStart, thinkOf, vamps, waysInto, type Dial } from './think';
 
 const think = (sym: string, scale?: string, next?: string) => {
   const c = parseChord(sym);
@@ -151,7 +151,7 @@ describe('think: a chord as a shape already known', () => {
 
 const chartThinks = (text: string, dial: Dial = 'mine') => {
   const c = parseChartText(text), sc = chartScales(c);
-  return { c, ts: c.segments.map((s, i) => thinkOf(s.chord, dialScale(s.chord, sc[i]!, dial, raises(c, i)), undefined, localKey(c, i), dial)) };
+  return { c, ts: c.segments.map((s, i) => thinkOf(s.chord, dialScale(s.chord, sc[i]!, dial, raises(c, i), oneScale(c, i, dial)), undefined, localKey(c, i), dial)) };
 };
 
 describe('think: the dial, from inside to dark', () => {
@@ -159,7 +159,7 @@ describe('think: the dial, from inside to dark', () => {
   it('a major ii-V-I', () => {
     const t = '| Dm7 | G7 | Cmaj7 |';
     expect(plays(t, 'mine')).toEqual(['C major', 'C major', 'C major']);
-    expect(plays(t, 'colour')).toEqual(['C major', 'D mel. min', 'C major']);
+    expect(plays(t, 'colour')).toEqual(['D mel. min', 'D mel. min', 'C major']);
     expect(plays(t, 'dark')).toEqual(['C major', 'Ab mel. min', 'A mel. min']);
     expect(chartThinks(t, 'colour').ts.map((x) => x.colour?.sym)).toEqual([undefined, 'A', undefined]);
     expect(chartThinks(t, 'dark').ts[2]!.shape.sym).toBe('E'); // E G# B
@@ -206,8 +206,13 @@ describe('think: one scale over several chords', () => {
     expect(runs(t, 'colour').slice(0, 8)).toEqual(eb(8)); // then Bb7's #11
     expect(runs(t, 'dark').slice(0, 6)).toEqual(eb(6)); // then Abmaj7's #5
   });
-  it('a minor ii-V-i stays in minor: Ab natural, then harmonic (Windows)', () => {
-    expect(runs('| Bbm7b5 | Bbm7b5/Ab | Eb7/G | Eb7 | Abm7 |').slice(0, 4)).toEqual(['[Ab nat. min', 'Ab nat. min]', '[Ab harm. min', 'Ab harm. min]']);
+  it('a minor ii-V is one scale, the harmonic minor it goes to (Windows), on Inside and Colourful', () => {
+    const t = '| Bbm7b5 | Bbm7b5/Ab | Eb7/G | Eb7 | Abm7 |', one = ['[Ab harm. min', 'Ab harm. min', 'Ab harm. min', 'Ab harm. min]'];
+    for (const d of ['mine', 'colour'] as Dial[]) expect(runs(t, d).slice(0, 4)).toEqual(one);
+    expect(runs('| Bm7b5 | E7 | Am7 |', 'dark').slice(0, 2)).toEqual(['[D mel. min]', '[F mel. min]']);
+    expect(runs('| Bm7b5 | E7b9 | Am7 |').slice(0, 2)).toEqual(['[A nat. min]', '[F mel. min]']); // written altered
+    expect(runs('| Bm7b5 | E7 | Amaj7 |')[1]).toBe('[A major');
+    expect(think('Bm7b5', 'locrian-6').scale.short).toBe('A harm. min');
   });
   it("Windows' last line is B major, then the tritone sub's own scale", () => {
     expect(runs('| Bm7 | C#m7b5 | F#7 | Bm7 | Emaj7 | D#m7 | C#m7 | C7#11 |').slice(4)).toEqual(['[B major', 'B major', 'B major]', '[G mel. min]']);
@@ -227,13 +232,42 @@ describe('think: one scale over several chords', () => {
     expect([way('F#m7', 'dorian'), way('B7', 'mixolydian'), way('Fmaj7', 'lydian'), way('Am7', 'aeolian'), way('Em7', 'phrygian'), way('Bm7b5', 'locrian'), way('G7alt', 'altered')]).toEqual(['2 down', '4 up', '4 down', 'b3 up', '3 down', 'b2 up', 'b2 up']);
     const why = (text: string, dial?: Dial) => { const x = chartThinks(text, dial), r = keyRuns(x.c, x.ts); return x.c.segments.map((s, i) => { const f = scaleStart(s.chord, x.ts[i]!, r[i]); return f && `${f.step} of ${f.scale}`; }); };
     expect(why('| F#m7 | B7 | Emaj7 |')).toEqual(['ii of E major', 'V of E major', 'I of E major']);
-    expect(why('| Bbm7b5 | Eb7 | Abm7 |').slice(0, 2)).toEqual(['iiø of Ab nat. min', 'V of Ab harm. min']);
+    expect(why('| Bbm7b5 | Eb7 | Abm7 |').slice(0, 2)).toEqual(['iiø of Ab harm. min', 'V of Ab harm. min']);
     expect(why('| Dm7 | G7 | Cmaj7 |', 'dark')[1]).toBe('VII of Ab mel. min');
+  });
+  it('a ii and its V back and forth, never resolving, are one scale past Inside (Triste)', () => {
+    const t = '| Bbm7 Eb7 | Bbm7 Eb7 | Bbm7 Eb7 | Bbmaj7 |', one = ['[Bb mel. min', ...Array(4).fill('Bb mel. min'), 'Bb mel. min]'];
+    for (const d of ['colour', 'dark', 'darkest'] as Dial[]) expect(runs(t, d).slice(0, 6)).toEqual(one);
+    expect(runs(t).slice(0, 6)).toEqual(['[Ab major', ...Array(4).fill('Ab major'), 'Ab major]']);
+    const { ts } = chartThinks(t, 'dark');
+    expect(ts[0]!.mode.notes.filter((n) => n.tense).map((n) => n.name)).toEqual(['A']); // over the m7's Ab
+    expect([ts[1]!.mode.name, ts[1]!.colour?.sym]).toEqual(['Eb Lydian dominant', 'F']);
+    const v = (x: string) => { const c = parseChartText(x); return c.segments.map((_, i) => (vamps(c, i) ? 1 : 0)).join(''); };
+    expect(['| Dm7 G7 | Cmaj7 |', '| Dm7 G7 | Dm7 G7 | Cmaj7 |', '| Dm7 G7 | Dm7 G7 | Em7 |', '| Dm7 G7b9 | Dm7 G7b9 | Em7 |', '| Dm7 | Dm7 | G7 | Dm7 | Fmaj7 |'].map(v)).toEqual(['000', '11100', '11110', '00000', '11110']);
+    const c = parseChartText(t);
+    expect(dialChart(c, chartScales(c), 'dark').segments.slice(0, 2).map((s) => s.sym)).toEqual(['Bbm7', 'Eb7#11']);
+  });
+  it('Colourful: a plain ii-V is one scale, the ii\'s melodic minor; not a ii held for long, nor into a written altered V', () => {
+    expect(runs('| Cm7 F7 | Bbmaj7 |', 'colour')).toEqual(['[C mel. min', 'C mel. min]', '[Bb major]']);
+    expect(runs('| Cm7 F7 | Bbmaj7 |')).toEqual(['[Bb major', 'Bb major', 'Bb major]']);
+    expect(runs('| Cm7 F7 | Bbmaj7 |', 'dark')[0]).toBe('[Bb major]');
+    expect(runs('| Cm7 | Cm7 | F7 | Bbmaj7 |', 'colour').slice(0, 3)).toEqual(['[C mel. min', 'C mel. min', 'C mel. min]']);
+    expect(runs('| Cm7 | Cm7 | Cm7 | F7 | Bbmaj7 |', 'colour')[0]).toBe('[Bb major');
+    expect(runs('| Cm7 F7b9 | Bbmaj7 |', 'colour')[0]).toBe('[Bb major]');
+  });
+  it("a blues's I7 and IV7 there and back: one blues scale over both", () => {
+    const b = bluesOver(parseChartText('| F7 | Bb7 | F7 | Cm7 F7 |'), 'mine');
+    expect(b.map((x) => x?.name ?? null)).toEqual(['F blues', 'F blues', 'F blues', null, null]);
+    expect(b[1]!.notes.filter((n) => n.tense).map((n) => n.label)).toEqual(['b9', '11']);
+    const names = (t: string, tonic?: number) => bluesOver(parseChartText(t), 'mine', () => tonic).map((x) => x?.name ?? null);
+    expect(names('| G7 | C7 | G7 | C7 |', 0)).toEqual(Array(4).fill('C blues'));
+    expect(names('| D7 | G7 | D7 | G7 |', 0)).toEqual(Array(4).fill(null));
+    expect(names('| C7 | F7 | Bb7 | Eb7 |')).toEqual(Array(4).fill(null));
   });
   it('says how far each stretch is from the one before, the shorter way; nothing on the same root', () => {
     const moves = (text: string, dial?: Dial) => { const { c, ts } = chartThinks(text, dial); return keyRuns(c, ts).filter((r) => r?.first).map((r) => (r!.move ? r!.move.by + (r!.move.down ? ' down' : ' up') : null)); };
     expect(moves('| Dm7 G7 | Cmaj7 | Ebm7 Ab7 | Dbmaj7 | Cm7 F7 | Bbmaj7 |')).toEqual([null, 'b2 up', 'b3 down']);
-    expect(moves('| Bbm7b5 | Eb7 | Abm7 |')).toEqual([null, null, '2 down']);
+    expect(moves('| Bbm7b5 | Eb7 | Abm7 |')).toEqual([null, '2 down']);
     expect(moves('| Dm7 | G7 | Cmaj7 |', 'dark')).toEqual([null, '3 down', 'b2 up']);
     expect(moves('| Dm7 | N.C. | Ebm7 |')).toEqual([null, 'b2 up']);
   });
@@ -264,7 +298,7 @@ describe('think: one blues scale over two dominants a half step apart', () => {
     expect(names('| B7 | Bb7 | B7 | C7 | B7 |').slice(0, 3)).toEqual(['Bb blues', 'Bb blues', 'Bb blues']);
   });
   it('not without coming back, nor over other chords, altered ones or a dark dial', () => {
-    for (const t of ['| Ab7 | A7 | Dmaj7 |', '| C7 | F7 | C7 |', '| Abm7 | Am7 | Abm7 |', '| Ab7 | A7alt | Ab7 |', '| Ab7 | A7b9 | Ab7 |', '| Ab7 | A7sus | Ab7 |', '| N.C. | Dm7 |']) expect(names(t).every((x) => x === null), t).toBe(true);
+    for (const t of ['| Ab7 | A7 | Dmaj7 |', '| C7 | D7 | C7 |', '| Abm7 | Am7 | Abm7 |', '| Ab7 | A7alt | Ab7 |', '| Ab7 | A7b9 | Ab7 |', '| Ab7 | A7sus | Ab7 |', '| N.C. | Dm7 |']) expect(names(t).every((x) => x === null), t).toBe(true);
     expect(names('| Ab7 | A7 | Ab7 |', 'dark')).toEqual([null, null, null]);
     expect(names('| Ab7 | A7 | Ab7 |', 'colour')[1]).toBe('Ab blues');
   });
@@ -315,17 +349,17 @@ describe("the dial's rules, as its card shows them", () => {
     expect(dialRows().map((r) => `${r.sym}: ${r.cells.map((c) => `${c.swap ?? c.mode} = ${c.parent}`).join(', ')}`)).toEqual([
       'Cmaj7: C Ionian = C major, C Ionian = C major, C Lydian ♯5 = A mel. min, C Harm. major = C harm. maj',
       'Fmaj7: F Lydian = C major, F Lydian = C major, F Lydian ♯5 = D mel. min, F Harm. major = F harm. maj',
-      'Dm7: D Dorian = C major, D Dorian = C major, D Dorian = C major, D Dorian = C major',
+      'Dm7: D Dorian = C major, D Mel. minor = D mel. min, D Dorian = C major, D Dorian = C major',
       'Am7: A Aeolian = C major, A Aeolian = C major, A Aeolian = C major, A7alt = Bb mel. min',
       'G7: G Mixolydian = C major, G Lydian ♭7 = D mel. min, G Altered = Ab mel. min, G Altered = Ab mel. min',
       'E7: E Phryg. dom. = A harm. min, E Lydian ♭7 = B mel. min, E Altered = F mel. min, E Altered = F mel. min',
-      'Bm7b5: B Locrian = A nat. min, B Locrian ♮2 = D mel. min, B Locrian ♮2 = D mel. min, B Super Locrian = C mel. min',
+      'Bm7b5: B Locrian ♮6 = A harm. min, B Locrian ♮6 = A harm. min, B Locrian ♮2 = D mel. min, B Super Locrian = C mel. min',
     ]);
   });
 });
 
 describe("the band's piano on the dial", () => {
-  const syms = (t: string, dial: Dial) => { const c = parseChartText(t), sc = chartScales(c); return c.segments.map((s, i) => dialChord(s.chord, dialScale(s.chord, sc[i]!, dial, raises(c, i))).sym).join(' '); };
+  const syms = (t: string, dial: Dial) => { const c = parseChartText(t), sc = chartScales(c); return c.segments.map((s, i) => dialChord(s.chord, dialScale(s.chord, sc[i]!, dial, raises(c, i), oneScale(c, i, dial))).sym).join(' '); };
   it('Inside: a plain V into a minor chord gets its b9 and b13, and nothing else changes', () => {
     expect(syms('| Bm7b5 | E7 | Am7 | Dm7 | G7 | Cmaj7 |', 'mine')).toBe('Bm7b5 E7b9b13 Am7 Dm7 G7 Cmaj7');
     expect(syms('| Bbm7b5 | Bbm7b5/Ab | Eb7/G | Eb7 | Abm7 |', 'mine')).toBe('Bbm7b5 Bbm7b5/Ab Eb7b9b13/G Eb7b9b13 Abm7');
@@ -346,7 +380,8 @@ describe("the band's piano on the dial", () => {
     expect(syms('| Dm7 | G7 | Cmaj7 |', 'dark')).toBe('Dm7 G7alt Cmaj7#5');
     expect([syms('| G9 | Cmaj7 |', 'colour'), syms('| G9 | Cmaj7 |', 'dark')]).toEqual(['G7#11 Cmaj7', 'G9 Cmaj7#5']); // a written 9 isn't altered
     expect(syms('| Dm7 | G7 | Cmaj7 |', 'darkest')).toBe('Dm7 G7alt Cmaj7');
-    expect(syms('| Bm7b5 | E7 | Am7 |', 'colour')).toBe('Bm7b5 E7#11 Am7'); // into a minor chord too
+    expect(syms('| Bm7b5 | E7 | Am7 |', 'colour')).toBe('Bm7b5 E7b9b13 Am7'); // a minor ii-V: harmonic minor
+    expect(syms('| Am7 | E7 | Am7 |', 'colour')).toBe('Am7 E7#11 Am7'); // into a minor chord too
     expect(syms('| Bm7b5 | E7b9 | Am7 |', 'colour')).toBe('Bm7b5 E7b9 Am7');
     expect([syms('| Bm7b5 | E7 | Am7 |', 'darkest'), syms('| Bm7b5 | E7 | Am7 |', 'dark')]).toEqual(['Bm7b5(no11) E7alt Am7', 'Bm7b5 E7alt Am7']); // Super Locrian has no 11
     expect([syms('| Bm7b5/A |', 'darkest'), syms('| Bm7b5/E |', 'darkest'), syms('| Bm11b5 |', 'darkest')]).toEqual(['Bm7b5(no11)/A', 'Bm7b5/E', 'Bm11b5']);

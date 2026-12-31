@@ -32,6 +32,7 @@ export const SCALES: Scale[] = [
   S('harmonic-minor', 'Harmonic minor', [0, 2, 3, 5, 7, 8, 11]),
   S('harmonic-major', 'Harmonic major', [0, 2, 4, 5, 7, 8, 11]),
   S('locrian-2', 'Locrian ♮2', [0, 2, 3, 5, 6, 8, 10]),
+  S('locrian-6', 'Locrian ♮6', [0, 1, 3, 5, 6, 9, 10]),
   S('lydian-aug', 'Lydian augmented', [0, 2, 4, 6, 8, 9, 11]),
   S('lydian-dom', 'Lydian dominant', [0, 2, 4, 6, 7, 9, 10]),
   S('phrygian-dom', 'Phrygian dominant (♭9 ♭13)', [0, 1, 4, 5, 7, 8, 10]),
@@ -272,7 +273,7 @@ export function pentatonicOf(sc: ScaleChoice, chord: Chord): ScaleChoice {
 const MINOR6_AT: Record<string, number> = {
   ionian: 9, lydian: 9, dorian: 0, phrygian: 10, mixolydian: 7, aeolian: 5, locrian: 3,
   'melodic-minor': 0, 'lydian-aug': 9, 'lydian-dom': 7, 'mixolydian-b13': 5, 'locrian-2': 3, altered: 1,
-  'harmonic-minor': 5, 'phrygian-dom': 1, 'half-whole': 0, 'whole-half': 2,
+  'harmonic-minor': 5, 'locrian-6': 3, 'phrygian-dom': 1, 'half-whole': 0, 'whole-half': 2,
 };
 const DEGREE_OF = [1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7]; // a letter for each half step over the root
 
