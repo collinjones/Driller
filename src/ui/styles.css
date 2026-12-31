@@ -578,9 +578,14 @@ body.together .bar.cur { background: #16282d; }
 #togetherBox .level-seg { margin-top: 0; }
 /* a chord's degree in the song's key, small beside its name; where it doesn't fit it wraps out of the line, and is hidden */
 .bar .chords b.cn { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; max-width: 100%; max-height: 1lh; overflow: hidden; font-weight: inherit; vertical-align: bottom; }
-.bar .chords b.cn[data-degree]::after { content: attr(data-degree); font-size: 11px; font-weight: 600; letter-spacing: 0; color: var(--dim); }
-.bar.dense .chords b.cn[data-short]::after { content: attr(data-short); }
-@media (max-width: 1100px) { .bar .chords span:not(:only-child) > b.cn[data-short]::after { content: attr(data-short); } }
+.bar .chords b.cn[data-own]::before { content: attr(data-own); order: 1; font-size: 11px; font-weight: 700; letter-spacing: 0; color: var(--accent); } /* its degree in the song's key */
+/* what it does in another key for a moment, a badge: a secondary dominant (V/V) filled, the ii before it (ii/V) an outline */
+.bar .chords b.cn[data-fn]::after { content: attr(data-fn); order: 2; padding: 0 5px; border-radius: 5px; font-size: 10.5px; line-height: 15px; font-weight: 700; letter-spacing: 0; color: #f0b25e; box-shadow: inset 0 0 0 1px color-mix(in srgb, #f0b25e 45%, transparent); }
+.bar .chords b.cn[data-fn^='V/']::after { background: #f0b25e; color: #1b1408; box-shadow: none; }
+.bar.dense .chords b.cn[data-own][data-fn]::before { content: none; }
+@media (max-width: 1100px) {
+  .bar .chords span:not(:only-child) > b.cn[data-own][data-fn]::before { content: none; }
+}
 /* each chord's scale, under it on the chart: a button that opens the picker */
 .bar .chords span.with-sc { display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .bar .chords button.sc { all: unset; cursor: pointer; font-size: 11px; font-weight: 500; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px dotted transparent; }
@@ -604,7 +609,7 @@ body.together .bar.cur { background: #16282d; }
 .bar .chords button.think div { overflow: hidden; text-overflow: ellipsis; }
 .bar .chords button.think small { font-size: .82em; font-weight: 500; color: var(--dim); }
 .bar .chords button.think .th-colour { font-size: 12px; color: var(--good); }
-.bar .chords button.think .th-scale { font-size: 11.5px; font-weight: 500; color: var(--accent); margin-top: 2px; }
+.bar .chords button.think .th-blues { font-size: 11.5px; font-weight: 500; margin-top: 2px; }
 /* a card opens from it: an i in its corner, lit with its edge under the mouse */
 .bar .chords button.think::after { content: 'i'; position: absolute; top: 5px; right: 5px; width: 12px; height: 12px; box-sizing: border-box; border: 1px solid currentColor; border-radius: 50%; font: 700 9px/10px Georgia, serif; text-align: center; color: var(--dim); }
 .bar .chords button.think:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -2600,7 +2605,9 @@ body.play #rangeCtl { display: none !important; }
   body:not(.chart-big) .bar .chords { font-size: 12.5px; letter-spacing: -.01em; }
   body:not(.chart-big) .bar .chords span.approach { font-size: 10.5px; }
   body:not(.chart-big) .bar .chords b.cn { column-gap: 3px; }
-  body:not(.chart-big) .bar .chords b.cn[data-degree]::after { content: attr(data-short); font-size: 9px; }
+  body:not(.chart-big) .bar .chords b.cn[data-own]::before, body:not(.chart-big) .bar .chords b.cn[data-fn]::after { font-size: 9px; }
+  body:not(.chart-big) .bar .chords b.cn[data-own][data-fn]::before { content: none; }
+  body:not(.chart-big) .bar .chords b.cn[data-fn]::after { padding: 0 3px; line-height: 13px; }
   body:not(.chart-big) .bar .chords button.sc { font-size: 9.5px; }
   body:not(.chart-big) .bar .chords button.think { font-size: 10.5px; padding: 2px 3px 3px; }
   body:not(.chart-big) .bar .chords button.think::after { display: none; } /* no room: its box says it */
@@ -2609,8 +2616,8 @@ body.play #rangeCtl { display: none !important; }
   body:not(.chart-big) #chart .bar:has(> .rep-times) .keyrun { margin-right: 18px; }
   body:not(.chart-big) #chart .keyrun b { left: 11px; column-gap: 6px; max-width: calc(var(--run, 1) * 100% - 20px); font-size: 9px; }
   body:not(.chart-big) #chart .keyrun .kr-notes { word-spacing: 0; }
-  body:not(.chart-big) .bar .chords button.think .th-scale { font-size: 9.5px; letter-spacing: -.02em; white-space: normal; line-height: 1.2; }
   body:not(.chart-big) .bar .chords button.think .th-colour { font-size: 10px; }
+  body:not(.chart-big) .bar .chords button.think .th-blues { font-size: 9.5px; letter-spacing: -.02em; }
   body:not(.chart-big) .bar .chords button.think .tri { display: none; }
   body:not(.chart-big) .bar .rep-times { right: 3px; }
   body:not(.chart-big) #chart .stitches { margin-left: -5px; margin-right: -4px; }

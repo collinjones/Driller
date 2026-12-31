@@ -20,7 +20,7 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { dialChart, dialChord, DIALS, dialScale, keyRuns, raises, waysInto, thinkOf, type Dial, type Think } from '../core/think';
+import { bluesOver, dialChart, dialChord, DIALS, dialScale, keyRuns, raises, waysInto, thinkOf, type Dial, type Think } from '../core/think';
 import { dialCard, heardWay, thinkCard, thinkTag, wayKeyboard } from './think';
 import { chartScales, getScale, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type KeyContext, type Scale, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
@@ -2290,10 +2290,11 @@ export class App {
     const choices = this.settings.chartThink ? this.scaleChoices(c) : null;
     const thinks = choices?.map((_, i) => this.thinkAt(c, i, choices));
     const keys = thinks && keyRuns(c, thinks);
-    const think = thinks ? (i: number) => thinkTag(thinks[i]!) : undefined;
+    const blues = thinks && this.bluesAt(c);
+    const think = thinks ? (i: number) => thinkTag(thinks[i]!, blues?.[i]) : undefined;
     const degree = (i: number) => {
       const key = this.songKeyAt(c.segments[i]!.bar);
-      return key ? chordRole(c, i, key) : { full: '', short: '' };
+      return key ? chordRole(c, i, key) : { full: '', short: '', own: '' };
     };
     if (this.settings.mode === 'play') {
       this.chartView.render(c, () => false, scale, think, keys, degree); // Play: no target beats, only the changes
@@ -2413,6 +2414,11 @@ export class App {
     return thinkOf(c, this.dialled(chart, i, choices[i]!), next, localKey(chart, i, this.homeKey()), dial);
   }
 
+  /** The one blues scale over a stretch, by segment; none where the chart's own scales are what's played and graded. */
+  private bluesAt(chart: Chart): ReturnType<typeof bluesOver> | null {
+    return this.chartsOwn() ? null : bluesOver(chart, this.settings.thinkDial);
+  }
+
   /** Think's card under a chord: the shape and scale to think of over it, and how each is reached. */
   private openThink(i: number, anchor: HTMLElement): void {
     const chart = this.session?.cfg.chart ?? this.chart, pop = $('scalePick'), seg = chart?.segments[i];
@@ -2423,7 +2429,7 @@ export class App {
     const to = next && !next.nc ? chart.segments.findIndex((s) => s.chord === next) : -1;
     const ways = to < 0 ? undefined : waysInto(next!, this.dialled(chart, to, choices[to]!));
     this.stopWay();
-    pop.innerHTML = thinkCard(this.thinkAt(chart, i, choices, next), seg.chord, next, getInstrument(this.settings.instrument).family === 'piano', run, ways, !this.session);
+    pop.innerHTML = thinkCard(this.thinkAt(chart, i, choices, next), seg.chord, next, getInstrument(this.settings.instrument).family === 'piano', run, ways, !this.session, this.bluesAt(chart)?.[i]);
     pop.onclick = (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-way]'), w = b && ways?.ways[Number(b.dataset.way)];
       if (!b || !w || !next) return;

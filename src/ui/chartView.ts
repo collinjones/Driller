@@ -313,7 +313,7 @@ export class ChartView {
    * `isSlot(chartBeat)` says which beats get a mark (target beats, or chord changes).
    * A bar written as "%" joins the bar before it in one wider tile, so a held chord reads as one long bar.
    */
-  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }, think?: (segIndex: number) => { html: string; title: string }, keys?: (KeyRun | null)[], degree?: (segIndex: number) => { full: string; short: string }): void {
+  render(chart: Chart, isSlot: (chartBeat: number) => boolean, scale?: (segIndex: number) => { name: string; title: string; own: boolean }, think?: (segIndex: number) => { html: string; title: string }, keys?: (KeyRun | null)[], degree?: (segIndex: number) => { full: string; short: string; own: string }): void {
     this.chart = chart;
     this.curBar = this.curMark = null;
     this.hover(null);
@@ -382,7 +382,9 @@ export class ChartView {
         if (deg?.full) {
           const signs = (d: string) => d.replace(/b(?=[IVv i])/g, '♭').replace(/#/g, '♯');
           nm.dataset.degree = signs(deg.full);
-          nm.dataset.short = signs(deg.short); // where there's less room (styles)
+          // drawn apart: its degree in the key, in colour, then what it does elsewhere (where there's less room, that alone: styles)
+          if (deg.own) nm.dataset.own = signs(deg.own);
+          if (deg.short !== deg.own) nm.dataset.fn = signs(deg.short);
         }
         sp.appendChild(nm);
         sp.dataset.beat = String(l.start);

@@ -23,12 +23,13 @@ describe('keys', () => {
   });
 
   it('names secondary dominants and the ii before them', () => {
-    const roles = (key: string, text: string, k: 'full' | 'short' = 'full') => {
+    const roles = (key: string, text: string, k: 'full' | 'short' | 'own' = 'full') => {
       const c = parseChartText(text);
       return c.segments.map((_, i) => chordRole(c, i, parseKey(key)!)[k]).join(' | ');
     };
     expect(roles('Eb', '| Cm7 | Cm7 | F7 | Fm7 | Bb7 | Ebmaj7 |')).toBe('vi = ii/V | vi = ii/V | V/V | ii | V | I');
     expect(roles('Eb', '| Cm7 | F7 | Fm7 | Bb7 |', 'short')).toBe('ii/V | V/V | ii | V');
+    expect(roles('Eb', '| Cm7 | F7 | Fm7 | Bb7 |', 'own')).toBe('vi |  | ii | V'); // its degree in the key, none for one only borrowed
     expect(roles('Eb', '| Cm7 | Fm7 | Bb7 | Ebmaj7 |')).toBe('vi | ii | V | I');
     expect(roles('C', '| Gm7 C7 | Fmaj7 | Bm7b5 E7 | Am7 | Em7 A7 | Dm7 Db7 | Cmaj7 |'))
       .toBe('ii/IV | V/IV | IV | viiø = iiø/vi | V/vi | vi | iii = ii/ii | V/ii | ii | bII | I');

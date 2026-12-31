@@ -40,6 +40,8 @@ export interface Chord {
    * and a voicing that holds the root holds it instead, at the bottom (`bassPc`, `slashShape` in voicings).
    */
   bass?: SpelledNote;
+  /** A half-diminished chord voiced without its 11: Think's Darkest plays Super Locrian on it, which has none (Bm7b5(no11), "no11" in the symbol). */
+  no11?: boolean;
 }
 
 /** The note a bass plays for a chord: its slash bass (Emaj7/D#: D#), else its root. */
@@ -57,7 +59,7 @@ export function parseChord(sym: string): Chord {
   if (!m) throw new Error(`Can't read chord "${sym}"`);
   const root = parseNote(m[1] + (m[2] ?? ''));
   const bass = m[4] ? parseNote(m[4]) : null;
-  const q = (m[3] ?? '').replace(/[()]/g, '');
+  const written = (m[3] ?? '').replace(/[()]/g, ''), no11 = /no11/.test(written), q = written.replace('no11', '');
   const has = (s: string) => q.includes(s);
 
   let third = 4, fifth = 7, seventh = 11, isSixth = false;
@@ -129,6 +131,7 @@ export function parseChord(sym: string): Chord {
     guidePcs: guide.map((g) => mod(root.pc + g.semis, 12)),
     tonePcs: members.map((mb) => mod(root.pc + mb.semis, 12)),
     ...(bass && bass.pc !== root.pc ? { bass } : {}),
+    ...(no11 && type === 'm7b5' ? { no11 } : {}),
   };
 }
 

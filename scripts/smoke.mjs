@@ -1071,12 +1071,19 @@ try {
       r.tiles = tiles(); r.text = $('chartText').value; r.sum = $('hdrSongName').textContent + ' · ' + $('hdrKey').textContent;
       set('key', 'all'); r.bars = document.querySelectorAll('#chart .bar').length; r.allDegs = degs();
       set('preset', '251-long'); r.presetHides = $('writtenRow').hidden; set('key', 'Eb'); r.presetDegs = degs(); set('key', 'C');
-      set('preset', '251-tritone'); r.flatDegs = degs(); set('preset', 'autumn'); r.roles = degs(); set('preset', '251-long');
+      set('preset', '251-tritone'); r.flatDegs = degs(); set('preset', 'autumn'); r.roles = degs();
+      // the degree in the key in colour, the secondary function a badge after it: filled on the dominant, an outline on its ii
+      const drawn = (b, at) => { const c = getComputedStyle(b, at); return [c.content, c.color, c.backgroundColor]; }, cn = [...document.querySelectorAll('#chart .chords b.cn')].slice(0, 2);
+      const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--accent)'; const accent = getComputedStyle(probe).color; probe.remove();
+      r.drawn = [drawn(cn[0], '::before'), drawn(cn[0], '::after'), drawn(cn[1], '::before'), drawn(cn[1], '::after')].map(([t, c, bg]) => t.replace(/["' ]/g, '') + (t === 'none' ? '' : c === accent ? ' accent' : bg === 'rgba(0, 0, 0, 0)' ? ' outline' : ' filled')).join();
       return r;
     })()`);
+    await shot('keys-degrees');
+    await evaluate(`(() => { const el = document.getElementById('preset'); el.value = '251-long'; el.dispatchEvent(new Event('input')); })()`);
     check(keys.shown && keys.guess === 'C' && keys.asWritten === 'As written (C)' && keys.minorKeys
       && keys.tiles === 'Cm7 F7|B♭maj7' && keys.text === '| Gm7 C7 | Fmaj7 |' && keys.sum === 'Custom chords · in B♭'
       && keys.degs === 'ii V I' && keys.allDegs === Array(12).fill('ii V I').join(' ') && keys.presetDegs.startsWith('ii V I') && keys.flatDegs.startsWith('♭vi ♭II I') && keys.roles.startsWith('iv = ii/♭III V/♭III ♭III ♭VI iiø V i')
+      && keys.drawn === 'iv accent,ii/♭III outline,none,V/♭III filled'
       && keys.bars === 24 && keys.presetHides, `custom chart keys: ${JSON.stringify(keys)}`);
 
   });
@@ -6060,8 +6067,8 @@ try {
       return { half: [...document.querySelectorAll('#chart button.think')[2].children].map((d) => d.textContent).join(' / '), tag: [...b.children].map((d) => d.textContent).join(' / '), kbds: $('scalePick').querySelectorAll('svg').length, star: $('scalePick').querySelector('.star')?.textContent, key: [...$('scalePick').querySelectorAll('.th-key span')].map((x) => x.textContent).join(' / '), colour: $('scalePick').querySelectorAll('h4')[1].textContent, over: $('scalePick').scrollWidth - $('scalePick').clientWidth, cut: $('scalePick').scrollHeight - $('scalePick').clientHeight };
     })()`);
     await shot('think-s11');
-    check(s11.tag.startsWith('B♭m triad from 3 / + C the ♯11, in A♭ triad / ') && s11.kbds === 3 && s11.star === 'C♯11' && s11.colour === 'A♭ major triad' && s11.key === 'B♭m: aim for (3 5 7) / A♭: for colour (9 ♯11 13)' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
-    // an altered chord's card: both triads, the second for colour
+    check(s11.tag === 'B♭m triad from 3 / + C the ♯11, in A♭ triad' && s11.kbds === 3 && s11.star === 'C♯11' && s11.colour === 'A♭ major triad' && s11.key === 'B♭m: aim for (3 5 7) / A♭: for colour (9 ♯11 13)' && s11.over <= 0 && s11.cut <= 0, `think: Gbmaj7#11 adds C, the ♯11, in the A♭ triad: ${JSON.stringify(s11)}`);
+    // an altered chord's card: both shapes, the second for colour
     const alt = await evaluate(`(() => {
       const $ = (id) => document.getElementById(id), set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
       set('chartText', '| F7#9b13 | Bbm7 |');
@@ -6071,9 +6078,9 @@ try {
     })()`);
     await shot('think-alt');
     await evaluate(`(() => { document.getElementById('scalePick').hidden = true; const el = document.getElementById('chartText'); el.value = '| Gbmaj7#11 | C7#11 | Am7b5 | Gm7 |'; el.dispatchEvent(new Event('input')); })()`);
-    check(alt.heads === 'Aim for, in your lines,Or, for colour' && alt.tri === 'G♭ minor triad,D♭ major triad' && alt.star === 0 && alt.over <= 0 && alt.cut <= 0, `think: F7♯9♭13 has G♭ minor for lines, D♭ major for colour: ${JSON.stringify(alt)}`);
-    check(r.minorV === 'A♭m triad from ♭9 / E♭ triad from ♭13, for colour (♯9 ♭13) / start on A♭' && r.minorBand.includes('A♭ mel. min') && r.minorFirst === 'A♭', `think: G7♭9 is A♭ minor, triad and scale: ${r.minorV} ${r.minorBand}`);
-    check(s11.half === 'Cm triad from ♭3 / start on C', `think: Am7♭5 starts its scale on C, its triad's root: ${s11.half}`);
+    check(alt.heads === 'Aim for, in your lines,Or, for colour' && alt.tri === 'E♭ half-diminished,D♭ major triad' && alt.star === 0 && alt.over <= 0 && alt.cut <= 0, `think: F7♯9♭13 has E♭ half-diminished for lines, D♭ major for colour: ${JSON.stringify(alt)}`);
+    check(r.minorV === 'Fm7♭5 from ♭7 / E♭ triad from ♭13, for colour (♯9 ♭13)' && r.minorBand.includes('A♭ mel. min') && r.minorFirst === 'F', `think: G7♭9 is Fm7♭5, in A♭ melodic minor: ${r.minorV} ${r.minorBand}`);
+    check(s11.half === 'Cm triad from ♭3', `think: Am7♭5 says its triad, and no note to start on: ${s11.half}`);
     await evaluate(`document.querySelectorAll('#chart button.think')[2].click()`);
     await shot('think-half');
     // Written in: the song's key decides a VI chord's scale where no cadence is near (Cm7 in E♭, not C Dorian's B♭), a G7 round the repeat or not
@@ -6115,7 +6122,7 @@ try {
     await shot('think-reading');
     check(readOk(read), `think: related reading opens in the card: ${JSON.stringify(read)}`);
     check(r.before.tags === 0 && r.before.shown, `think: off until asked for: ${JSON.stringify(r.before)}`);
-    check(r.on.tags === 'F triad from ♭3 / start on F,B° triad from 3 / start on B,Em triad from 3 / start on E' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: under the bracket each says its shape and where to start, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
+    check(r.on.tags === 'F triad from ♭3,B° triad from 3,Em triad from 3' && r.on.saved && r.alone === r.on.tags, `think: ii-V-I in C: under the bracket each says its shape, with Modes or without: ${JSON.stringify([r.on, r.alone])}`);
     check(r.card.open && r.card.heads === 'B diminished triad,C major,Land on E' && r.card.kbd === 6 && r.card.moves === 3 && r.card.over <= 0 && !r.card.session, `think: G7's card: ${JSON.stringify(r.card)}`);
     check(r.closed && r.monitor && r.tabs.every((n) => n > 0), `think: Escape closes it, every tab but the Monitor: ${JSON.stringify([r.closed, r.monitor, r.tabs])}`);
     check(r.playing.open && r.playing.still, `think: a card opens while the band plays, without stopping it: ${JSON.stringify(r.playing)}`);
@@ -6168,13 +6175,27 @@ try {
       const $ = (id) => document.getElementById(id), S = window.__driller.app.settings; window.__endingsWas = [S.preset, S.customChart, S.customKey, S.customPlay];
       Object.assign(S, { customChart: '| Dm7 | % | Ebm7 | Abm7 Db7 | Gm7 Gb7#11 | Fmaj7 Bbm7 | Bdim7 | N.C. |', customKey: 'C', customPlay: 'default' }); $('preset').value = 'custom'; $('preset').dispatchEvent(new Event('input'));
       const at = [...document.querySelectorAll('#chart .keyrun b')], boxes = at.map((e) => e.getBoundingClientRect());
-      return { bands: at.map((e) => e.children[0].textContent + ' ' + e.children[2].textContent.split(' ').at(-1)), notes: at[0].children[1].textContent, tags: [...new Set([...document.querySelectorAll('#chart .th-scale')].map((e) => e.textContent.slice(0, 8)))].join(),
+      return { bands: at.map((e) => e.children[0].textContent + ' ' + e.children[2].textContent.split(' ').at(-1)), notes: at[0].children[1].textContent,
         clear: boxes.every((x, i) => boxes.every((y, j) => j <= i || Math.abs(x.top - y.top) > 5 || x.right <= y.left)) };
     })()`;
     const all = await evaluate(every);
     await shot('think-every');
     await evaluate(endingsBack);
-    check(all.bands[0] === 'C major chord' && all.bands[1] === 'D♭ major chord' && all.bands[2] === 'G♭ major chords' && all.bands.length >= 7 && all.notes === 'C D E F G A B' && all.tags === 'start on' && all.clear, `think: every stretch has its scale's band, one chord or many: ${JSON.stringify(all)}`);
+    // Darkest: a half-diminished chord on Super Locrian, voiced without its 11
+    const half = await evaluate(`(() => {
+      const $ = (id) => document.getElementById(id), S = window.__driller.app.settings, D = window.__driller; window.__endingsWas = [S.preset, S.customChart, S.customKey, S.customPlay]; window.__exWas = $('exercise').value;
+      const dial = (v) => { $('thinkDial').value = v; $('thinkDial').dispatchEvent(new Event('change')); };
+      $('exercise').value = 'lh-rootless-4'; $('exercise').dispatchEvent(new Event('input'));
+      Object.assign(S, { customChart: '| Bm7b5 | E7 | Am7 | % |', customKey: 'Am', customPlay: 'default' }); $('preset').value = 'custom'; $('preset').dispatchEvent(new Event('input'));
+      const at = () => [document.querySelector('#chart button.sc').textContent, document.querySelector('#chart .kr-name').textContent, D.app.chart.segments[0].sym, D.app.shapeCache.voicings[0].some((m) => m % 12 === 4)].join();
+      const out = {}; dial('dark'); out.dark = at(); dial('darkest'); out.darkest = at();
+      document.querySelector('#chart button.think').click(); return out;
+    })()`);
+    await shot('think-superlocrian');
+    await evaluate(`(() => { const $ = (id) => document.getElementById(id); $('scalePick').hidden = true; $('thinkDial').value = 'mine'; $('thinkDial').dispatchEvent(new Event('change')); $('exercise').value = window.__exWas; $('exercise').dispatchEvent(new Event('input')); })()`);
+    await evaluate(endingsBack);
+    check(half.dark === 'Locrian ♮2,D mel. min,Bm7b5,true' && half.darkest === 'Super Locrian,C mel. min,Bm7b5(no11),false', `think: Darkest plays Super Locrian on a half-diminished chord, no 11 in its voicing: ${JSON.stringify(half)}`);
+    check(all.bands[0] === 'C major chord' && all.bands[1] === 'D♭ major chord' && all.bands[2] === 'G♭ major chords' && all.bands.length >= 7 && all.notes === 'C D E F G A B' && all.clear, `think: every stretch has its scale's band, one chord or many: ${JSON.stringify(all)}`);
     // Inside keeps a plain V into a minor chord plain; a run over it is still the chart's own scale, as it's graded
     const plainV = await evaluate(`(() => {
       const $ = (id) => document.getElementById(id), set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); }, out = {};
@@ -6198,7 +6219,23 @@ try {
       return out;
     })()`);
     check(windows.startsWith('Lydian,Phrygian,Dorian,Lydian ♭7 / '), `think: IV iii ii of B major before a Bm: ${windows}`);
-    check(/^B° triad from 3 \/ start on B \| .*C major.* \| Mixolydian$/.test(plainV.inside) && plainV.pick === 'mixolydian suggested, Inside' && plainV.run.startsWith('A♭m triad from ♭9 / start on A♭ | ') && plainV.run.includes('A♭ mel. min') && plainV.run.endsWith('Altered'), `think: Inside keeps G7 into Cm7 plain: ${JSON.stringify(plainV)}`);
+    check(/^B° triad from 3 \| .*C major.* \| Mixolydian$/.test(plainV.inside) && plainV.pick === 'mixolydian suggested, Inside' && plainV.run.startsWith('Fm7♭5 from ♭7 | ') && plainV.run.includes('A♭ mel. min') && plainV.run.endsWith('Altered'), `think: Inside keeps G7 into Cm7 plain: ${JSON.stringify(plainV)}`);
+    // two dominants a half step apart, there and back: one blues scale over both, on the tags and the card; not on Runs, nor Dark
+    const vamp = `(() => {
+      const $ = (id) => document.getElementById(id), S = window.__driller.app.settings, pop = $('scalePick'), out = {}; window.__endingsWas = [S.preset, S.customChart, S.customKey, S.customPlay];
+      const dial = (v) => { $('thinkDial').value = v; $('thinkDial').dispatchEvent(new Event('change')); }, tags = () => [...document.querySelectorAll('#chart .th-blues')].map((e) => e.textContent).join();
+      Object.assign(S, { customChart: '| Ab7 | A7 | Ab7 | A7 | Emaj7 | % | C#m7 | % |', customKey: 'B', customPlay: 'default' }); $('preset').value = 'custom'; $('preset').dispatchEvent(new Event('input'));
+      out.tags = tags(); dial('dark'); out.dark = tags(); dial('mine');
+      $('tabLines').click(); $('lineRuns').click(); out.runs = tags(); $('lineTargets').click(); $('tabComping').click();
+      document.querySelectorAll('#chart button.think')[1].click();
+      out.card = pop.querySelector('.th-one')?.textContent; out.tense = pop.querySelectorAll('.th-one .th-cells .tense').length; out.over = pop.scrollWidth - pop.clientWidth;
+      return out;
+    })()`;
+    const blues = await evaluate(vamp);
+    await shot('think-blues');
+    await evaluate(`document.getElementById('scalePick').hidden = true`);
+    await evaluate(endingsBack);
+    check(blues.tags === Array(4).fill('or A♭ blues').join() && !blues.dark && !blues.runs && blues.card?.includes('end on C♯, the 3rd of A7') && blues.tense === 2 && blues.over <= 0, `think: A♭7 and A7 there and back, one blues scale over both: ${JSON.stringify(blues)}`);
     // what the dial's settings mean: the i beside it opens a card, the setting in use lit, and closes it again
     const dialInfo = `(async () => {
       const $ = (id) => document.getElementById(id), pop = $('scalePick'), b = $('dialInfo'), out = {};

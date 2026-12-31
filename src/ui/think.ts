@@ -2,7 +2,7 @@
 // shows the working. Pure markup from core/think.
 import type { Chord } from '../core/chords';
 import { DIALS, dialRows, type Dial } from '../core/think';
-import type { KeyRun, Think, ThinkNote, ThinkShape, WayIn, WaysIn } from '../core/think';
+import type { KeyRun, OneBlues, Think, ThinkNote, ThinkShape, WayIn, WaysIn } from '../core/think';
 import { noteLbl, pretty } from './format';
 import { miniKeyboard } from './report';
 
@@ -23,12 +23,13 @@ const colourTag = (s: ThinkShape): string => {
     : `${pretty(s.sym)}${triad(s)} <small>${from(s)}<span class="tri">, for colour (${brings(s)})</span></small>`;
 };
 
-/** Under a chord's name, two phrases: what to play and where it starts ("Cm triad from b3"), and the note to start the scale on
- *  ("start on Eb"): the band above names the scale and its notes. */
-export function thinkTag(t: Think): { html: string; title: string } {
+/** Under a chord's name, what to play and where it starts ("Cm triad from b3"): the band above names the scale and its notes. Then
+ *  the one blues scale over the stretch, where there is one. */
+export function thinkTag(t: Think, blues?: OneBlues | null): { html: string; title: string } {
   return {
     html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
-      + (t.colour ? `<div class="th-colour">${colourTag(t.colour)}</div>` : '') + `<div class="th-scale"><small>start on</small> ${noteLbl(t.shape.root)}</div>`,
+      + (t.colour ? `<div class="th-colour">${colourTag(t.colour)}</div>` : '')
+      + (blues ? `<div class="th-blues"><small>or</small> ${noteLbl(blues.name)}</div>` : ''),
     title: 'Open the Think card: the notes, and the way into the next chord',
   };
 }
@@ -88,9 +89,9 @@ const READING: { title: string; by: string; url?: string; why: string }[] = [
 /** What each setting of the dial means, in a line and the rules it adds. */
 const DIAL_WORDS: Record<Dial, [string, string]> = {
   mine: ['Play the scale of the key you\'re in.', 'Dm7, G7 and Cmaj7 are all in C major, so play C major over all three. A plain dominant stays plain wherever it goes. Only one written with tension (E7♭9, E7alt) is altered: over it, play F melodic minor, the melodic minor scale a half step above the E.'],
-  colour: ['Swap the notes that clash.', 'A note clashes when it sits a half step above a chord tone: F over Cmaj7 rubs against the E. Major chords get the ♯11 for the 4th where it is a note of the key: in C, F and A♭ do, but C at home keeps its F, to pass through. Dominants get the ♯11 too, wherever they go. Only one written with tension (E7♭9, E7alt) is altered. Minor 7ths get the 6th for the ♭6, which rubs against the 5th. Half-diminished chords get the 9th for the ♭9, which rubs against the root.'],
+  colour: ['Swap the notes that clash.', 'A note clashes when it sits a half step above a chord tone: F over Cmaj7 rubs against the E. Major chords get the ♯11 for the 4th where it is a note of the key: in C, F and A♭ do, but C at home keeps its F, to pass through. Dominants get the ♯11 too, wherever they go. Only one written with tension (E7♭9, E7alt) is altered. Minor 7ths keep the key\'s own scale, so a long stretch in one key stays one scale. Half-diminished chords get the 9th for the ♭9, which rubs against the root.'],
   dark: ['Colourful, with more tension.', 'Every dominant is altered (♭9 ♯9 ♭13), wherever it goes: here the rub is wanted, as it pulls to the next chord. Major chords also get a ♯5.'],
-  darkest: ['Darker chords, too.', 'A minor 7th going up a 4th becomes an altered dominant (Gm7 → Cm7 turns G7alt), unless it is the II before a V. Held over several bars, only its last bar turns. The band plays the new chord. Major 7ths get a ♭6 (harmonic major): pass through it. Half-diminished chords get their ♭9 back.'],
+  darkest: ['Darker chords, too.', 'A minor 7th going up a 4th becomes an altered dominant (Gm7 → Cm7 turns G7alt), unless it is the II before a V. Held over several bars, only its last bar turns. The band plays the new chord. Major 7ths get a ♭6 (harmonic major): pass through it. Half-diminished chords get Super Locrian, the altered scale\'s notes: its E♭ over Bm7♭5 rubs against the D, so the voicings there leave out the 11, E.'],
 };
 
 /** The dial explained: each setting's rules, then every kind of chord at all three, the setting in use lit. */
@@ -108,8 +109,17 @@ function readingHtml(): string {
     + READING.map((r) => `<li>${r.url ? `<a href="${r.url}" target="_blank" rel="noopener">${r.title}</a>` : `<b>${r.title}</b>`} <span>${r.by.replace('&', '&amp;')}</span><p>${r.why}</p></li>`).join('') + '</ul></details>';
 }
 
+/** One blues scale over the whole stretch: its notes as they sit on this chord, and the note that lets the change show. */
+function bluesHtml(b: OneBlues, c: Chord): string {
+  const tense = new Set(b.notes.filter((n) => n.tense).map((n) => n.pc));
+  return `<section class="th-one"><h5>Or one scale over ${pretty(b.home)} and ${pretty(b.upper)}</h5><h4>${noteLbl(b.name)}</h4><p>${pretty(b.upper)} stands in for the V of ${pretty(b.home)}, so it all sits on ${pretty(b.home)}</p>`
+    + cells(b.notes, (n) => (tense.has(n.pc) ? 'tense' : n.pc === b.aim.pc ? 'in' : ''))
+    + (tense.size ? '<p class="th-key"><span class="tense">pass through, don\'t land</span></p>' : '')
+    + `<p class="th-same">To let the change show, end on ${noteLbl(b.aim.name)}, the 3rd of ${pretty(c.sym)}${b.aimIn ? '' : ' (not in the scale: add it)'}</p></section>`;
+}
+
 /** The card: the shape on the keys, the chord's scale with the shape's notes and the tense ones coloured, and the way into the next chord. */
-export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: boolean, run?: KeyRun | null, ways?: WaysIn, play = true): string {
+export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: boolean, run?: KeyRun | null, ways?: WaysIn, play = true, blues?: OneBlues | null): string {
   const shape = new Set(t.shape.notes.map((n) => n.pc)), colour = new Set(t.colour?.notes.map((n) => n.pc)), tense = new Set(t.mode.notes.filter((n) => n.tense).map((n) => n.pc));
   const cls = (n: ThinkNote) => [shape.has(n.pc) ? 'in' : '', colour.has(n.pc) ? 'colour' : '', t.colour && s11(t.colour) && n.label === '#11' ? 'star' : '', tense.has(n.pc) ? 'tense' : ''].join(' ').trim();
   const start = t.shape.label === 'R' ? 'from the root' : `from the ${deg(t.shape.label)}, ${t.shape.interval}`;
@@ -119,13 +129,13 @@ export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: bo
   const notes = [...t.mode.notes.slice(at), ...t.mode.notes.slice(0, at)];
   const same = !own && t.mode.name !== t.scale.name ? `<p class="th-same">From the chord's root it's ${root}</p>` : '';
   const [scaleName, scaleWhy] = own ? [root, '']
-    // the scale as the band names it, then the note to start on and what it's called from there
-    : [noteLbl(run && run.label !== t.scale.short ? run.label : t.scale.name), `start on ${noteLbl(t.shape.root)}, like the triad${also ? `. From there it's called ${noteLbl(also)}` : ''}. ${pretty(c.sym)} is the ${t.scale.step} chord of ${noteLbl(t.scale.name)}`];
+    // the scale as the band names it, then what it's called from the shape's root
+    : [noteLbl(run && run.label !== t.scale.short ? run.label : t.scale.name), `${pretty(c.sym)} is its ${t.scale.step} chord${also ? `. From ${noteLbl(t.shape.root)} it's called ${noteLbl(also)}` : ''}`];
   return `<div class="th-card${ways ? ' two' : ''}"><div><section><h5>Aim for, in your lines</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
     + (t.colour ? `<section>${s11(t.colour) ? `<h5>For colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}. It holds the ♯11, ${noteLbl(s11(t.colour)!)}</p>`
       : `<h5>Or, for colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}: ${brings(t.colour)}. The one to voice over a shell, which has the 3rd</p>`}${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')
     + `<section><h5>Play this scale</h5><h4>${scaleName}</h4>${scaleWhy && `<p>${scaleWhy}</p>`}${cells(notes, cls)}`
-    + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}: aim for (${degs(t.shape)})</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)}: for colour (${degs(t.colour)})</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section></div><div>`
+    + `<p class="th-key"><span class="in">${pretty(t.shape.sym)}: aim for (${degs(t.shape)})</span>${t.colour ? `<span class="colour">${pretty(t.colour.sym)}: for colour (${degs(t.colour)})</span>` : ''}${tense.size ? '<span class="tense">pass through, don\'t land</span>' : ''}</p>${same}</section>${blues ? bluesHtml(blues, c) : ''}</div><div>`
     + (next && t.moves.length ? `<section><h5>Then, into ${pretty(next.sym)}</h5><div class="th-moves">${t.moves.map((m) =>
       `<span><b>${noteLbl(m.from.name)}</b> ${m.by === 0 ? 'stays' : `${m.by < 0 ? '↘' : '↗'} <b>${noteLbl(m.to.name)}</b>`} <i>${deg(m.to.label)}</i></span>`).join('')}</div></section>` : '')
     + (next && ways ? waysHtml(ways, next, play, piano) : '') + '</div></div>' + readingHtml();

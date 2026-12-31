@@ -115,12 +115,12 @@ function secondaryTo(chart: Chart, i: number, key: Key): string | null {
 
 /**
  * A chord's degree with what it does where that's in another key for a moment: a secondary dominant V/V, the ii before
- * it ii/V, and, where that ii is the key's own chord too, both (`full`: vi = ii/V). `short` is the function alone.
+ * it ii/V, and, where that ii is the key's own chord too, both (`full`: vi = ii/V). `short` is the function alone, `own` the degree in the key alone ('' for one only borrowed: V/V).
  */
-export function chordRole(chart: Chart, i: number, key: Key): { full: string; short: string } {
+export function chordRole(chart: Chart, i: number, key: Key): { full: string; short: string; own: string } {
   const c = chart.segments[i]!.chord, own = chordDegree(c, key.tonic);
   const to = secondaryTo(chart, i, key);
-  if (to) return { full: `V/${to}`, short: `V/${to}` };
+  if (to) return { full: `V/${to}`, short: `V/${to}`, own: '' };
   if (!c.nc && isTwo(c)) {
     const segs = chart.segments, n = segs.length;
     let j = (i + 1) % n;
@@ -128,10 +128,10 @@ export function chordRole(chart: Chart, i: number, key: Key): { full: string; sh
     const of = j !== i && upFourth(c, segs[j]!.chord) ? secondaryTo(chart, j, key) : null;
     if (of) {
       const short = `${c.type === 'm7b5' ? 'iiø' : 'ii'}/${of}`;
-      return { full: OWN_MINOR[key.minor ? 'minor' : 'major'].includes(own) ? `${own} = ${short}` : short, short };
+      return OWN_MINOR[key.minor ? 'minor' : 'major'].includes(own) ? { full: `${own} = ${short}`, short, own } : { full: short, short, own: '' };
     }
   }
-  return { full: own, short: own };
+  return { full: own, short: own, own };
 }
 
 /** Spell `note`, written in a chart in `from`, as it is in `to`: by its scale degree, so Db7 in F becomes Gb7 in Bb. */

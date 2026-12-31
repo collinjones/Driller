@@ -195,7 +195,7 @@ export function writtenColours(c: Chord): number[] {
  */
 export function wantedColours(c: Chord): number[] {
   const want = writtenColours(c);
-  return c.type === 'm7b5' && !want.includes(5) ? [...want, 5] : want;
+  return c.type === 'm7b5' && !c.no11 && !want.includes(5) ? [...want, 5] : want;
 }
 
 /**

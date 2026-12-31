@@ -37,7 +37,7 @@ export function rootlessColors(c: Chord): { ninths: number[]; fifths: number[] }
     case 'm7': return { ninths: [2], fifths: [...(c.flags.n11 ? [5] : []), ...(c.flags.n13 ? [9] : []), 7] };
     case '6': case 'm6': return { ninths: [2], fifths: [7] };
     // the 11 is the half-diminished chord's tension: every voicing holds it (b3 11 b5 b7, Bm7b5: D E F A)
-    case 'm7b5': return { ninths: [5], fifths: [6] };
+    case 'm7b5': return { ninths: [c.no11 ? 0 : 5], fifths: [6] };
     case 'dim7': return { ninths: [0], fifths: [6] };
     case 'aug': return { ninths: [2], fifths: [8] };
     case '7':
@@ -62,6 +62,7 @@ export function rootlessColors(c: Chord): { ninths: number[]; fifths: number[] }
  */
 export function rootlessShapes(c: Chord): Shape[] {
   if (c.type === 'dim7') return closeShapes(c, 4);
+  if (c.no11) return [{ name: 'A', rels: [3, 6, 10, 0], primary: true }, { name: 'B', rels: [10, 0, 3, 6], primary: true }]; // the root for the 11
   if (c.type === 'm7b5') return [{ name: 'A', rels: [3, 5, 6, 10], primary: true }, { name: 'B', rels: [10, 3, 5, 6], primary: true }];
   const { ninths, fifths } = rootlessColors(c);
   const out: Shape[] = [];
@@ -126,7 +127,7 @@ export function chordScale(c: Chord): ChordScale {
     case '6': return { tones: [0, 2, 4, 7, 9], odd: [] };
     case 'm7': return { tones: [0, 2, 3, 5, 7, 9, 10], odd: [] };
     case 'm6': case 'mMaj7': return { tones: [0, 2, 3, 5, 7, 9, 11], odd: [] };
-    case 'm7b5': return { tones: [0, 3, 5, 6, 8, 10], odd: [2] };
+    case 'm7b5': return c.no11 ? { tones: [0, 3, 6, 8, 10], odd: [1] } : { tones: [0, 3, 5, 6, 8, 10], odd: [2] };
     case 'dim7': return { tones: [0, 2, 3, 5, 6, 8, 9, 11], odd: [] };
     case 'aug': case '7#5': return { tones: [0, 2, 4, 6, 8, 10], odd: [] };
     case '7': {
@@ -177,6 +178,8 @@ export function stackShapes(c: Chord, stacks: Stack[]): Shape[] {
 export function fallbackShapes(c: Chord, size: number): Shape[] {
   if (size <= 4) return closeShapes(c, size);
   if (c.type === 'dim7') return inversions([0, 2, 3, 6, 9]).map((rels) => ({ name: '', rels, primary: true })); // with the 9 (whole-half)
+  // no 11 to give: the root under b3 b5 b13 b7, the b13 never on top (heard as a dominant's root)
+  if (c.no11) return inversions([3, 6, 8, 10]).filter((r) => r[3] !== 8).map((rels) => ({ name: 'root + rootless', rels: [0, ...rels], primary: true }));
   return closeShapes(c, 4).filter((sh) => !sh.rels.includes(0)).map((sh) => ({ ...sh, name: 'root + rootless', rels: [0, ...sh.rels] }));
 }
 
@@ -292,7 +295,7 @@ export function biteShapes(c: Chord): Shape[] {
   switch (c.type) {
     case 'maj7': case '6': return S([11, 0, 4]);
     case 'm7': case 'm6': case 'mMaj7': return S([2, 3, 7]);
-    case 'm7b5': return S([5, 6, 10]);
+    case 'm7b5': return c.no11 ? [{ name: 'whole step + 3rd', rels: [10, 0, 3], primary: true, gaps: [0, 0] }] : S([5, 6, 10]);
     case 'dim7': return S([2, 3, 6]);
     case 'aug': case '7#5': return S([3, 4, 8]);
     case '7':
@@ -536,7 +539,7 @@ const whole = (shapes: Shape[], size: number) => shapes.filter((sh) => sh.rels.l
 export function spreadShapes(c: Chord): Shape[] {
   if (c.type === 'dim7') return fallbackShapes(c, 5);
   const { ninths: n9, fifths } = rootlessColors(c);
-  const ninths = c.type === 'm7b5' ? [5, 8, 2] : n9.filter((n) => n !== 0);
+  const ninths = c.type === 'm7b5' ? (c.no11 ? [8] : [5, 8, 2]) : n9.filter((n) => n !== 0);
   const out: Shape[] = [];
   for (const n of ninths) {
     for (const f of fifths) {
@@ -663,7 +666,7 @@ export function sixShapes(c: Chord): Shape[] {
     barron([0, 7, 2, 3, c.seventh, 5], 'stacked 5ths');
     if (c.flags.n13) spread([0, 7], [3, c.seventh, 2, 9], 'R·5 spread (13)', true); // a written 13: Barron has none
   } else if (c.type === 'm7b5') {
-    spread([0, 6, 10], [3, 5, 8], 'R·♭5·7 spread', true);
+    if (!c.no11) spread([0, 6, 10], [3, 5, 8], 'R·♭5·7 spread', true);
   } else if (c.type === 'maj7' && c.fifths.includes(7)) {
     barron([0, 7, 2, 4, 11, 6], 'stacked 5ths (lydian)');
     if (c.flags.n13) spread([0, 7], [4, 11, 2, 9], 'R·5 spread (13)', true);
@@ -705,6 +708,7 @@ function neoSets(c: Chord): NeoSet[] | null {
         ...(c.type === 'm6' ? [] : [{ name: 'dorian 13', rels: [c.third, c.seventh, 2, 9], odd: f.n13 ? 0 : 2 }]),
       ];
     case 'm7b5':
+      if (c.no11) return null;
       return [{ name: 'ø11', rels: [3, 6, 10, 5], odd: 0 }]; // the 11 is its tension (Bm7♭5: D F A E)
     case 'maj7':
       return [

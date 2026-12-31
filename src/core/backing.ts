@@ -53,7 +53,7 @@ const BASS_LOW = 28;
 export function voicing(chord: Chord): number[] {
   let rels: number[];
   if (chord.type === 'dim7') rels = [0, 3, 6, 9];
-  else if (chord.type === 'm7b5') rels = [3, 6, 10, 5];
+  else if (chord.type === 'm7b5') rels = [3, 6, 10, chord.no11 ? 0 : 5];
   else if (chord.third === 5) rels = [5, 10, 2, 7];
   else if (chord.dominant) {
     if (chord.flags.alt) rels = [4, 10, 3, 8];

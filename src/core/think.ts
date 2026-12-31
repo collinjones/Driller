@@ -1,5 +1,5 @@
 // Think: a chord renamed as a shape already known. Drop the root (the bass has it) and see what is left: over Dm7, F
-// major, which starts on the chord's b3; over G7, B diminished, on its 3rd; over G7alt, A flat minor, on its b9. The chord's scale goes back to the parent it is
+// major, which starts on the chord's b3; over G7, B diminished, on its 3rd; over G7alt, F half-diminished, on its b7. The chord's scale goes back to the parent it is
 // a mode of (Dm7, G7 and Cmaj7: the II, V and I of C major). Each comes with how it was reached: where it starts over the chord, what each of its notes
 // is there, which of the notes between the chord tones can be held (open) and which want to move (tense), and where
 // the shape's notes go in the next chord. Pure data; `ui/think` draws it.
@@ -33,7 +33,7 @@ const FAMILIES: Record<Family, { scale: string; name: string; short: string }> =
 /** Each mode's parent: the family, and how far up from the chord's root its tonic is. Not here (diminished, whole tone): no parent. */
 const PARENT: Record<string, [number, Family]> = {
   ionian: [0, 'major'], dorian: [10, 'major'], phrygian: [8, 'major'], lydian: [7, 'major'], mixolydian: [5, 'major'], aeolian: [3, 'major'], locrian: [1, 'major'],
-  'melodic-minor': [0, 'melodic'], 'lydian-aug': [9, 'melodic'], 'lydian-dom': [7, 'melodic'], 'mixolydian-b13': [5, 'melodic'], 'locrian-2': [3, 'melodic'], altered: [1, 'melodic'],
+  'melodic-minor': [0, 'melodic'], 'lydian-aug': [9, 'melodic'], 'lydian-dom': [7, 'melodic'], 'mixolydian-b13': [5, 'melodic'], 'locrian-2': [3, 'melodic'], altered: [1, 'melodic'], 'super-locrian': [1, 'melodic'],
   'harmonic-minor': [0, 'harmonic'], 'phrygian-dom': [5, 'harmonic'], 'harmonic-major': [0, 'harmonicMajor'],
 };
 /** Modes that are also a familiar scale from the shape's own root, so shape and scale start on one note. */
@@ -65,7 +65,7 @@ function shapeOf(c: Chord, scale: Scale): [number, ShapeKind] {
   if (c.type === 'aug') return [0, 'aug'];
   if (c.dominant) {
     if (c.third === 5) return [10, has(1) ? 'minor' : 'major']; // sus: b7 9 11
-    if (scale.id === 'altered') return [1, 'minor']; // b9 3 b13
+    if (scale.id === 'altered') return [10, 'm7b5']; // b7 b9 3 b13: the minor triad on the b9 with the b7 under it, as without it there's no tritone and it sounds like that minor chord
     if (has(1)) return [1, 'dim7']; // b9 3 5 b7
     if (c.fifths.includes(8) || !has(7)) return [0, 'aug'];
     return [4, 'dim']; // 3 5 b7
@@ -102,6 +102,8 @@ function buildShape(c: Chord, at: number, kind: ShapeKind, ownNames = false): Th
     const n = noteOver(mod(at + semis, 12), c);
     return respelled || ownNames ? { ...n, name: spell(own, deg, semis) } : n;
   });
+  // over an altered chord, no Fb, Cb or Bbb among them: Gb A C E over Ab7alt
+  if (kind === 'm7b5' && c.dominant) for (const n of notes) n.name = everyday(n.name, true);
   return { ...start, kind, sym: start.root + def.suffix, name: `${start.root}${kind === '7b9' ? '' : ' '}${def.name}`, notes };
 }
 
@@ -136,8 +138,8 @@ export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial, raise: bool
   const dark = dial === 'dark' || dial === 'darkest';
   let id: string | undefined;
   if (major) id = !dark && !altered && !raise ? undefined : !dark || altered ? 'lydian' : dial === 'darkest' && c.type === 'maj7' ? 'harmonic-major' : 'lydian-aug';
-  else if (c.type === 'm7b5') id = dial === 'darkest' ? 'locrian' : 'locrian-2';
-  else if (c.type === 'm7') id = 'dorian';
+  else if (c.type === 'm7b5') id = dial !== 'darkest' ? 'locrian-2' : c.flags.n11 ? 'locrian' : 'super-locrian'; // a written 11 isn't in it
+  // a minor 7th keeps the chart's scale, its key's own (Dorian on a ii or at home, Aeolian on a vi, Phrygian on a iii): Dorian on each broke up long stretches of one key
   else if (c.type === '7' && c.third === 4) id = dark ? 'altered' : 'lydian-dom'; // Colourful into a minor chord too; one written altered doesn't fit it, and stays
   const scale = id ? getScale(id) : null;
   if (!scale || (c.bass && !scale.rels.includes(mod(c.bass.pc - c.root.pc, 12)))) return choice.scale;
@@ -147,9 +149,11 @@ export function dialScale(c: Chord, choice: ScaleChoice, dial: Dial, raise: bool
 /**
  * A plain chord with the dial's scale written into it, for the band's piano to voice: G7 on Lydian dominant is G7#11, on
  * altered G7alt; Cmaj7 on Lydian Cmaj7#11, on Lydian augmented Cmaj7#5. One with colours of its own stays, and so does one
- * whose plain voicing already keeps to the scale (minor 7ths, half-diminished, harmonic major).
+ * whose plain voicing already keeps to the scale (minor 7ths, harmonic major). A half-diminished chord on Super Locrian
+ * loses its 11, a half step over the scale's 4: Bm7b5(no11).
  */
 export function dialChord(c: Chord, scale: Scale): Chord {
+  if (scale.id === 'super-locrian' && c.type === 'm7b5' && !c.no11) return { ...parseChord(c.sym.replace(/(\/.*)?$/, '(no11)$1')), ...(c.form && { form: c.form }) };
   const { n9: _n9, ...colours } = c.flags;
   if (c.nc || c.fifths.length !== 1 || c.fifths[0] !== 7 || Object.values(colours).some(Boolean)) return c;
   const q = c.type === '7' && c.third === 4 ? ({ 'lydian-dom': '7#11', altered: '7alt' } as Record<string, string>)[scale.id]
@@ -211,6 +215,49 @@ export function keyRuns(chart: Chart, thinks: Think[]): (KeyRun | null)[] {
   return out;
 }
 
+/** One blues scale over a stretch, as it sits on one of its chords. */
+export interface OneBlues { /** Ab blues */ name: string; notes: GapNote[]; /** The chord's 3rd, to end a phrase on: what tells the chords apart. */ aim: ThinkNote; /** The 3rd is one of the scale's notes. */ aimIn: boolean; /** The two chords, the lower (home) first. */ home: string; upper: string }
+const BLUES: [number, number][] = [[0, 1], [3, 3], [5, 4], [6, 4], [7, 5], [10, 7]];
+
+/**
+ * Two dominants a half step apart, there and back (Ab7 A7 Ab7, Windows): the upper is the tritone sub of the lower's V, so the
+ * lower is home and its blues scale covers both: on the upper 9 3 11 #11 13, and its major 7th, the one real clash. For each
+ * segment, that scale, or null. Not on Dark or Darkest, nor a chord with a b9 or b13: the upper's 9 and 13 would clash.
+ */
+export function bluesOver(chart: Chart, dial: Dial): (OneBlues | null)[] {
+  const segs = chart.segments, out: (OneBlues | null)[] = segs.map(() => null);
+  if (dial === 'dark' || dial === 'darkest') return out;
+  const plain = (c: Chord) => !c.nc && c.type === '7' && c.third === 4 && !c.flags.alt && !c.flags.b9 && !c.flags.b13;
+  for (let a = 0; a < segs.length;) {
+    // the longest stretch from here on two roots a half step apart, and how often it changes between them
+    const first = segs[a]!.chord;
+    let b = a, changes = 0, other: Chord | undefined;
+    while (plain(first) && b + 1 < segs.length) {
+      const c = segs[b + 1]!.chord, pc = c.root.pc;
+      if (!plain(c)) break;
+      if (pc !== first.root.pc) {
+        if (other ? pc !== other.root.pc : ![1, 11].includes(mod(pc - first.root.pc, 12))) break;
+        other ??= c;
+      }
+      if (pc !== segs[b]!.chord.root.pc) changes++;
+      b++;
+    }
+    if (!other || changes < 2) { a++; continue; }
+    const [home, upper] = mod(other.root.pc - first.root.pc, 12) === 1 ? [first, other] : [other, first];
+    for (let i = a; i <= b; i++) {
+      const c = segs[i]!.chord, over = c.root.pc === upper.root.pc;
+      const notes = BLUES.map(([r, deg]): GapNote => {
+        const n = noteOver(mod(home.root.pc + r - c.root.pc, 12), c);
+        return { ...n, name: spell(home.root, deg, r), tense: over && (r === 0 || r === 6) }; // the upper's major 7th and 4th
+      });
+      const third = c.members.find((m) => m.role === 'third')!, pc = mod(c.root.pc + third.semis, 12);
+      out[i] = { name: `${home.root.name} blues`, notes, aim: { pc, name: third.name, label: third.label }, aimIn: notes.some((n) => n.pc === pc), home: home.sym, upper: upper.sym };
+    }
+    a = b + 1;
+  }
+  return out;
+}
+
 export function thinkOf(c: Chord, scale: Scale, next?: Chord, key?: KeyContext, dial: Dial = 'mine'): Think {
   const [at, kind] = shapeOf(c, scale);
   const shape = buildShape(c, at, kind);
@@ -249,6 +296,7 @@ export function thinkOf(c: Chord, scale: Scale, next?: Chord, key?: KeyContext, 
   const tones = new Set(c.members.map((m) => mod(m.semis, 12)));
   const all = scale.rels.map((r): GapNote => ({
     ...noteOver(r, c),
+    ...(scale.id === 'super-locrian' && r === 4 && { name: spell(c.root, 4, 4), label: 'b11' }), // not a major 3rd: the chord has its b3
     // a half step over a chord tone; a dominant's altered notes; the 3rd of a sus chord, which undoes it
     tense: !tones.has(r) && !NO_AVOID.has(scale.id) && (tones.has(mod(r - 1, 12)) || (c.dominant && [1, 3, 8].includes(r)) || (c.third === 5 && r === 4)),
   }));

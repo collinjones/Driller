@@ -27,6 +27,7 @@ export const SCALES: Scale[] = [
   S('mixolydian', 'Mixolydian', [0, 2, 4, 5, 7, 9, 10]),
   S('aeolian', 'Aeolian (natural minor)', [0, 2, 3, 5, 7, 8, 10]),
   S('locrian', 'Locrian', [0, 1, 3, 5, 6, 8, 10]),
+  S('super-locrian', 'Super Locrian', [0, 1, 3, 4, 6, 8, 10]), // altered's notes, spelled over a half-diminished chord
   S('melodic-minor', 'Melodic minor', [0, 2, 3, 5, 7, 9, 11]),
   S('harmonic-minor', 'Harmonic minor', [0, 2, 3, 5, 7, 8, 11]),
   S('harmonic-major', 'Harmonic major', [0, 2, 4, 5, 7, 8, 11]),
@@ -73,6 +74,7 @@ export const scalePcs = (scale: Scale, chord: Chord): number[] => scale.rels.map
  */
 export function fits(scale: Scale, c: Chord): boolean {
   const has = (r: number) => scale.rels.includes(mod(r, 12));
+  if (scale.id === (c.type === 'm7b5' ? 'altered' : 'super-locrian')) return false; // the same notes: one name for each kind of chord
   if (!has(c.third) || !has(c.seventh)) return false;
   const plainDom = c.type === '7' && c.third === 4 && c.fifths.length === 1 && c.fifths[0] === 7 && !Object.values(c.flags).some(Boolean);
   const f = c.flags;
@@ -133,7 +135,7 @@ function qualityScale(c: Chord, ctx: { next?: Chord; key?: KeyContext }): string
       if (key && !key.minor && rel === 9) return 'aeolian';
       return 'dorian';
     }
-    case 'm7b5': return 'locrian';
+    case 'm7b5': return c.no11 ? 'super-locrian' : 'locrian';
     case 'dim7': return 'whole-half';
     case 'aug': case '7#5': return 'whole-tone';
     case '7': {
@@ -244,7 +246,7 @@ export function chartScales(chart: Chart, picks: ScalePicks = {}, home?: KeyCont
  */
 const PENTATONIC_AT: Record<string, number> = {
   ionian: 7, dorian: 5, phrygian: 3, lydian: 2, mixolydian: 0, aeolian: 10, locrian: 8,
-  'melodic-minor': 5, 'lydian-aug': 2, 'lydian-dom': 0, 'mixolydian-b13': 10, 'locrian-2': 8, altered: 6,
+  'melodic-minor': 5, 'lydian-aug': 2, 'lydian-dom': 0, 'mixolydian-b13': 10, 'locrian-2': 8, altered: 6, 'super-locrian': 6,
 };
 
 /** A pentatonic's everyday name, for one the chord would spell oddly (C# over G7alt: Db). */
