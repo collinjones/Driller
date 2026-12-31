@@ -175,7 +175,7 @@ export function gradedRules(i: GradedInput): GradedRule[] {
   if (i.dial) {
     out.push({
       id: 'dial', icon: 'spark', source: 'chart', tier: 'pref', label: 'Think dial', text: `${i.dial.name}, ${s(i.dial.changed, 'chord')} coloured`, short: i.dial.name,
-      detail: 'Think\'s dial writes its scale\'s colours into plain chords (G7♯11, G7alt): you voice the chord shown. Inside leaves them as written.',
+      detail: 'Think\'s dial writes its scale\'s colours into plain chords (G7♯11, G7alt): you voice the chord shown. Inside changes only a dominant going to a minor chord (G7♭9♭13).',
     });
   }
   if (i.tension) {

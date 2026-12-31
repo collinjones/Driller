@@ -61,7 +61,8 @@ export function initTips(doc: Document = document): void {
     if (el && el !== on) show(el);
     else if (!el && on) hide();
   });
-  doc.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hide(); }); // left the window
+  // left the window; or a finger lifted, which leaves a data-tip-hold element's card up till a tap elsewhere
+  doc.addEventListener('pointerout', (e) => { if (!e.relatedTarget && !(e.pointerType === 'touch' && on?.hasAttribute('data-tip-hold'))) hide(); });
   // a click elsewhere puts the card away; on an element marked data-tip-stay (a ribbon that plays on a click) it stays
   doc.addEventListener('pointerdown', (e) => { if (!(on?.hasAttribute('data-tip-stay') && on.contains(e.target as Node))) hide(); });
   doc.addEventListener('scroll', hide, true);

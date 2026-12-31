@@ -20,7 +20,7 @@ import { fitWords, movedWords, joinWords, pieceHead, pieceLabel, pieceWords } fr
 import { keepCells, pieceCells, WORDS, type Piece, type Stitched } from '../core/stitch';
 import type { SoloEvent } from '../core/soloGrader';
 import type { RunEvent } from '../core/runGrader';
-import { bluesOver, dialChart, dialChord, DIALS, dialScale, keyRuns, raises, waysInto, thinkOf, type Dial, type Think } from '../core/think';
+import { bluesOver, dialChart, DIALS, dialScale, voicedChord, keyRuns, raises, scaleStart, waysInto, thinkOf, type Dial, type Think } from '../core/think';
 import { dialCard, heardWay, thinkCard, thinkTag, wayKeyboard } from './think';
 import { chartScales, getScale, localKey, nextChord, pickScale, scaleLabels, scaleNames, scalesFor, shortName, type KeyContext, type Scale, type ScaleChoice, runScale } from '../core/scales';
 import { bassPc, describe, parseChord, spellIn, type Chord } from '../core/chords';
@@ -1484,7 +1484,7 @@ export class App {
   /** Where the dial's colours could be voiced and graded: Comping, and the left hand under Together's Targets. */
   private dialDrill(): string | null {
     const s = this.settings;
-    if (!s.chartThink || s.thinkDial === 'mine') return null;
+    if (!s.chartThink || (s.thinkDial === 'mine' && (this.path?.activeLesson || this.lessons?.activeLesson))) return null; // a lesson's chords are its own
     return s.mode === 'comping' ? s.exercise : s.mode === 'together' && !runsOn(s) && !soloOn(s) ? s.togetherLh : null;
   }
 
@@ -1496,7 +1496,14 @@ export class App {
 
   /** What Think's dial does to the chart's chords now: another value, another chart. */
   private dialKey(): string {
-    return `${this.darkOn() ? 'swaps' : ''} ${this.dialOn() ? this.settings.thinkDial : ''}`;
+    const on = this.dialOn() && (this.settings.thinkDial !== 'mine' || this.insideColours());
+    return `${this.darkOn() ? 'swaps' : ''} ${on ? this.settings.thinkDial : ''}`;
+  }
+
+  /** Whether Inside changes a chord here: a plain dominant into a minor one. */
+  private insideColours(): boolean {
+    const chart = this.chart && (this.undialled.get(this.chart) ?? this.chart);
+    return !!chart && dialChart(chart, this.scaleChoices(chart), 'mine', this.homeKey()) !== chart;
   }
 
   /** The whole chart with Darkest's altered chords in, but where the player picked a scale for the chord as written. */
@@ -1505,13 +1512,13 @@ export class App {
     return darken(full, { loop: chorusCount(s) > 1, ...(picks && { keep: chartScales(full, picks).map((x) => x.overridden) }) });
   }
 
-  /** What the band's piano voices: with Think on, each chord in the dial's colours, as the dial is now. Inside, a run or a solo: the chart's. */
+  /** What the band's piano voices: with Think on, each chord in the dial's colours, as the dial is now. A run, a solo or a bass line on Inside: the chart's. */
   private bandChords(chart: Chart): (seg: Segment) => Chord {
     const made = new Map<Dial, Chord[]>(); // worked out once a setting: the scales can't be picked anew while playing
     return (seg) => {
       const s = this.settings, dial = s.thinkDial;
-      if (!s.chartThink || dial === 'mine' || runsOn(s) || soloOn(s)) return seg.chord;
-      if (!made.has(dial)) { const choices = this.scaleChoices(chart); made.set(dial, chart.segments.map((x, i) => dialChord(x.chord, this.dialled(chart, i, choices[i]!)))); }
+      if (!s.chartThink || runsOn(s) || soloOn(s) || (dial === 'mine' && this.chartsOwn())) return seg.chord;
+      if (!made.has(dial)) { const choices = this.scaleChoices(chart); const c = this.undialled.get(chart) ?? chart; made.set(dial, chart.segments.map((x, i) => voicedChord(x.chord, choices[i]!, dial, raises(c, i, this.homeKey())))); }
       return made.get(dial)![seg.index] ?? seg.chord;
     };
   }
@@ -2285,13 +2292,13 @@ export class App {
     $('thinkBtn').setAttribute('aria-pressed', String(this.settings.chartThink));
     $('thinkDial').hidden = $('thinkBtn').hidden || !this.settings.chartThink;
     $('dialInfo').hidden = $('thinkDial').hidden;
-    $('dialNote').hidden = !this.dialDrill() || this.dialOn();
+    $('dialNote').hidden = !this.dialDrill() || this.dialOn() || this.settings.thinkDial === 'mine';
     $<HTMLSelectElement>('thinkDial').value = this.settings.thinkDial;
     const choices = this.settings.chartThink ? this.scaleChoices(c) : null;
     const thinks = choices?.map((_, i) => this.thinkAt(c, i, choices));
     const keys = thinks && keyRuns(c, thinks);
     const blues = thinks && this.bluesAt(c);
-    const think = thinks ? (i: number) => thinkTag(thinks[i]!, blues?.[i]) : undefined;
+    const think = thinks ? (i: number) => thinkTag(thinks[i]!, blues?.[i], scaleStart(c.segments[i]!.chord, thinks[i]!, keys?.[i])) : undefined;
     const degree = (i: number) => {
       const key = this.songKeyAt(c.segments[i]!.bar);
       return key ? chordRole(c, i, key) : { full: '', short: '', own: '' };
@@ -2369,7 +2376,7 @@ export class App {
     // what each chord gets with nothing picked: the dial's scale where the mode follows it, else the chart's
     const unpicked = (j: number) => this.modeShown(chart, j, { ...choices[j]!, scale: getScale(choices[j]!.suggested), overridden: false });
     const base = unpicked(i), dial = base.id === ch.suggested ? '' : DIALS.find((d) => d.id === this.settings.thinkDial)!.name;
-    const inside = dialScale(seg.chord, { ...ch, scale: getScale(ch.suggested), overridden: false }, 'mine', false).id;
+    const inside = dialScale(seg.chord, { ...ch, scale: getScale(ch.suggested), overridden: false }, 'mine', raises(this.undialled.get(chart) ?? chart, i, this.homeKey())).id;
     // the dial's first, though it bends the chord (Lydian augmented over a plain maj7)
     const list = [base, ...scalesFor(seg.chord, ch.suggested).filter((sc) => sc !== base)];
     if (!list.includes(shown)) list.push(shown);
@@ -3249,7 +3256,7 @@ export class App {
     if (s.mode !== 'lines' && s.mode !== 'comping' && s.mode !== 'together') return null;
     return {
       mode: s.mode, drill: s.exercise, lh: s.togetherLh, preset: s.preset, key: s.key, tempo: s.tempo, choruses: chorusCount(s), hints: s.hints,
-      reharm: { sus: s.sus, tension: s.tension, secondary: s.secondary || this.darkOn() || this.dialOn(), minorIv: s.minorIv, domSub: s.domSub, approach: s.approach },
+      reharm: { sus: s.sus, tension: s.tension, secondary: s.secondary || this.darkOn() || (this.dialOn() && s.thinkDial !== 'mine'), minorIv: s.minorIv, domSub: s.domSub, approach: s.approach },
       run: { notes: s.runNotes, turn: s.runTurn },
       feel: s.feel, loop: this.activeLoop() !== null, fromTop: startBeat === 0, stopGo: s.mode === 'comping' && s.stopGo,
     };
@@ -3261,6 +3268,7 @@ export class App {
     const u = l.setup;
     if (u.mode !== 'lines') this.settings.thinkDial = 'mine'; // a lesson's chords are its own
     else if (this.settings.thinkDial === 'darkest') this.settings.thinkDial = 'dark';
+    queueMicrotask(() => this.refreshChart()); // once it's the active one (a path's step is set after this), its chords as written
     const set = (id: string, v: string) => { const el = $<HTMLSelectElement>(id); el.value = v; el.dispatchEvent(new Event('input')); };
     $({ lines: 'tabLines', comping: 'tabComping', together: 'tabTogether' }[u.mode]).click();
     if (u.mode === 'lines' || u.mode === 'together') $(isRunDrill(u.drill) ? 'lineRuns' : isSoloDrill(u.drill) ? 'lineSolo' : 'lineTargets').click();
@@ -5066,7 +5074,7 @@ export class App {
       tension: comping ? { on: s.tension, matters, split } : null,
       approach: comping ? { id: s.approach, added: chart?.segments.filter((g) => g.added === 'approach').length ?? 0 } : null,
       subs: comping ? { on: hasSubs(this.subOpts()) || this.darkOn(), swapped: chart?.segments.filter((g) => g.added === 'sub' || g.added === 'dark').length ?? 0 } : null,
-      dial: this.dialOn() ? { name: DIALS.find((d) => d.id === s.thinkDial)!.name, changed: chart?.segments.filter((g) => g.added === 'dial').length ?? 0 } : null,
+      dial: this.dialOn() && (s.thinkDial !== 'mine' || chart?.segments.some((g) => g.added === 'dial')) ? { name: DIALS.find((d) => d.id === s.thinkDial)!.name, changed: chart?.segments.filter((g) => g.added === 'dial').length ?? 0 } : null,
       exceptions: chartExceptions(chords, drill.strict ?? drill, range).length,
       locked: !!this.session,
       strictness: strictnessFor(s, id),

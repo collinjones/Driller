@@ -1,5 +1,6 @@
 // The chart grid: bars, chord names, one mark per graded beat, current-position highlight.
 import type { KeyRun } from '../core/think';
+import { moveText, shortBand } from './think';
 import { barGroups, pageBars, pageBeat, type Bar, type Chart } from '../core/chart';
 import { noteLbl, pretty } from './format';
 import { fillIcons } from './icons';
@@ -96,10 +97,13 @@ export class ChartView {
   onBarShift: ((bar: number) => void) | null = null;
 
   constructor(private el: HTMLElement) {
+    let width = 0;
+    new ResizeObserver(() => { if (el.clientWidth !== width) { width = el.clientWidth; this.fitBands(); } }).observe(el);
     // the whole tile answers for the chord label above the pointer
     // (found from the point, not the event's target: a finger's events all go to where it first touched)
     const labelAt = (x: number, y: number): HTMLElement | null => {
-      const tile = document.elementFromPoint(x, y)?.closest('.bar');
+      const at = document.elementFromPoint(x, y), tile = at?.closest('.bar');
+      if (at?.closest('.keyrun i.on')) return null; // Think's band shows its notes, and starts nothing
       if (!tile || !el.contains(tile)) return null;
       return [...tile.querySelectorAll<HTMLElement>('.chords span')].find((s) => {
         const r = s.getBoundingClientRect();
@@ -191,6 +195,7 @@ export class ChartView {
       const rib = (e.target as HTMLElement).closest<HTMLElement>('.stitches .st[data-piece], .stwords .sw[data-piece]');
       if (rib) { this.touchPick = null; if (!rib.classList.contains('rest')) this.onStitch?.(Number(rib.dataset.piece)); return; }
       if ((e.target as HTMLElement).closest('.stitches, .stwords')) { this.touchPick = null; return; }
+      if ((e.target as HTMLElement).closest('.keyrun i.on')) { this.touchPick = null; return; }
       const sc = (e.target as HTMLElement).closest<HTMLElement>('button.sc');
       if (sc) { this.touchPick = null; this.onScale?.(Number(sc.dataset.seg), sc); return; }
       const th = (e.target as HTMLElement).closest<HTMLElement>('button.think');
@@ -503,12 +508,16 @@ export class ChartView {
             if (a.first || (k === 0 && w0 % perRow === 0)) {
               const t = document.createElement('b'), part = (cls: string, text: string) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; t.appendChild(e); };
               part('kr-name', pretty(a.label));
-              part('kr-notes', a.notes.map(noteLbl).join(' '));
-              part('kr-for', a.many ? 'notes for all these chords' : 'notes for this chord');
+              if (a.first && a.move) part('kr-move', moveText(a.move));
+              t.dataset.label = a.label;
+              if (a.first && a.move) t.dataset.move = moveText(a.move);
               cell.appendChild(t);
               pool = { el: t, bars: 0, cell: bars };
             }
-            cell.title = `Notes to play over ${a.many ? 'all of these chords' : 'this chord'}: ${a.notes.map(noteLbl).join(' ')} (${pretty(a.label)})`;
+            // its notes, while the mouse is on it or once a finger presses it
+            cell.dataset.tip = pretty(a.label) + (a.move ? ` (${moveText(a.move)})` : '');
+            cell.dataset.tipBody = a.notes.map(noteLbl).join('  ');
+            cell.dataset.tipStay = cell.dataset.tipHold = '';
             if (pool) { pool.bars += bars; pool.el.style.setProperty('--run', String(pool.bars / pool.cell)); }
           }
           row.appendChild(cell);
@@ -520,6 +529,19 @@ export class ChartView {
     }
     // every time through a repeat lights its written bar
     chart.form?.played.forEach((p, i) => this.barEls.set(i, this.pageEls.get(p.written)!));
+    this.fitBands();
+  }
+
+  /** Think's bands in the room there is, on one line: the name shortened first, then its move (♭2 ↑), which goes if it still doesn't fit. */
+  private fitBands(): void {
+    for (const b of this.el.querySelectorAll<HTMLElement>('.keyrun b')) {
+      const name = b.querySelector<HTMLElement>('.kr-name')!, move = b.querySelector<HTMLElement>('.kr-move');
+      const over = () => name.scrollWidth > name.clientWidth || (move?.offsetTop ?? 0) > 8; // cut, or wrapped out of sight
+      name.textContent = pretty(b.dataset.label!);
+      if (move) move.textContent = b.dataset.move!;
+      if (over()) name.textContent = shortBand(b.dataset.label!);
+      if (move && over()) move.textContent = b.dataset.move!.replace(/(\d)(nd|rd|th) /, '$1 ');
+    }
   }
 
   /**

@@ -1,8 +1,8 @@
 // Think, drawn: a chord's tag on the chart (the degree it starts on, then the shape: ♭3 F) and the card it opens, which
 // shows the working. Pure markup from core/think.
 import type { Chord } from '../core/chords';
-import { DIALS, dialRows, type Dial } from '../core/think';
-import type { KeyRun, OneBlues, Think, ThinkNote, ThinkShape, WayIn, WaysIn } from '../core/think';
+import { DIALS, dialRows, scaleStart, type Dial } from '../core/think';
+import type { KeyRun, OneBlues, ScaleStart, Think, ThinkNote, ThinkShape, Way, WayIn, WaysIn } from '../core/think';
 import { noteLbl, pretty } from './format';
 import { miniKeyboard } from './report';
 
@@ -23,12 +23,22 @@ const colourTag = (s: ThinkShape): string => {
     : `${pretty(s.sym)}${triad(s)} <small>${from(s)}<span class="tri">, for colour (${brings(s)})</span></small>`;
 };
 
+/** An interval by its number: 4th, 2nd, ♭3rd (on a phone 4, 2, ♭3). */
+const nth = (label: string): string => `${pretty(label)}<span class="tri">${/2$/.test(label) ? 'nd' : /3$/.test(label) ? 'rd' : 'th'}</span>`;
+
+/** A band's name where there's no room for all of it: "F maj", "D♭ mel". */
+export const shortBand = (label: string): string => pretty(label.replace(/ major$/, ' maj').replace(/ nat\. min$/, ' min').replace(/ mel\. min$/, ' mel').replace(/ harm\. min$/, ' harm'));
+
+/** On a band, how far its scale is from the one before: "♭2nd ↑". */
+export const moveText = (w: Way): string => `${pretty(w.by)}${/2$/.test(w.by) ? 'nd' : /3$/.test(w.by) ? 'rd' : 'th'} ${w.down ? '↓' : '↑'}`;
+
 /** Under a chord's name, what to play and where it starts ("Cm triad from b3"): the band above names the scale and its notes. Then
- *  the one blues scale over the stretch, where there is one. */
-export function thinkTag(t: Think, blues?: OneBlues | null): { html: string; title: string } {
+ *  how far from the chord's root the scale's own is, the shorter way ("4th ↑": C major over G7; "2nd ↓" over Dm7), and the one blues scale over the stretch, where there is one. */
+export function thinkTag(t: Think, blues?: OneBlues | null, scale?: ScaleStart | null): { html: string; title: string } {
   return {
     html: `<div class="th-shape">${pretty(t.shape.sym)}${triad(t.shape)} <small>${from(t.shape)}</small></div>`
       + (t.colour ? `<div class="th-colour">${colourTag(t.colour)}</div>` : '')
+      + (scale ? `<div class="th-scale">${scale.label === 'R' ? 'root' : `${nth(scale.way.by)} ${scale.way.down ? '↓' : '↑'}`}</div>` : '')
       + (blues ? `<div class="th-blues"><small>or</small> ${noteLbl(blues.name)}</div>` : ''),
     title: 'Open the Think card: the notes, and the way into the next chord',
   };
@@ -88,7 +98,7 @@ const READING: { title: string; by: string; url?: string; why: string }[] = [
 
 /** What each setting of the dial means, in a line and the rules it adds. */
 const DIAL_WORDS: Record<Dial, [string, string]> = {
-  mine: ['Play the scale of the key you\'re in.', 'Dm7, G7 and Cmaj7 are all in C major, so play C major over all three. A plain dominant stays plain wherever it goes. Only one written with tension (E7♭9, E7alt) is altered: over it, play F melodic minor, the melodic minor scale a half step above the E.'],
+  mine: ['Play the scale of the key you\'re in.', 'Dm7, G7 and Cmaj7 are all in C major, so play C major over all three. A dominant going to a minor chord takes that chord\'s harmonic minor: E7 to Am7 is A minor with a G♯, E7\'s 3rd, and is voiced as E7♭9♭13. One written with tension (E7♭9, E7alt) is altered: over it, play F melodic minor, the melodic minor scale a half step above the E.'],
   colour: ['Swap the notes that clash.', 'A note clashes when it sits a half step above a chord tone: F over Cmaj7 rubs against the E. Major chords get the ♯11 for the 4th where it is a note of the key: in C, F and A♭ do, but C at home keeps its F, to pass through. Dominants get the ♯11 too, wherever they go. Only one written with tension (E7♭9, E7alt) is altered. Minor 7ths keep the key\'s own scale, so a long stretch in one key stays one scale. Half-diminished chords get the 9th for the ♭9, which rubs against the root.'],
   dark: ['Colourful, with more tension.', 'Every dominant is altered (♭9 ♯9 ♭13), wherever it goes: here the rub is wanted, as it pulls to the next chord. Major chords also get a ♯5.'],
   darkest: ['Darker chords, too.', 'A minor 7th going up a 4th becomes an altered dominant (Gm7 → Cm7 turns G7alt), unless it is the II before a V. Held over several bars, only its last bar turns. The band plays the new chord. Major 7ths get a ♭6 (harmonic major): pass through it. Half-diminished chords get Super Locrian, the altered scale\'s notes: its E♭ over Bm7♭5 rubs against the D, so the voicings there leave out the 11, E.'],
@@ -101,7 +111,7 @@ export function dialCard(dial: Dial): string {
     + DIALS.map((d) => `<div${on(d.id)}><dt>${d.name}</dt><dd><b>${DIAL_WORDS[d.id][0]}</b> ${DIAL_WORDS[d.id][1]}</dd></div>`).join('') + '</dl></section>'
     + `<section><table><thead><tr><th></th>${DIALS.map((d) => `<th${on(d.id)}>${d.name}</th>`).join('')}</tr></thead><tbody>`
     + dialRows().map((r) => `<tr><th><b>${pretty(r.sym)}${r.to && ` → ${pretty(r.to)}`}</b><small>${r.kind}</small></th>${r.cells.map((c) => `<td${on(c.dial)}><b${c.same ? ' class="same"' : ''}>${noteLbl(c.parent)}</b><small>${c.swap ? `as ${pretty(c.swap)}` : noteLbl(c.mode)}</small></td>`).join('')}</tr>`).join('')
-    + '</tbody></table></section><section><h5>At every setting</h5><ul><li>On Play and Lines, the band\'s piano plays the setting\'s colours: G7 with a ♯11 on Colourful, altered on Dark.</li><li>In Comping, and in Together under Targets, those are the chords you play, and what is graded. The chart shows them in teal. Shells and guide tones have no colours, so they stay as written, and so do the halves 13 → alt makes.</li><li>A scale you picked yourself stays.</li><li>Notes written in the chord stay: a 7♯11 keeps its ♯11.</li><li>Sus, diminished, augmented and minor 6th chords don\'t change.</li><li>Runs, Solo and Walking play the Inside scales and the chords as written. </li></ul></section></div>';
+    + '</tbody></table></section><section><h5>At every setting</h5><ul><li>On Play and Lines, the band\'s piano plays the setting\'s colours: G7 with a ♯11 on Colourful, altered on Dark, and with a ♭9 and ♭13 on Inside where it goes to a minor chord.</li><li>In Comping, and in Together under Targets, those are the chords you play, and what is graded. The chart shows them in teal. Shells and guide tones have no colours, so they stay as written, and so do the halves 13 → alt makes.</li><li>A scale you picked yourself stays.</li><li>Notes written in the chord stay: a 7♯11 keeps its ♯11.</li><li>Sus, diminished, augmented and minor 6th chords don\'t change.</li><li>Runs, Solo and Walking play the chart\'s own scales and the chords as written.</li></ul></section></div>';
 }
 
 function readingHtml(): string {
@@ -128,9 +138,11 @@ export function thinkCard(t: Think, c: Chord, next: Chord | undefined, piano: bo
   const at = !own ? t.mode.notes.findIndex((n) => n.pc === t.shape.notes[0]!.pc) : 0;
   const notes = [...t.mode.notes.slice(at), ...t.mode.notes.slice(0, at)];
   const same = !own && t.mode.name !== t.scale.name ? `<p class="th-same">From the chord's root it's ${root}</p>` : '';
+  const home = scaleStart(c, t, run);
+  const far = home && (home.label === 'R' ? `. It starts on the chord's own root` : `. Its root, ${noteLbl(home.root)}, is the ${pretty(home.label)}: ${home.interval} from ${noteLbl(c.root.name)}`);
   const [scaleName, scaleWhy] = own ? [root, '']
     // the scale as the band names it, then what it's called from the shape's root
-    : [noteLbl(run && run.label !== t.scale.short ? run.label : t.scale.name), `${pretty(c.sym)} is its ${t.scale.step} chord${also ? `. From ${noteLbl(t.shape.root)} it's called ${noteLbl(also)}` : ''}`];
+    : [noteLbl(run && run.label !== t.scale.short ? run.label : t.scale.name), `${pretty(c.sym)} is its ${home?.step ?? t.scale.step} chord${far}${also ? `. From ${noteLbl(t.shape.root)} it's called ${noteLbl(also)}` : ''}`];
   return `<div class="th-card${ways ? ' two' : ''}"><div><section><h5>Aim for, in your lines</h5><h4>${pretty(t.shape.name)}</h4><p>${start}</p>${piano ? keyboard(t.shape) : cells(t.shape.notes)}</section>`
     + (t.colour ? `<section>${s11(t.colour) ? `<h5>For colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}. It holds the ♯11, ${noteLbl(s11(t.colour)!)}</p>`
       : `<h5>Or, for colour</h5><h4>${pretty(t.colour.name)}</h4><p>from the ${deg(t.colour.label)}: ${brings(t.colour)}. The one to voice over a shell, which has the 3rd</p>`}${piano ? keyboard(t.colour) : cells(t.colour.notes)}</section>` : '')
