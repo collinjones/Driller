@@ -10,6 +10,8 @@ import type { Chart, Segment } from '../core/chart';
 import type { Chord } from '../core/chords';
 import { createGrader, type GradeEvent, type Grader } from '../core/grader';
 import { createRunGrader, type RunEvent, type RunGrader } from '../core/runGrader';
+import { createEtudeGrader, swungAt, type EtudeEvent, type EtudeGrader } from '../core/etudeGrader';
+import type { EtudeHit } from '../core/etudes';
 import type { Dir, Turn } from '../core/runs';
 import type { Mix } from '../core/licks';
 import type { ScaleChoice } from '../core/scales';
@@ -102,6 +104,8 @@ export interface SessionConfig {
   startBeat?: number;
   /** Play: the full band (bass, piano, drums) plays the changes and nothing is graded; `exerciseId` is ignored. */
   free?: boolean;
+  /** Comping · Exercises: a two-handed exercise's hits, once through the chart, graded in place of `exerciseId`. */
+  etude?: readonly EtudeHit[];
 }
 
 /** A right-hand run: from `split` up to `top`, through each chord's scale, turning (`turn`), setting off `start`, a note each `step` beats. */
@@ -114,6 +118,7 @@ export type Grading =
   | { mode: 'together'; run: RunGrader; voicing: VoicingGrader }
   | { mode: 'run'; grader: RunGrader }
   | { mode: 'solo'; grader: SoloGrader; solo: Solo; swing: number; lh?: VoicingGrader }
+  | { mode: 'etude'; grader: EtudeGrader; hits: readonly EtudeHit[]; swing: number }
   | { mode: 'free' };
 
 /** The left hand's voicing grader, wherever there is one: Comping's, or Hands together's under a run, line or solo. */
@@ -121,7 +126,7 @@ export function voicingGraderOf(g: Grading): VoicingGrader | null {
   return g.mode === 'voicing' ? g.grader : g.mode === 'together' ? g.voicing : g.mode === 'line' || g.mode === 'solo' ? g.lh ?? null : null;
 }
 
-export type SessionEvent = GradeEvent | VoicingEvent | RunEvent | SoloEvent;
+export type SessionEvent = GradeEvent | VoicingEvent | RunEvent | SoloEvent | EtudeEvent;
 
 export type Hand = 'lh' | 'rh';
 
@@ -141,6 +146,8 @@ interface AutoLane {
   queue: (Strike & { down: boolean; shift: number })[];
   /** Sounded on the band's bass (Walking), not the piano. */
   bass?: boolean;
+  /** An exercise: both hands on the piano, as written (never the melody's sound, a horn being one note at a time, nor Up an octave). */
+  written?: boolean;
   /** The band's own part (Play): on the built-in sounds as written, never lit, graded or sent out. */
   band?: boolean;
 }
@@ -153,6 +160,9 @@ export interface Waiting {
   /** Walking: what the beat asks for (e.g. "the 3rd"). */
   want?: string;
 }
+
+/** An exercise's Auto-play: beats each hit is held over the next one. */
+const LEGATO = 0.08;
 
 export class PracticeSession {
   /** The clock: the chosen map (constant, aligned, Stop & go) with any pauses in it. */
@@ -182,7 +192,7 @@ export class PracticeSession {
     this.countInBeats = cfg.chart.barAt(this.startBeat).bar.beats;
     const spb = 60 / cfg.bpm;
     const startTime = ctx.currentTime + 0.2 + this.countInBeats * spb;
-    const voicing = !cfg.free && isVoicingDrill(cfg.exerciseId);
+    const voicing = !cfg.free && !cfg.etude && isVoicingDrill(cfg.exerciseId);
     const stops = !cfg.free && (voicing || isWalkDrill(cfg.exerciseId)) && cfg.stopGo && !cfg.autoPlay;
     // the map runs on the scheduling clock: what's scheduled at t is heard when heardNow() reaches t
     // Stop & go's own clock stands still while paused
@@ -211,6 +221,11 @@ export class PracticeSession {
       : undefined;
     this.grading = cfg.free
       ? { mode: 'free' }
+      : cfg.etude
+      ? {
+        mode: 'etude', hits: cfg.etude, swing,
+        grader: createEtudeGrader({ chart: cfg.chart, hits: cfg.etude, tempoMap: this.tempoMap, swing, tolerance: cfg.toleranceMs / 1000, choruses: cfg.choruses, startBeat: this.startBeat }),
+      }
       : solo
       ? {
         mode: 'solo', solo, swing: soloSwing, lh,
@@ -302,6 +317,28 @@ export class PracticeSession {
         at: (b) => { const n = auto.at(b); return n && strike(n); },
       });
     };
+    if (g.mode === 'etude') {
+      const per = g.hits.length, T = cfg.chart.totalBeats;
+      const feed = (m: number, t: number) => { const r = g.grader.noteOn(m, t); return r ? [r] : []; };
+      for (const hand of ['lh', 'rh'] as const) {
+        const strike = (s: number): Strike => {
+          const on = (k: number) => swungAt(Math.floor(k / per) * T + g.hits[mod(k, per)].beat, g.swing);
+          const notes = g.hits[mod(s, per)][hand], next = g.hits[mod(s + 1, per)], beat = on(s), len = on(s + 1) - beat;
+          // legato: held into the next hit, just over it; a key struck again there (either hand) is let go first, to speak
+          const again = notes.some((m) => next.lh.includes(m) || next.rh.includes(m)), last = on(s + 1) >= this.endBeat;
+          return { key: String(s), beat, dur: again ? len - 0.06 : last ? len : len + LEGATO, vel: 0.7, notes };
+        };
+        const between = (a: number, b: number) => {
+          const out: Strike[] = [];
+          for (let s = Math.max(0, Math.floor(a / T) * per); s < (Math.floor(b / T) + 1) * per; s++) {
+            const v = strike(s);
+            if (v.beat >= a && v.beat < b && v.beat < this.endBeat) out.push(v);
+          }
+          return out;
+        };
+        lanes.push({ hand, written: true, feed, off: () => {}, queue: [], between, at: (b) => between(b - 5, b + 1e-6).filter((v) => v.beat + v.dur > b).pop() ?? null });
+      }
+    }
     if (g.mode === 'voicing') comper(cfg.exerciseId, (m, t) => g.grader.noteOn(m, t), (m) => g.grader.noteOff(m));
     if (g.mode === 'line') {
       const walk = isWalkDrill(cfg.exerciseId);
@@ -478,7 +515,7 @@ export class PracticeSession {
   /** Auto-play: sound a hand's strikes in [from, to) and queue them for the grader. */
   private playAuto(lane: AutoLane, from: number, to: number): void {
     if (lane.band ? lane.bass && !this.walkingNow() : !this.autoNow) return; // switched off: nothing new from this hand
-    const shift = lane.band ? 0 : this.cfg.autoShift?.() ?? 0;
+    const shift = lane.band || lane.written ? 0 : this.cfg.autoShift?.() ?? 0;
     const gain = lane.band ? 1 : this.cfg.autoGain?.(lane.hand) ?? 1;
     const range = !lane.band && lane.span && this.cfg.autoRange?.(lane.hand);
     const sound = (v: Strike, beat: number) => {
@@ -492,6 +529,7 @@ export class PracticeSession {
         if (lane.bass) { this.audio.bass(t, n, dur, this.out.bass); continue; }
         const m = n + shift;
         if (piano) piano.play(t, m, dur, vel);
+        else if (lane.written) this.audio.piano(t, m, dur, vel, this.out.comp);
         else if (lane.hand === 'rh') this.audio.lead(this.cfg.leadVoice?.() ?? 'piano', t, m, dur, vel, this.out.lead); // the line: the melody's sound, its own slider
         else this.audio.ep(t, m, dur, vel, this.out.comp);
       }
@@ -615,7 +653,7 @@ export class PracticeSession {
     if (this.grading.mode === 'together') return [...fed, ...this.grading.run.tick(t), ...this.grading.voicing.tick(t)];
     if (this.grading.mode === 'voicing' && this.autoMade) return [...fed, ...this.grading.grader.tick(t)]; // Auto-play's hands (the band's bass is no reason)
     if (this.grading.mode === 'line' || this.grading.mode === 'solo') return [...fed, ...this.grading.grader.tick(t), ...(this.grading.lh?.tick(t) ?? [])];
-    if (this.grading.mode === 'run') return [...fed, ...this.grading.grader.tick(t)];
+    if (this.grading.mode === 'run' || this.grading.mode === 'etude') return [...fed, ...this.grading.grader.tick(t)];
     if (this.grading.mode === 'free') return [];
     return this.watch(this.grading.grader.tick(t));
   }

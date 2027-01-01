@@ -35,7 +35,7 @@ suite('every style covers every chord', () => {
         if (['wide-herbie', 'lh-neo-soul', 'wide-neo-soul'].includes(d.id) && c.dominant) allowed.add(5); // the sus option (Herbie, neo-soul's 13sus)
         if (d.walk) for (const r of getScale(recommendScale(c)).rels) allowed.add(r); // the whole scale, its 4th too
         // the diminished chord between, the diminished scale's four, and Monk's half steps go outside the chord's own scale
-        if (['wide-drop2-scale', 'wide-upper-thirds', 'lh-bite'].includes(d.id)) for (let r = 0; r < 12; r++) allowed.add(r);
+        if (['wide-drop2-scale', 'wide-drop2-dim', 'wide-upper-thirds', 'lh-bite'].includes(d.id)) for (let r = 0; r < 12; r++) allowed.add(r);
         for (const r of [...d.required(c), ...d.colors(c)]) expect(allowed.has(r), `${d.id} ${sym} rel ${r}`).toBe(true);
       }
     });

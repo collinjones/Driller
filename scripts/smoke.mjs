@@ -21,7 +21,7 @@ const chrome = ENGINE !== 'chrome' ? null : spawn(CHROME, ['--headless=new', `--
   '--autoplay-policy=no-user-gesture-required', '--window-size=1440,1000', '--no-first-run', '--mute-audio', URL_], { stdio: 'ignore' });
 let webkit = null; // the Playwright browser, on SMOKE_ENGINE=webkit
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'drums', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'stdlist', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'hoverrepeat', 'stacks', 'bandrhythm', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitchalign', 'stitches', 'locks', 'breaths', 'wjdsolo', 'solofilter', 'licks', 'score', 'startat', 'stepper', 'rootmark', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'sowhat', 'upper', 'monitor', 'monstaff', 'scalefinder', 'monscale', 'chordscales', 'think', 'thinkcomp', 'songpath', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
+const SECTIONS = ['lines', 'play', 'ui', 'header', 'songpop', 'tempopill', 'metronome', 'range', 'sections', 'leadsound', 'bandwalk', 'sidefold', 'repeats', 'layout', 'sidecard', 'pianowidth', 'phone', 'feel', 'drums', 'tap', 'progressions', 'ireal', 'irealpaste', 'irealmain', 'stdlist', 'keys', 'comping', 'report', 'stopgo', 'pause', 'hover', 'touch', 'hoverrepeat', 'stacks', 'bandrhythm', 'autoplay', 'octave', 'rhythms', 'midiout', 'bridge', 'tips', 'practice', 'tension', 'reharm', 'together', 'togethersolo', 'pagestill', 'lineruns', 'autolines', 'solo', 'realsolo', 'stitchalign', 'stitches', 'locks', 'breaths', 'wjdsolo', 'solofilter', 'licks', 'score', 'startat', 'stepper', 'rootmark', 'charts', 'halfbeat', 'form', 'levels', 'rules', 'graded', 'strictness', 'rootok', 'voicings', 'mu', 'presetcopy', 'glance', 'shapes', 'forms', 'why', 'onechord', 'etudes', 'sowhat', 'upper', 'monitor', 'monstaff', 'scalefinder', 'monscale', 'chordscales', 'think', 'thinkcomp', 'songpath', 'lessons', 'instrument', 'walking', 'fretboard', 'tuner', 'fretpitch', 'fretsame', 'walktab', 'walkneck', 'walkstop', 'walkcard', 'folds', 'reorder', 'clickplay'];
 const ONLY = process.env.SMOKE_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
 const VERBOSE = !!process.env.SMOKE_VERBOSE;
 const unknown = ONLY?.filter((x) => !SECTIONS.includes(x)) ?? [];
@@ -3253,6 +3253,146 @@ try {
   });
 
   // So What up the scale: the lesson sets it up, the chart shows a step a bar, and play is graded step by step
+  await section('onechord', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); };
+      const lit = () => [...$('onePick').querySelectorAll('[aria-pressed=true]')].map((b) => b.textContent).join(' ');
+      const now = () => [T.app.settings.preset, T.app.settings.key].join();
+      $('tabComping').click(); $('handWide').click(); set('exercise', 'wide-drop2'); set('preset', '251-long'); set('key', 'F');
+      const out = { hiddenElsewhere: $('onePick').hidden };
+      set('exercise', 'wide-drop2-inv');
+      out.shown = !$('onePick').hidden; out.none = lit();
+      $('onePick').querySelector('[data-root=Eb]').click(); out.root = now(); out.rootLit = lit();
+      $('onePick').querySelector('[data-kind="one-m7b5"]').click(); out.kind = now(); out.kindLit = lit();
+      await sleep(200);
+      out.titles = [...$('chart').querySelectorAll('.shape')].slice(0, 5).map((x) => x.title);
+      return out;
+    })()`);
+    await shot('onechord');
+    const dim = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      $('onePick').querySelector('[data-kind="one-7"]').click(); $('onePick').querySelector('[data-root=C]').click();
+      $('oneDim').click(); await sleep(200);
+      const names = [...$('chart').querySelectorAll('.chords .cn')].slice(0, 4).map((x) => x.textContent);
+      return { drill: T.app.settings.exercise, lit: $('oneDim').getAttribute('aria-pressed'), shown: !$('onePick').hidden, names, titles: [...$('chart').querySelectorAll('.shape')].slice(0, 4).map((x) => x.title), syms: [...$('chart').querySelectorAll('.vsym')].slice(0, 2).map((x) => x.textContent) };
+    })()`);
+    await shot('onechord-dim');
+    check(dim.drill === 'wide-drop2-dim' && dim.lit === 'true' && dim.shown && dim.names.join() === 'C7,Bdim7,C7,Bdim7' && dim.syms.join() === 'C7,Bdim7' && dim.titles[1].includes('B3 F4 A♭4 D5'), `the diminished between inversions: ${JSON.stringify(dim)}`);
+    const mid = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const sp = [...document.querySelectorAll('#chart .chords > span')].find((x) => x.dataset.beat === '10'), b = sp.getBoundingClientRect(), o = { bubbles: true, clientX: b.left + b.width / 2, clientY: b.top + 2 };
+      const title = sp.querySelector('.shape').title;
+      sp.dispatchEvent(new PointerEvent('pointermove', o)); sp.dispatchEvent(new MouseEvent('click', o));
+      await sleep(300);
+      const S = T.session, best = S.grading.grader.upcomingFor(S.hintTime(), T.app.settings.suggest).best;
+      const out = { start: S.startBeat, title, targets: $('targets').textContent, best };
+      $('startBtn').click(); await sleep(200);
+      if ($('summary').open) $('summary').close();
+      return out;
+    })()`);
+    check(mid.start === 10 && mid.best.length === 4 && mid.title.match(/[A-G][♭♯]?\d/g).every((n) => mid.targets.replace(/\s/g, '').includes(n.replace(/\d/, ''))) && mid.title.includes('F4 B4 D5 A♭5') && mid.best.join() === '65,71,74,80', `started from a chord partway, the piano shows what the chart does there: ${JSON.stringify(mid)}`);
+    const play = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      $('startBtn').click(); await sleep(800);
+      const locked = [...$('onePick').querySelectorAll('button')].every((b) => b.disabled);
+      $('startBtn').click(); await sleep(400);
+      if ($('oneDim').getAttribute('aria-pressed') === 'true') $('oneDim').click();
+      return { back: T.app.settings.exercise === 'wide-drop2-inv', locked, unlocked: [...$('onePick').querySelectorAll('button')].every((b) => !b.disabled) };
+    })()`);
+    check(r.hiddenElsewhere && r.shown && r.none === '' && r.root === 'one-major,Eb' && r.rootLit === 'E♭ maj7' && r.kind === 'one-m7b5,Eb' && r.kindLit.startsWith('E♭ ') && new Set(r.titles.slice(0, 4)).size === 4,
+      `one chord picked for drop 2 inversions: ${JSON.stringify(r)}`);
+    check(play.locked && play.unlocked && play.back, `the chord picker waits while playing: ${JSON.stringify(play)}`);
+  });
+  // Comping · Exercises: the two-handed exercise's own chart and staff, graded hit by hit, its rules changed and kept
+  await section('etudes', async () => {
+    const r = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, S = T.app.settings, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      localStorage.removeItem('driller-etudes');
+      const names = () => [...$('chart').querySelectorAll('.chords .cn')].map((x) => x.textContent).join(' ');
+      $('tabComping').click(); $('handWide').click(); const song = names();
+      $('handEtude').click(); await sleep(900);
+      const shown = (id) => getComputedStyle($(id)).display !== 'none';
+      const out = { song, names: names(), sel: $('handEtude').getAttribute('aria-selected'), head: $('hdrSongName').textContent, box: shown('etudeBox'), drills: shown('compLevelSeg') || shown('secTension') || shown('stopGoRow'),
+        staff: $('fbScore').querySelectorAll('.vf-stavenote').length, heads: $('fbScore').querySelectorAll('.vf-notehead').length, staffText: $('fbScore').textContent };
+      $('stepNext').click(); out.step = $('targets').textContent; $('stepNext').click(); out.step2 = $('targets').textContent;
+      return out;
+    })()`);
+    await shot('etudes');
+    check(r.names.startsWith('Cmaj7 Fmaj7 Bm7♭5 Em7 Am7 Dm7 G7 Cmaj7') && r.names !== r.song && r.sel === 'true' && r.head.startsWith('Inside') && r.box && !r.drills && r.staff >= 8 && r.heads === 2 * r.staff && r.staffText.includes('Cmaj7Fmaj7Bm7')
+      && r.step === 'Cmaj7: LH G B · RH E C' && r.step2 === 'Fmaj7: LH F A · RH E C', `the exercise opens with its chords and both hands on the staff: ${JSON.stringify(r)}`);
+    const play = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tempo = $('tempo'); tempo.value = 120; tempo.dispatchEvent(new Event('input'));
+      $('startBtn').click(); await sleep(50);
+      const S = T.session, g = S.grading, at = async (b) => { const t = S.tempoMap.beatToTime(b); while (T.heardNow() < t) await sleep(2); };
+      const hit = async (b, ns) => { await at(b); ns.forEach((n) => T.app.noteOn(n, 90, performance.now())); ns.forEach((n) => T.app.noteOff(n)); };
+      const out = { mode: g.mode, locked: $('etudePick').disabled && $('handEtude').disabled };
+      for (let i = 0; i < 3; i++) await hit(i + 0.02, [...g.hits[i].lh, ...g.hits[i].rh]);
+      out.ok = $('fbMain').textContent;
+      await hit(3.02, [...g.hits[3].lh.map((n) => n + 12), ...g.hits[3].rh.map((n) => n - 12)]); out.swapped = $('fbMain').textContent;
+      out.hit = $('fbScore').querySelectorAll('.hit').length; out.bad = $('fbScore').querySelectorAll('.bad').length;
+      await at(5.6); out.missed = $('fbMain').textContent;
+      out.stats = { ...g.grader.stats, timing: 0, byChord: 0 };
+      return out;
+    })()`);
+    await shot('etudes-play');
+    check(play.mode === 'etude' && play.locked && play.ok.startsWith('✓') && play.swapped.includes('wrong way round') && play.missed.startsWith('Missed') && play.stats.correct === 3 && play.stats.swapped === 1 && play.stats.missed >= 1 && play.hit >= 6 && play.bad >= 2,
+      `both hands graded together: ${JSON.stringify(play)}`);
+    const auto = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      $('startBtn').click(); await sleep(100);
+      const from = (beat) => { const sp = [...document.querySelectorAll('#chart .chords > span')].find((x) => x.dataset.beat === String(beat)), b = sp.getBoundingClientRect(), o = { bubbles: true, clientX: b.left + b.width / 2, clientY: b.top + 2 };
+        sp.dispatchEvent(new PointerEvent('pointermove', o)); sp.dispatchEvent(new MouseEvent('click', o)); };
+      let out1 = ''; const ch = $('choruses'), was = ch.value; ch.value = '1'; ch.dispatchEvent(new Event('input'));
+      from(28); await sleep(600); out1 = [$('fbScore').textContent, $('targets').textContent].join(' | '); for (let i = 0; i < 400 && !$('summary').open; i++) await sleep(20); // played to the end
+      const sum = $('summary').open && $('sumText').textContent; if ($('summary').open) $('summary').close();
+      ch.value = was; ch.dispatchEvent(new Event('input'));
+      const a = $('autoPlay'); a.checked = true; a.dispatchEvent(new Event('change'));
+      from(4); await sleep(100);
+      const S = T.session, t = S.tempoMap.beatToTime(8.6); while (T.heardNow() < t) await sleep(5);
+      const st = S.grading.grader.stats, out = { sum, out1, start: S.startBeat, correct: st.correct, slots: st.slots };
+      $('startBtn').click(); await sleep(100); a.checked = false; a.dispatchEvent(new Event('change')); return out;
+    })()`);
+    check(auto.sum && auto.sum.includes('hits right') && auto.out1.includes('Cmaj7: LH G B · RH E C') && auto.start === 4 && auto.slots >= 4 && auto.correct === auto.slots, `summed up, and Auto-play plays it right from a chord clicked: ${JSON.stringify(auto)}`);
+    const heard = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, A = T.app.audio, s = T.app.settings, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const was = [s.leadVoice, s.autoOctave], a = $('autoPlay'), ep = A.piano, lead = A.lead, eps = [], look = []; let leads = 0;
+      s.leadVoice = 'trumpet'; s.autoOctave = true; a.checked = true; a.dispatchEvent(new Event('change'));
+      A.piano = function (t, m, d) { eps.push([t, m, d]); return ep.apply(this, arguments); }; A.lead = function () { leads++; return lead.apply(this, arguments); };
+      $('startBtn').click(); await sleep(30); const S = T.session, hits = S.grading.hits;
+      for (let i = 0; i < 4; i++) { const t = S.tempoMap.beatToTime(i + 0.4); while (T.heardNow() < t) await sleep(3);
+        const keys = [...T.app.piano.keys].filter(([, k]) => /\\b(lh|down|sug)\\b/.test(k.className)).map(([m]) => m).sort((x, y) => x - y).join(), want = [...hits[i].lh, ...hits[i].rh].sort((x, y) => x - y).join();
+        const sounded = eps.filter(([t]) => Math.abs(S.tempoMap.timeToBeat(t) - i) < 0.01).map(([, m]) => m).sort((x, y) => x - y).join();
+        const sorted = (h) => [...h.lh, ...h.rh].sort((x, y) => x - y).join(), ahead = [...T.app.piano.keys].filter(([, k]) => k.classList.contains('ahead')).map(([m]) => m).sort((x, y) => x - y).join();
+        look.push({ keys, want, sounded, ahead, next: sorted(hits[i + 1]) }); }
+      $('startBtn').click(); A.piano = ep; A.lead = lead; [s.leadVoice, s.autoOctave] = was; a.checked = false; a.dispatchEvent(new Event('change'));
+      const gaps = [0, 1, 2].map((i) => { const b = (x) => S.tempoMap.timeToBeat(x); return Math.min(...eps.filter(([t]) => Math.abs(b(t) - i) < 0.01).map(([t, , d]) => b(t + d) - (i + 1))); });
+      return { leads, look, gaps };
+    })()`);
+    check(heard.leads === 0 && heard.gaps.every((x) => x > 0 && x < 0.15) && heard.look.every((x) => x.keys === x.want && x.sounded === x.want && x.ahead === x.next), `Auto-play sounds and lights just the hit on the staff, the next one outlined, legato, whatever the melody's sound and octave: ${JSON.stringify(heard)}`);
+    const edit = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller, S = T.app.settings, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const put = (el, v, ev = 'input') => { el.value = v; el.dispatchEvent(new Event(ev, { bubbles: true })); };
+      const names = () => [...$('chart').querySelectorAll('.chords .cn')].slice(0, 3).map((x) => x.textContent).join(' ');
+      $('etudeNew').click(); put($('etudeName'), 'Mine', 'change'); $('etudeName').blur();
+      put(document.querySelector('[data-rule=second]'), '4'); put(document.querySelector('[data-rule=step]'), '0.5'); put(document.querySelector('[data-rule=hits]'), '4');
+      put($('etudeKey'), 'Eb'); put($('etudeNote'), 'loose wrist'); await sleep(500);
+      const out = { names: names(), list: [...$('etudePick').options].map((o) => o.textContent).join(), stored: JSON.parse(localStorage.getItem('driller-etudes')), open: S.etude };
+      out.key = $('hdrKey').textContent;
+      return out;
+    })()`);
+    await shot('etudes-edit');
+    check(edit.names === 'E♭maj7 B♭7 Dm7♭5' && edit.list === 'Inside / outside in 4ths,Mine' && edit.stored[1].note === 'loose wrist' && edit.stored[1].second === 4 && edit.stored[0].second === 3 && edit.key === 'in E♭', `a copy changed and kept: ${JSON.stringify(edit)}`);
+    const back = await evaluate(`(async () => {
+      const $ = (id) => document.getElementById(id), T = window.__driller;
+      window.confirm = () => true; $('etudeDel').click();
+      const out = { left: $('etudePick').options.length, last: $('etudeDel').disabled };
+      $('handWide').click(); out.song = [...$('chart').querySelectorAll('.chords .cn')].map((x) => x.textContent).join(' '); out.drill = T.app.session === null && !document.body.classList.contains('etude') && getComputedStyle($('etudeBox')).display === 'none';
+      out.shapes = $('chart').querySelectorAll('.shape').length; localStorage.removeItem('driller-etudes'); return out;
+    })()`);
+    check(back.left === 1 && back.last && back.song === r.song && back.drill && back.shapes > 0, `deleted, and back to the drills over the song: ${JSON.stringify(back)}`);
+  });
   await section('sowhat', async () => {
     const r = await evaluate(`(async () => {
       const $ = (id) => document.getElementById(id), T = window.__driller, sleep = (ms) => new Promise((r) => setTimeout(r, ms));

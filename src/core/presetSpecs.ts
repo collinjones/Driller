@@ -170,6 +170,10 @@ export const PRESET_SPECS: Record<string, PresetSpec> = {
     spec: { hands: 2, notes: 4, root: 'any', tones: t('mmmnnn'), drops: ['drop2'], maxSpan: 19, lhNotes: 1, oneEach: true, noTopHalf: false, noMinor9: false, forms: 'built', dominants: 'natural' },
     missing: ['walk'],
   },
+  'wide-drop2-dim': {
+    spec: { hands: 2, notes: 4, root: 'any', tones: t('mmmnnn'), drops: ['drop2'], maxSpan: 19, lhNotes: 1, oneEach: true, noTopHalf: false, noMinor9: false, forms: 'built', dominants: 'natural' },
+    missing: ['walk'],
+  },
   'wide-drop2-scale': {
     spec: { hands: 2, notes: 4, root: 'any', tones: t('mmmnnn'), drops: ['drop2'], maxSpan: 19, lhNotes: 1, oneEach: true, noTopHalf: false, noMinor9: false, forms: 'built', dominants: 'natural' },
     missing: ['walk'],

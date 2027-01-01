@@ -15,7 +15,7 @@
 //     same chord a major 3rd below (a chromatic mediant).
 import { buildChart, type BarSpec, type Chart } from './chart';
 import { parseChord, type Chord } from './chords';
-import { mod, simpleName } from './notes';
+import { mod, simpleName, spell } from './notes';
 import type { VoicingDrill } from './voicings';
 import { plainDominant, resolvesTo } from './voicingShapes';
 
@@ -75,7 +75,7 @@ export type TensionWhich = 'resolving' | 'all' | 'role';
 export const isTensionWhich = (x: unknown): x is TensionWhich => x === 'resolving' || x === 'all' || x === 'role';
 
 /** Why a chord is in the chart: written there, or put there by a practice option (`sub`: in a written chord's place). */
-export type Added = 'tension' | 'approach' | 'sub' | 'dark' | 'dial';
+export type Added = 'tension' | 'approach' | 'sub' | 'dark' | 'dial' | 'passing';
 
 /** What the V of a V → I becomes: itself, its tritone sub (G7 → D♭7), or the backdoor dominant (G7 → B♭7). */
 export type DomSub = 'off' | 'tritone' | 'backdoor';
@@ -425,6 +425,31 @@ export function respell(chart: Chart, syms: string[], added: Added): Chart {
     const mark = s.added ?? (s.sym === syms[i] ? undefined : added);
     return { bar: s.bar, sym: syms[i]!, beats: s.beats, ...(mark && { added: mark }) };
   }));
+}
+
+/** The diminished 7th that leads back to a chord: its V7♭9 without the root, named from the half step below (C: B°7). */
+export function passingDim(chord: Chord): string {
+  const name = spell(chord.root, 7, 11);
+  return (/bb|##/.test(name) ? simpleName(chord.root.pc + 11, !name.includes('#')) : name) + 'dim7';
+}
+
+/**
+ * Every chord of two beats or more gives its second half (beat 3 of a bar) to its passing diminished: Cm7 → Cm7 B°7.
+ * The band plays it; the voicing drill hears it as the next step of the chord's own walk (`Segment.over`).
+ */
+export function passingDims(chart: Chart): Chart {
+  const over: (Chord | null)[] = [];
+  const cells = chart.segments.flatMap((s): Cell[] => {
+    const cell = { bar: s.bar, sym: s.sym, beats: s.beats, ...(s.added && { added: s.added }) };
+    over.push(null);
+    if (s.beats < 2 || s.chord.nc || s.added === 'approach') return [cell];
+    over.push(s.chord);
+    const first = Math.ceil(s.beats / 2);
+    return [{ ...cell, beats: first }, { bar: s.bar, sym: passingDim(s.chord), beats: s.beats - first, added: 'passing' }];
+  });
+  const out = rebuild(chart, cells);
+  out.segments.forEach((s, i) => { if (over[i]) s.over = over[i]!; });
+  return out;
 }
 
 function rebuild(chart: Chart, cells: Cell[]): Chart {

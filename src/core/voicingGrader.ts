@@ -8,7 +8,7 @@ import type { Chord } from './chords';
 import { mod } from './notes';
 import type { TempoMap } from './tempoMap';
 import {
-  checkVoicing, getVoicingDrill, holdsOver, isWalkHome, isWalkStep, lookahead, LOOKAHEAD, movement, plannedVoicing, repeatVoicing, smoothest, startingVoicing,
+  checkVoicing, getVoicingDrill, holdsOver, isPassingDim, isWalkHome, isWalkStep, walkSteps, lookahead, LOOKAHEAD, movement, plannedVoicing, repeatVoicing, smoothest, startingVoicing,
   type Bend, type Range, type VoicingCheck, type VoicingDrill,
 } from './voicings';
 
@@ -38,6 +38,8 @@ export interface Change {
   chord: Chord;
   /** Same chord as the change before (the next bar of a held chord): holding it through is fine. */
   repeat: boolean;
+  /** On a chart with passing diminisheds: whether this is one (true) or the chord itself (false). */
+  passing?: boolean;
 }
 
 export interface VoiceMove {
@@ -62,6 +64,8 @@ export interface VoiceMove {
    * its home shape (any octave).
    */
   step?: 1 | 0 | -1;
+  /** By turns: the chord played where its passing diminished goes, or the other way round. */
+  otherKind?: true;
 }
 
 export type VoicingVerdict = 'good' | 'wrong' | 'vl' | 'range';
@@ -177,16 +181,27 @@ export interface VoicingGrader {
   readonly endBeat: number;
 }
 
-export interface LocalChange { start: number; end: number; seg: Segment; repeat: boolean }
+export interface LocalChange {
+  start: number; end: number; seg: Segment; repeat: boolean;
+  /** On a chart with passing diminisheds: whether this is one (true) or the chord itself (false). */
+  passing?: boolean;
+}
 
 /**
  * The chart's changes: a new one wherever the chord symbol changes, and at every bar line (so a chord held for
- * two bars is two changes, the second a repeat).
+ * two bars is two changes, the second a repeat). A passing diminished is a repeat too, the next step of the chord it
+ * passes between: its `seg.chord` is that chord under the diminished's name.
  */
 export function chartChanges(chart: Chart): LocalChange[] {
   const out: LocalChange[] = [];
+  const byTurns = chart.segments.some((s) => s.over);
   chart.segments.forEach((seg, i) => {
     const prev = chart.segments[i - 1];
+    if (byTurns) {
+      const repeat = seg.over ? !!prev : !!prev?.over && prev.over.sym === seg.sym; // the chord twice with none between starts again
+      out.push({ start: seg.startBeat, end: 0, seg: seg.over ? { ...seg, chord: { ...seg.over, sym: seg.sym } } : seg, repeat, passing: !!seg.over });
+      return;
+    }
     if (!prev || seg.sym !== prev.sym || seg.bar !== prev.bar) out.push({ start: seg.startBeat, end: 0, seg, repeat: !!prev && seg.sym === prev.sym });
   });
   out.forEach((ch, i) => { ch.end = i + 1 < out.length ? out[i + 1].start : chart.totalBeats; });
@@ -237,7 +252,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     const off = chorus * chart.totalBeats;
     // the first change of a later chorus repeats the last one if the form loops onto the same chord
     const repeat = lc.repeat || (!drill.walk && c > 0 && mod(c, perChorus) === 0 && local[perChorus - 1].seg.sym === lc.seg.sym);
-    return { c, chorus, startBeat: off + lc.start, endBeat: off + lc.end, chartBeat: lc.start, seg: lc.seg, chord: lc.seg.chord, repeat };
+    return { c, chorus, startBeat: off + lc.start, endBeat: off + lc.end, chartBeat: lc.start, seg: lc.seg, chord: lc.seg.chord, repeat, ...(lc.passing !== undefined && { passing: lc.passing }) };
   }
   /** Global change index sounding at a global beat. */
   function changeAt(beat: number): number {
@@ -253,12 +268,12 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   /** The chords of the changes after c that a plan looks at. */
   const aheadOf = (c: number): Chord[] => {
     const out: Chord[] = [];
-    for (let k = c + 1; k <= c + LOOKAHEAD && inRange(k); k++) out.push(change(k).chord);
+    for (let k = c + 1; k <= c + LOOKAHEAD && k < total; k++) out.push(change(k).chord);
     return out;
   };
   /** The next different chord after change c, if any (past repeats of this one): the colours of c depend on where it goes. */
   const nextOf = (c: number): Chord | undefined => {
-    for (let k = c + 1; inRange(k) && k <= c + 32; k++) if (!change(k).repeat) return change(k).chord;
+    for (let k = c + 1; k < total && k <= c + 32; k++) if (!change(k).repeat) return change(k).chord;
     return undefined;
   };
   /** For a repeat change with nothing new played: the voicing played on this chord earlier (right or wrong). */
@@ -325,7 +340,19 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
         check = checkVoicing(notes, ch.chord, strict, range, nextOf(c)); // didn't pay: as the drill as written sees it
       }
     }
-    if (drill.walk) {
+    if (drill.passing && ch.passing !== undefined && ch.repeat) {
+      // by turns: the chord on its beat, its diminished on the other, each on from the last one played (past any missed)
+      if (check.ok) {
+        const to = repeatAt(c, 'plan') ?? notes, kind = isPassingDim(notes, ch.chord) === ch.passing;
+        const steps = prev && ref ? walkSteps(prev, notes, ch.chord, drill, range) : null;
+        const slack = prev && ref ? c - ref.c + (isPassingDim(prev, ch.chord) === !!change(ref.c).passing ? 0 : 1) : 0;
+        move = {
+          prev: prev ?? notes, prevChord: ch.chord, moved: prev ? movement(prev, notes)?.moved ?? 0 : 0, best: prev ? movement(prev, to)?.moved ?? 0 : 0, bestVoicing: to,
+          common: prev ? movement(prev, notes)?.common ?? 0 : 0, ok: kind && (!prev || (steps !== null && steps >= 1 && steps <= slack)), planned: false, sameChord: false,
+          step: !prev || notes[0]! >= prev[0]! ? 1 : -1, ...(!kind && { otherKind: true }),
+        };
+      }
+    } else if (drill.walk) {
       // a walk: a new chord starts on its home shape, each bar after is one step from the last
       const m = prev && check.ok && ch.repeat ? movement(prev, notes) : null;
       if (m) {
@@ -441,7 +468,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
     const next = nextOf(c);
     const targets = targetsOf(ch.chord, next);
     const prev = refFor(c);
-    return { chord: ch.chord, next, targets, best: (drill.walk && ch.repeat ? repeatAt(c, suggest) : null) ?? bestFor(c, prev, suggest), fromPrev: !!prev, ahead };
+    return { chord: ch.chord, next, targets, best: (c === firstC && !prev ? suggestedAt(c, suggest) : drill.walk && ch.repeat ? repeatAt(c, suggest) : null) ?? bestFor(c, prev, suggest), fromPrev: !!prev, ahead };
   }
 
   /** The voicing suggested for change c from `prev` (none: a starting voicing). */
@@ -459,9 +486,23 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
   function suggestedAt(c: number, suggest: Suggest, depth = 16): number[] {
     const mine = played.get(c);
     if (mine) return mine;
+    if (c <= firstC) return leadIn(suggest)[c] ?? [];
     if (change(c).repeat) { const v = repeatAt(c, suggest, depth); if (v) return v; }
-    const before = c > firstC && depth > 0 ? suggestedAt(c - 1, suggest, depth - 1) : [];
+    const before = depth > 0 ? suggestedAt(c - 1, suggest, depth - 1) : [];
     return bestFor(c, before.length ? before : null, suggest);
+  }
+
+  /**
+   * The suggestions up to the first change graded, from the top of the chart as its shapes have them: started partway
+   * through, the first hint is the voicing the chart shows there, not a fresh start (or a walk back at its home).
+   */
+  const leadIns = new Map<Suggest, number[][]>();
+  function leadIn(suggest: Suggest): number[][] {
+    let out = leadIns.get(suggest);
+    if (out) return out;
+    leadIns.set(suggest, (out = [])); // read back by `repeatAt` as it fills
+    for (let k = 0; k <= firstC; k++) out.push((change(k).repeat ? repeatAt(k, suggest) : null) ?? bestFor(k, out[k - 1]?.length ? out[k - 1]! : null, suggest));
+    return out;
   }
 
   /**
@@ -470,7 +511,7 @@ export function createVoicingGrader(opts: VoicingGraderOptions): VoicingGrader {
    */
   function repeatAt(c: number, suggest: Suggest, depth = 16): number[] | null {
     let run = c;
-    while (run > firstC && c - run < 32 && change(run).repeat) run--;
+    while (run > 0 && c - run < 32 && change(run).repeat) run--;
     const home = suggestedAt(run, suggest, depth - 1);
     if (!home.length || !holdsOver(home, change(c).chord, drill)) return null;
     // a walk goes on from the voicing before, wherever that got to

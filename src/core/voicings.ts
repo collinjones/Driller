@@ -5,7 +5,7 @@ import { mod } from './notes';
 import { getScale, recommendScale } from './scales';
 import {
   bossaShapes, colourFit, COREA, drop2Shapes, herbieShapes, neoSoulShapes, neoSoulWideShapes, QUARTAL_3, scaleStacks, stackInversions, rootlessShapes, shellFourthsShapes, sixShapes, SO_WHAT, spreadShapes, stackShapes, upperShapes,
-  closeShapes, plainDominant, resolvesTo, upperTriad, type Shape, biteShapes, drop2Inversions, drop2Scale, scaleFourths, upperThirds } from './voicingShapes';
+  closeShapes, plainDominant, resolvesTo, upperTriad, type Shape, biteShapes, drop2Inversions, drop2Passing, drop2Scale, PASSING_DIM, scaleFourths, upperThirds } from './voicingShapes';
 
 export { rootlessColors, rootlessShapes, type Shape } from './voicingShapes';
 
@@ -105,6 +105,8 @@ export interface VoicingDrill {
    * a colour written in the symbol isn't asked for. The shapes in an octave.
    */
   walk?: (chord: Chord) => number;
+  /** A walk that goes by turns: the chord, then its passing diminished (`reharm.passingDims` puts that on the chart). */
+  passing?: boolean;
 }
 
 /** Where the voicings must sit (MIDI, inclusive), and how far the hand can stretch. */
@@ -267,7 +269,7 @@ function shapeDrill(d: Omit<VoicingDrill, 'required' | 'colors' | 'leeway' | 'ta
 }
 
 /** A drill that walks its shapes (five notes in two hands, unless it says), one a bar (see VoicingDrill.walk). */
-function walkDrill(d: Pick<VoicingDrill, 'id' | 'name' | 'description' | 'shapeWord'> & Partial<Pick<VoicingDrill, 'reach' | 'size' | 'maxSpan' | 'level' | 'taste'>>
+function walkDrill(d: Pick<VoicingDrill, 'id' | 'name' | 'description' | 'shapeWord'> & Partial<Pick<VoicingDrill, 'reach' | 'size' | 'maxSpan' | 'level' | 'taste' | 'passing'>>
   & { shapes: (c: Chord, scale: number[]) => Shape[] }): VoicingDrill {
   const shapes = (c: Chord): Shape[] => d.shapes(c, getScale(recommendScale(c)).rels);
   return {
@@ -497,6 +499,16 @@ const DRILL_LIST: VoicingDrill[] = [
     maxSpan: 19,
     shapes: drop2Inversions,
     shapeWord: 'this chord in drop 2',
+  }),
+  walkDrill({
+    id: 'wide-drop2-dim',
+    name: 'Drop 2 inversions, diminished between',
+    description: 'One chord in drop 2, an inversion a bar, with a diminished 7th on beat 3 leading to the next: C7, B°7, C7 with the 3rd on top, B°7, and so on up and back. The diminished is the chord\'s own V7♭9 without its root, so it always pulls to the next inversion. One note in the left hand, three in the right.',
+    size: 4,
+    maxSpan: 19,
+    passing: true,
+    shapes: drop2Passing,
+    shapeWord: 'this chord or its passing diminished in drop 2',
   }),
   walkDrill({
     id: 'wide-drop2-scale',
@@ -1217,7 +1229,7 @@ export const formAvailable = (chord: Chord, drill: VoicingDrill, range: Range, n
 
 function candidateSet(chord: Chord, drill: VoicingDrill, range: Range, next?: Chord): CandidateSet {
   if (drill.formFree && chord.form) chord = { ...chord, form: undefined };
-  const key = `${chord.sym}|${chord.form ?? ''}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
+  const key = `${chord.sym}|${chord.root.pc}${chord.type}|${chord.form ?? ''}|${range.lo}-${range.hi}/${range.reach ?? ''}|${next?.sym ?? ''}`;
   let mine = cache.get(drill);
   if (!mine) cache.set(drill, (mine = new Map()));
   const hit = mine.get(key);
@@ -1336,10 +1348,18 @@ function walkHome(chord: Chord, drill: VoicingDrill, range: Range): number[] | n
 export const isWalkHome = (v: number[], chord: Chord, drill: VoicingDrill): boolean =>
   drill.shapes!(chord)[0]!.rels.every((r, i) => v[i] !== undefined && relOf(v[i]!, chord) === r);
 
+/** Whether a voicing is the passing diminished of the chord it's played over, not the chord itself. */
+export const isPassingDim = (v: number[], chord: Chord): boolean => v.length > 0 && v.every((n) => PASSING_DIM.includes(relOf(n, chord)));
+
+/** How many steps apart two voicings of a walk are (null: one isn't in it). */
+export function walkSteps(from: number[], to: number[], chord: Chord, drill: VoicingDrill, range: Range): number | null {
+  const list = walkPositions(chord, drill, range), a = indexIn(list, from), b = indexIn(list, to);
+  return a >= 0 && b >= 0 ? Math.abs(a - b) : null;
+}
+
 /** Whether two voicings of a walk are one step apart. */
 export function isWalkStep(from: number[], to: number[], chord: Chord, drill: VoicingDrill, range: Range): boolean {
-  const list = walkPositions(chord, drill, range), a = indexIn(list, from), b = indexIn(list, to);
-  return a >= 0 && b >= 0 && Math.abs(a - b) === 1;
+  return walkSteps(from, to, chord, drill, range) === 1;
 }
 
 /**
@@ -1350,7 +1370,7 @@ export function isWalkStep(from: number[], to: number[], chord: Chord, drill: Vo
 function walkVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: Range, r: number, prev?: number[]): number[] {
   const list = walkPositions(chord, drill, range);
   let h = indexIn(list, home);
-  if (h < 0) h = indexIn(list, walkHome(chord, drill, range) ?? undefined);
+  if (h < 0 || (drill.passing && isPassingDim(home, chord))) h = indexIn(list, walkHome(chord, drill, range) ?? undefined);
   if (h < 0 || list.length < 2) return home;
   const top = Math.min(list.length - 1, h + drill.walk!(chord));
   const bottom = Math.max(0, Math.min(h, top) - 1 - (h + drill.walk!(chord) - top));
@@ -1359,7 +1379,9 @@ function walkVoicing(home: number[], chord: Chord, drill: VoicingDrill, range: R
   const p = r > 0 ? indexIn(list, prev) : -1, want = on(r);
   if (p < 0 || Math.abs(want - p) === 1) return list[want]!;
   const step = Math.sign(want - p) || Math.sign(on(r + 1) - want);
-  return list[p + step] ?? list[p - step]!;
+  // by turns: the voicing before was the other kind's (the chord on the diminished's beat), so the next of this kind is two along
+  const by = drill.passing && (want - p) % 2 === 0 ? 2 * step : step;
+  return list[p + by] ?? list[p - by] ?? list[want]!;
 }
 
 export interface Smoothest { moved: number; voicings: number[][] }

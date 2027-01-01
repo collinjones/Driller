@@ -52,6 +52,8 @@ export interface DrillRules {
   leeway: number;
   /** Each bar of a chord takes the next shape along, one step from the last. */
   walk: boolean;
+  /** By turns: the chord, then its passing diminished, two steps a bar. */
+  passing: boolean;
 }
 
 /** Where the root goes in the drill's voicings of one chord. */
@@ -144,6 +146,7 @@ export function drillRules(drill: VoicingDrill, range: Range): DrillRules {
     mud: LOW_INTERVAL_LIMITS,
     leeway: drill.leeway,
     walk: !!drill.walk,
+    passing: !!drill.passing,
   };
 }
 

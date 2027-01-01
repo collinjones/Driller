@@ -219,6 +219,7 @@
         <nav class="tabs subtabs" id="handTabs" role="tablist" aria-label="Comping hands">
           <button id="handLeft" class="tab" role="tab" data-hands="left" title="Left hand: shells, rootless, 4ths"><span class="tab-art" id="handArtLeft"></span>Left hand</button>
           <button id="handWide" class="tab" role="tab" data-hands="wide" title="Two hands: drop 2, So What, upper structures"><span class="tab-art" id="handArtWide"></span>Two hands</button>
+          <button id="handEtude" class="tab" role="tab" title="Exercises: your own two-handed exercises, saved as a few rules and written out in any key"><span class="tab-ico" data-icon="repeat"></span>Exercises</button>
         </nav>
         <nav class="tabs subtabs" id="lineTabs" role="tablist" aria-label="Lines">
           <button id="lineTargets" class="tab" role="tab" data-kind="targets" title="Targets: guide tones and chord tones, on the beat"><span class="tab-ico" data-icon="target"></span>Targets</button>
@@ -248,6 +249,31 @@
         <div class="drill-row"><select id="exercise" aria-label="Drill"></select><span class="info" data-icon="info" id="exInfo" data-tip-from="exDesc" aria-label="About this drill"></span>
           <span class="icon-actions" id="vbActions"><button type="button" id="vbEdit" class="icon-btn" data-icon="pencil" data-tip="Edit this voicing's rules" aria-label="Edit voicing" hidden></button><button type="button" id="vbDel" class="icon-btn" data-icon="trash" data-tip="Delete this voicing" aria-label="Delete voicing" hidden></button><button type="button" id="vbNew" class="icon-btn" data-icon="plus" data-tip="Build a voicing of your own: notes, root, tones, spacing, width" aria-label="New voicing"></button></span></div>
         <div id="exDesc" class="tip-src"></div>
+        <div id="etudeBox" class="etude-box">
+          <div class="row"><select id="etudePick" class="grow" aria-label="Exercise"></select>
+            <span class="icon-actions"><button type="button" id="etudeNew" class="icon-btn" data-icon="plus" data-tip="New exercise: starts as a copy of this one" aria-label="New exercise"></button><button type="button" id="etudeDel" class="icon-btn" data-icon="trash" data-tip="Delete this exercise" aria-label="Delete exercise"></button></span></div>
+          <div class="help" id="etudeDesc"></div>
+          <label class="row"><span>Key</span><select id="etudeKey"></select></label>
+          <textarea id="etudeNote" rows="2" maxlength="500" placeholder="Note to self" aria-label="Note to self"></textarea>
+          <details id="etudeRules"><summary>Change the exercise</summary>
+            <label class="row"><span>Name</span><input id="etudeName" type="text" maxlength="60" autocomplete="off"></label>
+            <label class="row"><span>First chord</span><select data-rule="inversion"><option value="0">Root position</option><option value="1">1st inversion</option><option value="2">2nd inversion</option><option value="3">3rd inversion</option></select></label>
+            <label class="row"><span>Second chord</span><select data-rule="second"><option value="3">Up a 4th</option><option value="4">Up a 5th</option><option value="1">Up a step</option><option value="2">Up a 3rd</option><option value="5">Up a 6th</option><option value="0">None</option></select></label>
+            <label class="row"><span>Then move</span><select data-rule="shift"><option value="-1">Down a step</option><option value="1">Up a step</option></select></label>
+            <label class="row"><span>Starts outside</span><select data-rule="outside"><option value="rh">Right hand</option><option value="lh">Left hand</option></select></label>
+            <label class="row"><span>Hits per chord</span><select data-rule="hits"><option value="2">2</option><option value="4">4</option></select></label>
+            <label class="row"><span>Each hit</span><select data-rule="step"><option value="0.5">8th note</option><option value="1">Quarter note</option><option value="2">Half note</option></select></label>
+            <label class="row"><span>Octave</span><select data-rule="octave"><option value="-1">Lower</option><option value="0">Middle</option><option value="1">Higher</option></select></label>
+            <label class="row"><span>Ending</span><select data-rule="ending"><option value="land">Hold the first chord where it lands</option><option value="start">Hold it back at the start</option><option value="none">None, go straight round</option></select></label>
+          </details>
+          <div class="help credit">Auto-play's piano: Salamander Grand by Alexander Holm (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>)</div>
+        </div>
+        <div id="onePick" class="one-pick" hidden>
+          <div class="chips-h">Chord to practice</div>
+          <div id="oneRoots" class="one-roots" role="group" aria-label="Root"></div>
+          <div id="oneKinds" class="one-kinds" role="group" aria-label="Kind of chord"></div>
+          <button type="button" id="oneDim" class="one-dim" aria-pressed="false" data-tip="A diminished 7th on beat 3 of every bar, between one inversion and the next: C7, B°7, C7 with the 3rd on top…">Diminished between, on beat 3</button>
+        </div>
         <div class="rule-chips" id="exRules" role="group" aria-label="Rules: click for examples" hidden></div>
         <div id="soloBox">
           <select id="soloSource" hidden aria-label="Source"><option value="real">Real bars</option></select>

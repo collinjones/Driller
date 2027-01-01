@@ -6,10 +6,10 @@ import { createAutoRun } from './autoLine';
 import { parseChartText } from './chart';
 import { parseChord } from './chords';
 import { mod } from './notes';
-import { CYCLE_KEYS, presetChartText } from './presets';
+import { CYCLE_KEYS, ONE_CHORDS, presetChartText } from './presets';
 import { getRunDrill, nextRun, startRun } from './runs';
 import { chartScales, recommendScale, runScale, scaleNames } from './scales';
-import { checkVoicing, getVoicingDrill, isWalkStep, LH_RANGE, WIDE_RANGE } from './voicings';
+import { checkVoicing, getVoicingDrill, isWalkStep, LH_RANGE, WIDE_RANGE, WIDE_RANGE_PRESETS } from './voicings';
 
 const NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const spell = (v: number[]) => v.map((m) => NAMES[m % 12]).join(' ');
@@ -27,6 +27,21 @@ suite('voicings that walk', () => {
   it('drop 2 inversions put each chord tone on top in turn', () => {
     expect(shown('wide-drop2-inv', 'one-maj6').slice(0, 5).map((v) => spell(v).split(' ').at(-1))).toEqual(['C', 'E', 'G', 'A', 'C']);
     expect(spell(shown('wide-drop2-inv', 'one-m6')[0]!)).toBe('A Eb G C');
+  });
+  it('drop 2 inversions of every chord the picker offers: all four, a step a bar, in every key and range', () => {
+    const d = getVoicingDrill('wide-drop2-inv');
+    for (const k of ONE_CHORDS) for (const key of CYCLE_KEYS) for (const { range } of WIDE_RANGE_PRESETS) {
+      const c = chart(k.preset, key), chord = c.segments[0]!.chord, v = suggestedVoicings(c, d, range, 'plan'), at = `${key}${k.quality}`;
+      expect(chord.sym.endsWith(k.quality), at).toBe(true);
+      expect(new Set(v.map((x) => x.at(-1)! % 12)).size, at).toBe(4);
+      v.forEach((x, i) => {
+        // the second voice from the top of a close voicing, down an octave
+        const close = [x[1]!, x[2]!, x[0]! + 12, x[3]!];
+        expect(close.every((n, j) => !j || n > close[j - 1]!) && close[3]! - close[0]! < 12, `${at} ${x}`).toBe(true);
+        expect(checkVoicing(x, chord, d, range).ok, `${at} ${x}`).toBe(true);
+        if (i) expect(isWalkStep(v[i - 1]!, x, chord, d, range), `${at} bar ${i + 1}`).toBe(true);
+      });
+    }
   });
   it('drop 2 up the scale: the 6th chord and its V7♭9 as a diminished chord, by turns', () => {
     const v = shown('wide-drop2-scale', 'one-maj6');

@@ -271,8 +271,14 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
     };
   }
 
+  if (r.verdict === 'vl' && m!.otherKind) {
+    return {
+      tone: 'warn', main: r.change.passing ? `~ The diminished goes here: ${sym}` : `~ Back to the chord here: ${sym}`,
+      sub: `The chord, then the diminished, by turns. Next was ${best}.`, log: log + ' · other chord\'s turn',
+    };
+  }
   if (r.verdict === 'vl' && m!.step !== undefined) {
-    if (m!.step === 0) return { tone: 'warn', main: `~ On the scale, but not where ${sym} starts`, sub: `Start from ${best}, then a step a bar.`, log: log + ' · not home' };
+    if (m!.step === 0) return { tone: 'warn', main: `~ On the scale, but not where ${sym} starts`, sub: r.change.passing === undefined ? `Start from ${best}, then a step a bar.` : `Start from ${best}, then the diminished.`, log: log + ' · not home' };
     const stay = m!.moved === 0;
     return {
       tone: 'warn', main: stay ? '~ Same chord again: move it one step' : '~ Right shape, but not the next one',
@@ -293,7 +299,7 @@ export function voicingMessage(r: VoicingEvent, chart: Chart, drill: VoicingDril
     sub = bent.planned ? `Broke a rule (${bendWords(bent.bends, c)}): it sets up the next changes without a jump.`
       : `Broke a rule (${bendWords(bent.bends, c)}) to save ${plural(bent.saved!, 'semitone')}: you moved ${m ? m.moved : '?'}, keeping it was ${m ? m.best : '?'}.`;
   } else if (!m) sub = names(r.notes, c) + '.';
-  else if (m.step === 0) sub = `${names(r.notes, c)}: home. Now a step each bar.`;
+  else if (m.step === 0) sub = `${names(r.notes, c)}: home. Now ${r.change.passing === undefined ? 'a step each bar' : 'the diminished, then the next inversion'}.`;
   else if (m.step) sub = `One step ${m.step > 0 ? 'up' : 'down'}: ${names(r.notes, c)}.`;
   else if (m.sameChord) sub = m.moved === 0 ? 'Same chord, same voicing.' : `Same chord, re-voiced: moved ${plural(m.moved, 'semitone')}. Fine on a held chord.`;
   else if (m.moved <= m.best) sub = `Smoothest move: ${plural(m.moved, 'semitone')} in total${m.common ? `, ${plural(m.common, 'note')} held` : ''}.`;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { hornDyn, hornGain, rideKeep, ridePick, trumpetPick, trustedStamp, TRUMPET_BITE, TRUMPET_SHORT, monoCuts, type TrumpetMap } from './audio';
+import { hornDyn, hornGain, rideKeep, pianoFile, pianoSample, ridePick, strikeAt, trumpetPick, trustedStamp, TRUMPET_BITE, TRUMPET_SHORT, monoCuts, type TrumpetMap } from './audio';
 
 describe('trustedStamp', () => {
   it('trusts a timestamp on both clocks', () => {
@@ -102,5 +102,20 @@ describe('monoCuts', () => {
   });
   it('a note that has ended is left alone', () => {
     expect(monoCuts([{ at: 0, until: 0.4 }], 0.5, 1)).toEqual({ cuts: [], until: 1 });
+  });
+});
+
+describe('the recorded grand', () => {
+  it('has a recording within a semitone of every key', () => {
+    for (let m = 21; m <= 108; m++) {
+      expect(Math.abs(pianoSample(m) - m)).toBeLessThanOrEqual(1);
+      expect(existsSync('public/audio/piano/' + pianoFile(pianoSample(m)))).toBe(true);
+    }
+    expect([21, 60, 63, 66, 108].map(pianoFile)).toEqual(['A0.mp3', 'C4.mp3', 'Ds4.mp3', 'Fs4.mp3', 'C8.mp3']);
+  });
+  it('is cut to its strike', () => {
+    const x = new Float32Array(2000);
+    x.fill(0.001, 0, 1000); x.fill(0.5, 1000);
+    expect(strikeAt(x, 1000)).toBe(998);
   });
 });

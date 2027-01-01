@@ -224,6 +224,48 @@ export function trumpetPick(map: Omit<TrumpetMap, 'credit'>, midi: number, dur: 
   return { art, entry, rate: Math.pow(2, (midi - entry[0]) / 12), level: level(entry) };
 }
 
+// The grand: Salamander Grand Piano by Alexander Holm (CC BY 3.0), public/audio/piano, a recording every minor 3rd, A0 to C8.
+const PIANO_DIR = 'audio/piano/';
+const PIANO_LO = 21, PIANO_HI = 108;
+/** Seconds of each recording kept (a held bar at a slow tempo), one channel: all 30 whole would take 150 MB. */
+const PIANO_KEEP = 7;
+/** Each recording's level over its first half second, so they match each other (and the electric piano). */
+const PIANO_RMS = 0.05;
+/** The recording nearest a note. */
+export const pianoSample = (midi: number): number => Math.max(PIANO_LO, Math.min(PIANO_HI, PIANO_LO + 3 * Math.round((midi - PIANO_LO) / 3)));
+export const pianoFile = (midi: number): string => `${({ 0: 'C', 3: 'Ds', 6: 'Fs', 9: 'A' } as Record<number, string>)[midi % 12]}${Math.floor(midi / 12) - 1}.mp3`;
+/** Where a recording's strike starts: the first sample over a fiftieth of its peak, less a millisecond or so. */
+export function strikeAt(x: Float32Array, rate: number): number {
+  let peak = 0;
+  for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
+  const i = peak ? x.findIndex((v) => Math.abs(v) > peak / 50) : 0;
+  return Math.max(0, i - Math.round(rate * 0.0015));
+}
+
+/** The grand, each recording mixed to one channel, cut to its strike (an MP3 opens on silence) and levelled; null if any can't be had. */
+async function loadPiano(ctx: BaseAudioContext): Promise<Map<number, AudioBuffer> | null> {
+  try {
+    const out = new Map<number, AudioBuffer>();
+    await Promise.all(Array.from({ length: (PIANO_HI - PIANO_LO) / 3 + 1 }, async (_, k) => {
+      const midi = PIANO_LO + 3 * k, f = await fetch(PIANO_DIR + pianoFile(midi));
+      if (!f.ok) throw new Error(pianoFile(midi));
+      const b = await ctx.decodeAudioData(await f.arrayBuffer()), chans = Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c));
+      const mix = new Float32Array(b.length);
+      for (const c of chans) for (let i = 0; i < mix.length; i++) mix[i] += c[i] / chans.length;
+      const from = strikeAt(mix, b.sampleRate), x = mix.slice(from, from + Math.round(b.sampleRate * PIANO_KEEP));
+      const n = Math.min(x.length, Math.round(b.sampleRate * 0.5));
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += x[i] * x[i];
+      const level = PIANO_RMS / (Math.sqrt(sum / n) || 1), fade = Math.min(x.length, Math.round(b.sampleRate * 0.3));
+      for (let i = 0; i < x.length; i++) x[i] *= level * Math.min(1, (x.length - i) / fade);
+      const cut = ctx.createBuffer(1, x.length, b.sampleRate);
+      cut.copyToChannel(x, 0);
+      out.set(midi, cut);
+    }));
+    return out;
+  } catch { return null; }
+}
+
 interface TrumpetBank { map: TrumpetMap; bufs: Map<string, AudioBuffer>; level: Map<string, number> }
 /** The trumpet's recordings, decoded, with each layer's median level; null if any can't be had. */
 async function loadTrumpet(ctx: BaseAudioContext): Promise<TrumpetBank | null> {
@@ -505,6 +547,35 @@ export class AudioEngine {
   }
   /** The trumpet's credit, once its recordings are loaded. */
   get leadCredit(): string { return this.trumpet?.map.credit ?? ''; }
+
+  /** The recorded grand, once loaded: a buffer every minor 3rd, by its MIDI note. */
+  private grand: Map<number, AudioBuffer> | null = null;
+  private grandLoad: Promise<boolean> | null = null;
+  /** Load the grand, once; resolves true when it's ready. A failed load is tried again next time. */
+  preloadPiano(): Promise<boolean> {
+    if (!this._ctx) return Promise.resolve(false);
+    return this.grandLoad ??= loadPiano(this._ctx).then((b) => {
+      this.grand = b;
+      if (!b) this.grandLoad = null;
+      return !!b;
+    });
+  }
+
+  /** A recorded grand piano (Comping · Exercises): the nearest recording, a semitone off at most; the electric piano till it's loaded. */
+  piano(t: number, midi: number, dur: number, vel: number, dest: AudioNode): void {
+    const at = pianoSample(midi), buf = this.grand?.get(at);
+    if (!buf) { void this.preloadPiano(); this.ep(t, midi, dur, vel, dest); return; }
+    const ctx = this.ctx, src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    const v = Math.max(0.05, Math.min(1, vel)), end = t + Math.max(dur, 0.05), stop = end + 0.7;
+    src.buffer = buf;
+    src.playbackRate.value = Math.pow(2, (midi - at) / 12);
+    lp.type = 'lowpass'; lp.Q.value = 0.3; lp.frequency.value = 2500 + 11000 * v * v; // one loudness recorded: softer is darker
+    g.gain.setValueAtTime(0.35 + 0.65 * v, t);
+    g.gain.setTargetAtTime(0.0001, end, 0.1); // the damper
+    src.connect(lp).connect(g).connect(dest);
+    src.start(t); src.stop(stop);
+    src.onended = () => g.disconnect();
+  }
 
   /** The melody: the electric piano, a recorded trumpet (`trumpetPick`), or a synthesized horn (`HORNS`). vel 0..1. */
   lead(voice: LeadVoice, t: number, midi: number, dur: number, vel: number, dest: AudioNode): void {

@@ -12,7 +12,9 @@ export interface Segment {
   beats: number;
   bar: number;
   /** Added by a practice option (core/reharm; 'dark': Think's Darkest setting; 'dial': its dial's colours on the chord), not written in the chart. */
-  added?: 'tension' | 'approach' | 'sub' | 'dark' | 'dial';
+  added?: 'tension' | 'approach' | 'sub' | 'dark' | 'dial' | 'passing';
+  /** A passing diminished (`reharm.passingDims`): the chord it passes between inversions of. */
+  over?: Chord;
 }
 
 export interface Bar {

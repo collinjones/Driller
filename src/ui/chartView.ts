@@ -421,6 +421,7 @@ export class ChartView {
         if (l.added) {
           sp.classList.add('added', l.added);
           sp.title = l.added === 'approach' ? 'Approach chord (added: Reharm › Embellish)'
+            : l.added === 'passing' ? 'Passing diminished: the chord\'s V7♭9 without its root, leading to the next inversion'
             : l.added === 'dark' ? 'Think, Darkest: the minor chord written here, as an altered dominant into the next chord'
             : l.added === 'dial' ? 'Think\'s dial: the chord written here, in the colours of the scale under it. Voice the colour'
             : l.added === 'sub' ? 'Substituted for the chord written here (Reharm › Substitute, or sus)' : l.sym.endsWith('7#11') ? 'Lydian dominant: not going down a 5th, so a ♯11 (Reharm › 13 → alt, By role)'

@@ -149,7 +149,8 @@ export function gradedRules(i: GradedInput): GradedRule[] {
     id: 'width', icon: 'width', source: 'drill', tier: 'style', sec: 'width', label: 'Width', text: `≤ ${r.width} semitones`,
     detail: `Bottom note to top note, at most ${r.width} semitones${r.handSpan !== undefined && r.handSpan < r.maxSpan ? ' (your hand span is narrower than the drill allows)' : ''}.`,
   });
-  if (r.walk) out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: 'one step a bar', short: '1 step', detail: 'Each bar of a chord takes the next shape along: every note moves one step, up or down. A new chord starts on its home shape.' });
+  if (r.passing) out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: 'chord, then diminished', short: '+ dim', detail: 'The chord on beat 1, its passing diminished on beat 3, then the chord\'s next inversion: up or down. A new chord starts with its root on top.' });
+  else if (r.walk) out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: 'one step a bar', short: '1 step', detail: 'Each bar of a chord takes the next shape along: every note moves one step, up or down. A new chord starts on its home shape.' });
   else out.push({ id: 'moves', icon: 'moves', source: 'drill', tier: 'pref', sec: 'moves', label: 'Movement', text: `within ${r.leeway} of the smoothest`, short: `±${r.leeway}`, detail: `From one chord to the next, your notes may move at most ${r.leeway} semitones more in all than the smoothest voicing would (or the best plan ahead).` });
 
   // ---- the player's settings

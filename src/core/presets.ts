@@ -30,6 +30,11 @@ export const PRESETS: Preset[] = [
   { id: 'so-what-3', name: 'Minor, major, lydian: one shape', template: '| Am7 | Fmaj7 | Bbmaj7#11 | Am7 |', defaultKey: 'C' },
   { id: 'one-maj6', name: 'One major 6th chord (16 bars)', template: held('C6'), defaultKey: 'C' },
   { id: 'one-m6', name: 'One minor 6th chord (16 bars)', template: held('Cm6'), defaultKey: 'C' },
+  { id: 'one-7', name: 'One dominant 7th chord (16 bars)', template: held('C7'), defaultKey: 'C' },
+  { id: 'one-sus', name: 'One 7sus4 chord (16 bars)', template: held('C7sus4'), defaultKey: 'C' },
+  { id: 'one-m7b5', name: 'One half-diminished chord (16 bars)', template: held('Cm7b5'), defaultKey: 'C' },
+  { id: 'one-dim7', name: 'One diminished 7th chord (16 bars)', template: held('Cdim7'), defaultKey: 'C' },
+  { id: 'one-mmaj7', name: 'One minor-major 7th chord (16 bars)', template: held('Cm(maj7)'), defaultKey: 'C' },
   { id: 'one-b9', name: 'One 13♭9 chord (16 bars)', template: held('C13b9'), defaultKey: 'C' },
   { id: 'diatonic', name: 'The seven chords of a key', template: '| Cmaj7 | Dm7 | Em7 | Fmaj7 | G7 | Am7 | Bm7b5 | Cmaj7 |', defaultKey: 'C' },
   { id: 'phrygian-1', name: 'Phrygian to I', template: '| G7sus4b9 | G7sus4b9 | Cmaj7 | Cmaj7 |', defaultKey: 'C' },
@@ -54,6 +59,19 @@ export const PRESETS: Preset[] = [
       '| Am7b5 | D7 | Gm7 | Gm7 | Cm7 | F7 | Bbmaj7 | Ebmaj7 |\n' +
       '| Am7b5 | D7 | Gm7 C7 | Fm7 Bb7 | Am7b5 | D7 | Gm7 | Gm7 |',
   },
+];
+
+/** The kinds of chord the one-chord picker offers (Drop 2 inversions): each a built-in chart of that chord alone, its root the Key. */
+export const ONE_CHORDS: { preset: string; quality: string; name: string }[] = [
+  { preset: 'one-major', quality: 'maj7', name: 'Major 7th' },
+  { preset: 'one-7', quality: '7', name: 'Dominant 7th' },
+  { preset: 'one-minor', quality: 'm7', name: 'Minor 7th' },
+  { preset: 'one-m7b5', quality: 'm7b5', name: 'Half-diminished' },
+  { preset: 'one-dim7', quality: 'dim7', name: 'Diminished 7th' },
+  { preset: 'one-maj6', quality: '6', name: 'Major 6th' },
+  { preset: 'one-m6', quality: 'm6', name: 'Minor 6th' },
+  { preset: 'one-mmaj7', quality: 'm(maj7)', name: 'Minor-major 7th' },
+  { preset: 'one-sus', quality: '7sus4', name: 'Dominant 7th, suspended 4th' },
 ];
 
 /** Transpose chart text written in C into `key`, spelling roots correctly for that key. */

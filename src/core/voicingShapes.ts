@@ -259,8 +259,21 @@ export function drop2Inversions(c: Chord): Shape[] {
   const set = [0, c.third, c.fifths[0]!, c.seventh].sort((a, b) => a - b);
   return set.map((_, k) => {
     const rels = drop2At(set, (k + 1) % 4, 1);
-    return { name: k ? `drop 2, ${['', '3rd', '5th', c.isSixth ? '6th' : '7th'][k]} on top` : 'drop 2, root on top', rels, primary: k === 0, gaps: [0, 0, 0] };
+    return { name: k ? `drop 2, ${['', c.third === 5 ? '4th' : '3rd', '5th', c.isSixth ? '6th' : '7th'][k]} on top` : 'drop 2, root on top', rels, primary: k === 0, gaps: [0, 0, 0] };
   });
+}
+
+/** The passing diminished's notes over the chord it leads to: its V7♭9 without the root (over C: B D F A♭). */
+export const PASSING_DIM: readonly number[] = [2, 5, 8, 11];
+
+/**
+ * A chord's drop 2 inversions, each followed by the diminished 7th on the way to the next. The chord keeps its own
+ * notes, so where the diminished shares one (a major 7th's 7th, a sus chord's 4th) the top note stays while the rest move.
+ */
+export function drop2Passing(c: Chord): Shape[] {
+  return drop2Inversions(c).flatMap((sh, k) => [
+    sh, { name: 'diminished, passing', rels: drop2At([...PASSING_DIM], (k + 1) % 4, 1), primary: false, gaps: [0, 0, 0] },
+  ]);
 }
 
 /**

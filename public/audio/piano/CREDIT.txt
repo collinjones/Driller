@@ -1,0 +1,2 @@
+Salamander Grand Piano (Yamaha C5) by Alexander Holm, CC BY 3.0 (http://creativecommons.org/licenses/by/3.0/).
+MP3s from https://github.com/Tonejs/audio (salamander), unchanged; Driller trims and levels them as it loads them.
